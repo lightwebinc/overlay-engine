@@ -1,0 +1,14 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*'
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: lightwebinc/ci/.github/workflows/gh-release.yml@a5956ef6306c9df9ea212546ebe3e240b5315669 # v0.5.2
+    with:
+      runs-on: '["self-hosted", "lax"]'

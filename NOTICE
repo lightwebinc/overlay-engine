@@ -1,0 +1,58 @@
+overlay-engine
+Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+=========================================================================
+
+This software is an overlay services host for the BSV blockchain. It runs
+the go-overlay-services engine on that project's MongoDB storage, verifies
+every submitted object by SPV with the overlay-bridge verifier against a
+local, proof-of-work-checked header store, and serves the BRC-22 submit and
+BRC-24 lookup interfaces. It never propagates objects itself: a multicast
+delivery fabric is the propagation.
+
+This product includes software developed at Lightweb Inc. and licensed
+under the Apache License, Version 2.0 (see LICENSE).
+
+=========================================================================
+Modified Third-Party Software
+
+third_party/go-overlay-services is github.com/bsv-blockchain/go-overlay-services
+v1.3.8, reduced to the packages this host builds and modified by Lightweb
+Inc. in one place (pkg/core/engine/engine.go: an optional Verifier field).
+See third_party/FORK.md and third_party/go-overlay-services.patch. Its
+license, the Open BSV License Version 5, is reproduced unmodified in
+third_party/go-overlay-services/LICENSE.
+
+=========================================================================
+Third-Party Standards
+
+  BRC-22:  Overlay Network Data Synchronization
+  BRC-24:  Overlay Network Lookup Services
+  BRC-62:  Background Evaluation Extended Format (BEEF) Transactions
+  BRC-95:  Atomic BEEF Transactions
+  BSV Blockchain Standards Repository
+  https://github.com/bsv-blockchain/BRCs/
+
+=========================================================================
+Third-Party Software
+
+This product includes third-party software, distributed under the terms
+of their respective licenses. Each dependency retains its own copyright;
+this notice does not modify those licenses. LICENSE-THIRD-PARTY reproduces
+every license a binary built here links, generated from the import closure.
+
+  github.com/bsv-blockchain/go-overlay-services  Open BSV License Version 5
+  github.com/bsv-blockchain/go-sdk               Open BSV License Version 5
+  github.com/lightwebinc/overlay-bridge          Apache License 2.0
+  go.mongodb.org/mongo-driver/v2                 Apache License 2.0
+  github.com/prometheus/client_golang            Apache License 2.0
+
+© BSV Association,
+
+The attribution line above is reproduced verbatim as the Open BSV License
+Version 5 requires it, for github.com/bsv-blockchain/go-overlay-services and
+github.com/bsv-blockchain/go-sdk. That license is granted on a revocable
+basis, and the software it covers, together with anything derived from it,
+must only be used on the BSV Blockchains. Those terms bind this product's
+use of those dependencies. They do not extend to Lightweb Inc.'s own
+source, which is Apache-2.0 as stated above.

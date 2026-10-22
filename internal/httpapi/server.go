@@ -1,0 +1,298 @@
+// Package httpapi is the host's HTTP surface, path for path and shape for
+// shape with the TypeScript host it replaces (overlay-blueprints src/http.ts):
+//
+//	POST /submit   BRC-22: body = BEEF bytes, header x-topics; answers the BARE STEAK map
+//	POST /lookup   BRC-24: {service, query}; answers {type, outputs:[{beef:[bytes], outputIndex}]}
+//	GET  /healthz  liveness
+//	GET  /readyz   storage and the chain tracker both answer
+//	GET  /metrics  Prometheus
+//
+// Both are mounted at the ROOT, as the released Express server does. GASP
+// peer routes and /admin are not served yet (P2 skeleton; see README).
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
+	"github.com/bsv-blockchain/go-sdk/overlay"
+	"github.com/bsv-blockchain/go-sdk/overlay/lookup"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/lightwebinc/overlay-engine/internal/metrics"
+	"github.com/lightwebinc/overlay-engine/internal/pipeline"
+)
+
+// MaxBody matches the bridge's object ceiling; MaxQuestion is generous for a
+// BRC-24 question and three orders of magnitude below it.
+const (
+	MaxBody     = 64 << 20
+	MaxQuestion = 64 << 10
+)
+
+// Submitter is the pipeline, as the server sees it.
+type Submitter interface {
+	Submit(ctx context.Context, raw []byte, topics []string) (overlay.Steak, error)
+}
+
+// Looker is the engine's lookup.
+type Looker interface {
+	Lookup(ctx context.Context, q *lookup.LookupQuestion) (*lookup.LookupAnswer, error)
+}
+
+// Deps is what the server needs.
+type Deps struct {
+	Submit  Submitter
+	Lookup  Looker
+	Topics  []string
+	Ready   func() bool
+	Metrics *metrics.Metrics
+	Log     *slog.Logger
+}
+
+// Handler builds the mux.
+func Handler(d Deps) http.Handler {
+	carried := map[string]bool{}
+	for _, t := range d.Topics {
+		carried[t] = true
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if !d.Ready() {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]bool{"ready": false})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ready": true})
+	})
+	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Metrics.Reg, promhttp.HandlerOpts{}))
+	mux.HandleFunc("POST /submit", func(w http.ResponseWriter, r *http.Request) { submit(d, carried, w, r) })
+	mux.HandleFunc("POST /lookup", func(w http.ResponseWriter, r *http.Request) { lookupRoute(d, w, r) })
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+	})
+	return mux
+}
+
+func submit(d Deps, carried map[string]bool, w http.ResponseWriter, r *http.Request) {
+	malformed := func(code int, msg string) {
+		d.Metrics.Submits.WithLabelValues(metrics.ResultMalformed).Inc()
+		writeJSON(w, code, map[string]string{"error": msg})
+	}
+	topics, err := ParseTopics(r.Header.Values("X-Topics"))
+	if err != nil {
+		malformed(http.StatusBadRequest, err.Error())
+		return
+	}
+	var unknown []string
+	for _, t := range topics {
+		if !carried[t] {
+			unknown = append(unknown, t)
+		}
+	}
+	if len(unknown) > 0 {
+		malformed(http.StatusBadRequest, "this host does not carry: "+strings.Join(unknown, ", "))
+		return
+	}
+	body, err := readBody(w, r, MaxBody)
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			malformed(http.StatusRequestEntityTooLarge, fmt.Sprintf("body exceeds %d bytes", MaxBody))
+		} else {
+			malformed(http.StatusBadRequest, "could not read the request body")
+		}
+		return
+	}
+	if len(body) == 0 {
+		malformed(http.StatusBadRequest, "missing or empty BEEF body")
+		return
+	}
+	steak, err := d.Submit.Submit(r.Context(), body, topics)
+	if err != nil {
+		code := http.StatusBadRequest
+		switch pipeline.KindOf(err) {
+		case pipeline.KindUnavailable, pipeline.KindPending:
+			// Not a verdict on the object: retry. A pending commit is
+			// reconciled by the same submission sent again
+			// (persistence-v1), never acknowledged here.
+			w.Header().Set("Retry-After", "1")
+			code = http.StatusServiceUnavailable
+		case pipeline.KindError:
+			code = http.StatusInternalServerError
+		}
+		d.Log.Info("submit failed", "kind", pipeline.KindOf(err), "err", err)
+		writeJSON(w, code, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, steakJSON(steak))
+}
+
+// admittance is one topic's STEAK entry in the TypeScript engine's shape:
+// arrays always present, coinsRemoved only when non-empty.
+type admittance struct {
+	OutputsToAdmit []uint32 `json:"outputsToAdmit"`
+	CoinsToRetain  []uint32 `json:"coinsToRetain"`
+	CoinsRemoved   []uint32 `json:"coinsRemoved,omitempty"`
+}
+
+func steakJSON(s overlay.Steak) map[string]admittance {
+	out := make(map[string]admittance, len(s))
+	for t, ai := range s {
+		a := admittance{OutputsToAdmit: []uint32{}, CoinsToRetain: []uint32{}}
+		if ai != nil {
+			if ai.OutputsToAdmit != nil {
+				a.OutputsToAdmit = ai.OutputsToAdmit
+			}
+			if ai.CoinsToRetain != nil {
+				a.CoinsToRetain = ai.CoinsToRetain
+			}
+			a.CoinsRemoved = ai.CoinsRemoved
+		}
+		out[t] = a
+	}
+	return out
+}
+
+func lookupRoute(d Deps, w http.ResponseWriter, r *http.Request) {
+	body, err := readBody(w, r, MaxQuestion)
+	if err != nil {
+		d.Metrics.Lookups.WithLabelValues(metrics.ResultMalformed).Inc()
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": fmt.Sprintf("body exceeds %d bytes", MaxQuestion)})
+		} else {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "could not read the request body"})
+		}
+		return
+	}
+	var q lookup.LookupQuestion
+	if err := json.Unmarshal(body, &q); err != nil || q.Service == "" {
+		d.Metrics.Lookups.WithLabelValues(metrics.ResultMalformed).Inc()
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a lookup is {service, query}"})
+		return
+	}
+	ans, err := d.Lookup.Lookup(r.Context(), &q)
+	if err != nil {
+		d.Metrics.Lookups.WithLabelValues(metrics.ResultError).Inc()
+		msg := err.Error()
+		if errors.Is(err, engine.ErrUnknownTopic) {
+			msg = "unknown lookup service: " + q.Service
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
+		return
+	}
+	d.Metrics.Lookups.WithLabelValues(metrics.ResultOK).Inc()
+	writeAnswer(w, ans)
+}
+
+// writeAnswer renders an answer as the TypeScript engine does: an output's
+// BEEF is a JSON array of byte values, not go-sdk's base64 string.
+func writeAnswer(w http.ResponseWriter, a *lookup.LookupAnswer) {
+	var b strings.Builder
+	switch a.Type {
+	case lookup.AnswerTypeFreeform:
+		res, err := json.Marshal(a.Result)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "unencodable answer"})
+			return
+		}
+		b.WriteString(`{"type":"freeform","result":`)
+		b.Write(res)
+		b.WriteString(`}`)
+	default:
+		b.WriteString(`{"type":"output-list","outputs":[`)
+		for i, o := range a.Outputs {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(`{"beef":[`)
+			for j, c := range o.Beef {
+				if j > 0 {
+					b.WriteByte(',')
+				}
+				b.WriteString(strconv.Itoa(int(c)))
+			}
+			b.WriteString(`],"outputIndex":`)
+			b.WriteString(strconv.FormatUint(uint64(o.OutputIndex), 10))
+			b.WriteByte('}')
+		}
+		b.WriteString(`]}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, b.String())
+}
+
+// ParseTopics reads x-topics in both wire forms: a JSON array (the SDK's
+// facilitator) or a comma list (the generated server's binder). Values are
+// trimmed; a repeated header, an empty entry or no topic at all is an error
+// rather than a silently shorter list. (Upstream's Go server comma-splits
+// UNTRIMMED and reads only the first value; this host does not inherit that.)
+func ParseTopics(values []string) ([]string, error) {
+	if len(values) == 0 {
+		return nil, errors.New("missing x-topics header")
+	}
+	if len(values) > 1 {
+		return nil, errors.New("x-topics sent more than once; send one header")
+	}
+	raw := strings.TrimSpace(values[0])
+	if raw == "" {
+		return nil, errors.New("empty x-topics header")
+	}
+	var names []string
+	if strings.HasPrefix(raw, "[") {
+		var arr []any
+		if err := json.Unmarshal([]byte(raw), &arr); err != nil {
+			return nil, errors.New("x-topics is not a list")
+		}
+		for _, v := range arr {
+			s, ok := v.(string)
+			if !ok {
+				s = fmt.Sprint(v)
+			}
+			names = append(names, s)
+		}
+	} else {
+		names = strings.Split(raw, ",")
+	}
+	out := make([]string, 0, len(names))
+	seen := map[string]bool{}
+	for _, n := range names {
+		n = strings.TrimSpace(n)
+		if n == "" {
+			return nil, errors.New("x-topics contains an empty topic name")
+		}
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("x-topics names no topics")
+	}
+	return out, nil
+}
+
+func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	return io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		code, b = http.StatusInternalServerError, []byte(`{"error":"internal error"}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+	w.WriteHeader(code)
+	_, _ = w.Write(b)
+}

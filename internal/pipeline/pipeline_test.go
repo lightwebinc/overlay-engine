@@ -1,0 +1,159 @@
+package pipeline
+
+import (
+	"io"
+	"log/slog"
+	"testing"
+
+	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
+	"github.com/bsv-blockchain/go-sdk/chainhash"
+	"github.com/lightwebinc/overlay-bridge/pkg/spv"
+	promtest "github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/lightwebinc/overlay-engine/internal/metrics"
+	"github.com/lightwebinc/overlay-engine/internal/testutil"
+	"github.com/lightwebinc/overlay-engine/internal/tracker"
+)
+
+// newPipeline has an engine with NO topic managers: an object that passes
+// every host stage then stops at the engine with unknown-topic, so the
+// stages before it are tested without storage.
+func newPipeline(t *testing.T, f *testutil.Fixture) (*Pipeline, *metrics.Metrics) {
+	t.Helper()
+	hdr := testutil.NewHeaders(200, map[uint32]chainhash.Hash{testutil.SourceHeight: f.Root()})
+	t.Cleanup(hdr.Close)
+	m := metrics.New([]string{"tm_a"})
+	trk := tracker.NewBridge(hdr.URL)
+	p := &Pipeline{Engine: engine.NewEngine(&engine.Config{ChainTracker: trk}), Tracker: trk,
+		Network: spv.NetworkAll, Metrics: m, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	p.Engine.Verifier = p.EngineVerifier
+	return p, m
+}
+
+func TestValidReachesEngine(t *testing.T) {
+	f := testutil.NewFixture(t, 1)
+	p, m := newPipeline(t, f)
+	_, err := p.Submit(t.Context(), testutil.BEEF(t, f.Spend(t, 0)), []string{"tm_a"})
+	if KindOf(err) != KindMalformed { // unknown-topic, from the engine
+		t.Fatalf("err %v", err)
+	}
+	if got := promtest.ToFloat64(m.Verify.WithLabelValues("ok", "")); got != 1 {
+		t.Fatalf("verify ok %v", got)
+	}
+	for _, s := range []string{"parse", "merkle", "scripts", "fee"} {
+		if n := stageCount(t, m, s); n != 1 {
+			t.Fatalf("stage %s observed %d times, want 1", s, n)
+		}
+	}
+	if n := stageCount(t, m, "commit"); n != 0 {
+		t.Fatalf("commit observed %d times before any commit", n)
+	}
+}
+
+func TestCarrierAdmittedUnderFinalityIgnore(t *testing.T) {
+	f := testutil.NewFixture(t, 2)
+	p, m := newPipeline(t, f)
+	_, err := p.Submit(t.Context(), testutil.BEEF(t, f.Carrier(t, 0)), []string{"tm_a"})
+	if KindOf(err) != KindMalformed {
+		t.Fatalf("a non-final carrier must pass SPV under finality ignore: %v", err)
+	}
+	p.Finality = spv.FinalityRequire
+	_, err = p.Submit(t.Context(), testutil.BEEF(t, f.Carrier(t, 1)), []string{"tm_a"})
+	if KindOf(err) != KindRefused {
+		t.Fatalf("finality require must refuse the carrier: %v", err)
+	}
+	if got := promtest.ToFloat64(m.Verify.WithLabelValues("refused", "structure")); got != 1 {
+		t.Fatalf("refused/structure %v", got)
+	}
+}
+
+func TestRefusals(t *testing.T) {
+	f := testutil.NewFixture(t, 3)
+	p, m := newPipeline(t, f)
+	bad := f.Spend(t, 0)
+	bad.Inputs[0].UnlockingScript = f.Spend(t, 1).Inputs[0].UnlockingScript
+	if _, err := p.Submit(t.Context(), testutil.BEEF(t, bad), []string{"tm_a"}); KindOf(err) != KindRefused {
+		t.Fatalf("bad script: %v", err)
+	}
+	if _, err := p.Submit(t.Context(), []byte{1, 2, 3, 4, 5}, []string{"tm_a"}); KindOf(err) != KindMalformed {
+		t.Fatalf("garbage: %v", err)
+	}
+	other := testutil.NewFixture(t, 4) // its source's root is not in the header store
+	if _, err := p.Submit(t.Context(), testutil.BEEF(t, other.Spend(t, 0)), []string{"tm_a"}); KindOf(err) != KindRefused {
+		t.Fatalf("unknown root: %v", err)
+	}
+	if got := promtest.ToFloat64(m.Submits.WithLabelValues("refused")); got != 2 {
+		t.Fatalf("refused %v", got)
+	}
+}
+
+func TestTrackerDownIsUnavailable(t *testing.T) {
+	f := testutil.NewFixture(t, 5)
+	p, _ := newPipeline(t, f)
+	p.Tracker = tracker.NewBridge("http://127.0.0.1:1")
+	if _, err := p.Submit(t.Context(), testutil.BEEF(t, f.Spend(t, 0)), []string{"tm_a"}); KindOf(err) != KindUnavailable {
+		t.Fatalf("tracker down must not read as invalid: %v", err)
+	}
+}
+
+func TestFeeFloor(t *testing.T) {
+	f := testutil.NewFixture(t, 6)
+	p, _ := newPipeline(t, f)
+	p.MinFeeSatPerKB = 1_000_000 // the spend pays 2000 sat for ~226 bytes
+	if _, err := p.Submit(t.Context(), testutil.BEEF(t, f.Spend(t, 0)), []string{"tm_a"}); KindOf(err) != KindRefused {
+		t.Fatalf("fee floor: %v", err)
+	}
+	p.MinFeeSatPerKB = 1
+	if _, err := p.Submit(t.Context(), testutil.BEEF(t, f.Spend(t, 1)), []string{"tm_a"}); KindOf(err) != KindMalformed {
+		t.Fatalf("fee above floor: %v", err)
+	}
+}
+
+func TestWorkCounters(t *testing.T) {
+	f := testutil.NewFixture(t, 7)
+	p, m := newPipeline(t, f)
+	tx := f.Chain(t, 0, 4)
+	if d := ancestorDepth(tx); d != 3 {
+		t.Fatalf("depth %d, want 3", d)
+	}
+	_, _ = p.Submit(t.Context(), testutil.BEEF(t, tx), []string{"tm_a"})
+	if got := promtest.CollectAndCount(m.ObjectDepth); got != 1 {
+		t.Fatalf("depth series %d", got)
+	}
+}
+
+func TestEngineVerifierFallback(t *testing.T) {
+	f := testutil.NewFixture(t, 8)
+	p, _ := newPipeline(t, f)
+	good := f.Spend(t, 0)
+	if err := p.EngineVerifier(t.Context(), good, good.TxID()); err != nil {
+		t.Fatalf("good, unvouched: %v", err)
+	}
+	bad := f.Spend(t, 1)
+	bad.Inputs[0].UnlockingScript = f.Spend(t, 2).Inputs[0].UnlockingScript
+	if err := p.EngineVerifier(t.Context(), bad, bad.TxID()); err == nil {
+		t.Fatal("a bad transaction that did not come through the pipeline was accepted")
+	}
+}
+
+func stageCount(t *testing.T, m *metrics.Metrics, stage string) uint64 {
+	t.Helper()
+	mfs, err := m.Reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mf := range mfs {
+		if mf.GetName() != "overlay_go_admission_stage_seconds" {
+			continue
+		}
+		for _, mm := range mf.GetMetric() {
+			for _, l := range mm.GetLabel() {
+				if l.GetName() == "stage" && l.GetValue() == stage {
+					return mm.GetHistogram().GetSampleCount()
+				}
+			}
+		}
+	}
+	t.Fatalf("no series for stage %s", stage)
+	return 0
+}

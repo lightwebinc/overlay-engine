@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    uses: lightwebinc/ci/.github/workflows/go-host.yml@a5956ef6306c9df9ea212546ebe3e240b5315669 # v0.5.2
+    with:
+      # Private repository: the self-hosted pool on lax.
+      runs-on: '["self-hosted", "lax"]'
+      gofmt: true
+      tidy-check: true
+      licences-check: true
