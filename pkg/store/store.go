@@ -155,6 +155,9 @@ type Index interface {
 	// DeleteApplied forgets that topic applied txid, so the transaction
 	// offered again is decided afresh; absent is no error.
 	DeleteApplied(ctx context.Context, txid chainhash.Hash, topic string) error
+	// Applied lists the transactions topic applied (a full walk of the
+	// applied records: an operator's tool, never the admission path).
+	Applied(ctx context.Context, topic string) ([]chainhash.Hash, error)
 	SetInteraction(ctx context.Context, host, topic string, since float64) error
 	Interaction(ctx context.Context, host, topic string) (float64, error)
 

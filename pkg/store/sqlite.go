@@ -389,6 +389,25 @@ func (s *sqliteIndex) DeleteApplied(ctx context.Context, txid chainhash.Hash, to
 	return err
 }
 
+func (s *sqliteIndex) Applied(ctx context.Context, topic string) ([]chainhash.Hash, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT txid FROM applied_transactions WHERE topic = ? ORDER BY txid`, topic)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []chainhash.Hash
+	for rows.Next() {
+		var b []byte
+		if err := rows.Scan(&b); err != nil {
+			return nil, err
+		}
+		var txid chainhash.Hash
+		copy(txid[:], b)
+		out = append(out, txid)
+	}
+	return out, rows.Err()
+}
+
 func (s *sqliteIndex) HasApplied(ctx context.Context, txid chainhash.Hash, topic string) (bool, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM applied_transactions WHERE txid = ? AND topic = ?`, txid[:], topic).Scan(&n)

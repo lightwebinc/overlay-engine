@@ -755,6 +755,28 @@ func (p *pebbleIndex) DeleteApplied(_ context.Context, txid chainhash.Hash, topi
 	return p.commit(b)
 }
 
+func (p *pebbleIndex) Applied(ctx context.Context, topic string) ([]chainhash.Hash, error) {
+	it, err := p.db.NewIter(&pebble.IterOptions{LowerBound: []byte{'a'}, UpperBound: []byte{'b'}})
+	if err != nil {
+		return nil, err
+	}
+	defer it.Close()
+	var out []chainhash.Hash
+	for ok := it.First(); ok; ok = it.Next() {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		k := it.Key()
+		if len(k) != 33+len(topic) || string(k[33:]) != topic {
+			continue
+		}
+		var txid chainhash.Hash
+		copy(txid[:], k[1:33])
+		out = append(out, txid)
+	}
+	return out, it.Error()
+}
+
 func (p *pebbleIndex) HasApplied(_ context.Context, txid chainhash.Hash, topic string) (bool, error) {
 	_, closer, err := p.db.Get(kA(txid, topic))
 	if errors.Is(err, pebble.ErrNotFound) {

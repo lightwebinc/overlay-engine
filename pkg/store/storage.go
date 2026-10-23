@@ -464,6 +464,37 @@ func (s *Store) DeleteAppliedTransaction(ctx context.Context, txid *chainhash.Ha
 	return s.Index.DeleteApplied(ctx, *txid, topic)
 }
 
+// DropTopic forgets a topic: every row of it, spent or not, and every
+// applied record, so that the same objects offered again are decided
+// afresh by whatever manages the topic now. Blobs and transaction meta stay
+// (another topic may hold the transaction; retention reclaims the rest).
+// The operator's tool for handing a topic from one module to another
+// (store drop-topic); never called by the engine.
+func (s *Store) DropTopic(ctx context.Context, topic string) (rows, applied int, err error) {
+	recs, err := s.Index.Scan(ctx, topic, 0, 0, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	tip := s.tip.Load()
+	for _, r := range recs {
+		if err := s.Index.Delete(ctx, topic, r.Outpoint, tip); err != nil {
+			return rows, 0, err
+		}
+		rows++
+	}
+	txids, err := s.Index.Applied(ctx, topic)
+	if err != nil {
+		return rows, 0, err
+	}
+	for _, txid := range txids {
+		if err := s.Index.DeleteApplied(ctx, txid, topic); err != nil {
+			return rows, applied, err
+		}
+		applied++
+	}
+	return rows, applied, nil
+}
+
 func (s *Store) UpdateLastInteraction(ctx context.Context, host, topic string, since float64) error {
 	return s.Index.SetInteraction(ctx, host, topic, since)
 }

@@ -510,3 +510,60 @@ func TestEncoding(t *testing.T) {
 		t.Fatal("short value decoded")
 	}
 }
+
+// TestDropTopic forgets one topic's rows, spent or not, and its applied
+// records, and leaves every other topic and the transactions alone.
+func TestDropTopic(t *testing.T) {
+	forEach(t, func(t *testing.T, backend string) {
+		ctx := t.Context()
+		s := open(t, backend, t.TempDir())
+		f := testutil.NewFixture(t, 0x22)
+		a, b := f.Spend(t, 0), f.Spend(t, 1)
+		for _, topic := range []string{"tm_a", "tm_b"} {
+			for _, tx := range []*transaction.Transaction{a, b} {
+				if err := s.InsertOutputs(ctx, topic, tx.TxID(), []uint32{0, 1}, nil, beefOf(t, tx), nil); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.InsertAppliedTransaction(ctx, &overlay.AppliedTransaction{Txid: tx.TxID(), Topic: topic}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		// An applied record with no row (a manager that admitted nothing).
+		c := f.Spend(t, 2)
+		if err := s.InsertAppliedTransaction(ctx, &overlay.AppliedTransaction{Txid: c.TxID(), Topic: "tm_a"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkUTXOsAsSpent(ctx, []*transaction.Outpoint{op(a, 0)}, "tm_a", b.TxID()); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.Index.Applied(ctx, "tm_a"); err != nil || len(got) != 3 {
+			t.Fatalf("applied: %v %v", got, err)
+		}
+		rows, applied, err := s.DropTopic(ctx, "tm_a")
+		if err != nil || rows != 4 || applied != 3 {
+			t.Fatalf("drop: %d rows, %d applied, %v", rows, applied, err)
+		}
+		topic := "tm_a"
+		for _, tx := range []*transaction.Transaction{a, b, c} {
+			if o, err := s.FindOutput(ctx, op(tx, 0), &topic, nil, false); err != nil || o != nil {
+				t.Fatalf("a row stayed: %v %v", o, err)
+			}
+			if ok, err := s.DoesAppliedTransactionExist(ctx, &overlay.AppliedTransaction{Txid: tx.TxID(), Topic: "tm_a"}); err != nil || ok {
+				t.Fatalf("an applied record stayed: %v", err)
+			}
+		}
+		other := "tm_b"
+		for _, tx := range []*transaction.Transaction{a, b} {
+			if o, err := s.FindOutput(ctx, op(tx, 1), &other, nil, true); err != nil || o == nil || o.Beef == nil {
+				t.Fatalf("another topic's row: %v %v", o, err)
+			}
+			if ok, err := s.DoesAppliedTransactionExist(ctx, &overlay.AppliedTransaction{Txid: tx.TxID(), Topic: "tm_b"}); err != nil || !ok {
+				t.Fatalf("another topic's applied record: %v", err)
+			}
+		}
+		if rows, applied, err := s.DropTopic(ctx, "tm_a"); err != nil || rows != 0 || applied != 0 {
+			t.Fatalf("a second drop: %d %d %v", rows, applied, err)
+		}
+	})
+}

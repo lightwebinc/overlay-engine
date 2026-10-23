@@ -31,6 +31,7 @@ import (
 //	overlay-engine store scan <topic> [-since N] [-limit N] [-spent|-all]
 //	overlay-engine store check
 //	overlay-engine store checkpoint <dir> [-engine http://127.0.0.1:8280] [-no-blobs]
+//	overlay-engine store drop-topic <topic> -yes
 //
 // -index and -blobs default to OVERLAY_STORE_INDEX and OVERLAY_STORE_BLOBS
 // (the engine's own environment file: `set -a; . /etc/overlay-engine.env`).
@@ -47,8 +48,9 @@ func storeMain(args []string) int {
 	all := fs.Bool("all", false, "scan: every row in key order (since ignored)")
 	engineURL := fs.String("engine", "", "checkpoint: a running engine's URL to ask instead of opening the index")
 	noBlobs := fs.Bool("no-blobs", false, "checkpoint: index only, no blob snapshot (direct mode)")
+	yes := fs.Bool("yes", false, "drop-topic: really forget the topic")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: overlay-engine store [flags] <stats|get <outpoint>|scan <topic>|check|checkpoint <dir>>")
+		fmt.Fprintln(os.Stderr, "usage: overlay-engine store [flags] <stats|get <outpoint>|scan <topic>|check|checkpoint <dir>|drop-topic <topic> -yes>")
 		fs.PrintDefaults()
 	}
 	// Allow flags after the subcommand too.
@@ -116,6 +118,21 @@ func storeMain(args []string) int {
 		return storeScan(ctx, s, pos[1], *since, uint32(*limit), sp) //nolint:gosec // a CLI flag
 	case "check":
 		return storeCheck(ctx, s)
+	case "drop-topic":
+		// Hands a topic to another module: every row and applied record of
+		// it goes, so the objects replayed through the engine are decided
+		// afresh by the topic's new manager. The engine must be stopped.
+		if len(pos) < 2 || !*yes {
+			fmt.Fprintln(os.Stderr, "drop-topic: a topic and -yes are required; every row and applied record of the topic is forgotten")
+			return 2
+		}
+		rows, applied, err := s.DropTopic(ctx, pos[1])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "drop-topic: %v (after %d rows, %d applied records)\n", err, rows, applied)
+			return 1
+		}
+		fmt.Printf("dropped %s: %d rows, %d applied records\n", pos[1], rows, applied)
+		return 0
 	case "checkpoint":
 		if len(pos) < 2 {
 			fmt.Fprintln(os.Stderr, "checkpoint: a destination directory is required")
