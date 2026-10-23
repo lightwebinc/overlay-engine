@@ -33,4 +33,18 @@ make integration      # the whole host end to end, file-backed store, no daemon
 - Upstream behavior the host works around or records: 1bsv-ops `docs/integration/overlay/go-engine-migration.md` §13
 - [third_party/FORK.md](third_party/FORK.md): the one-patch engine fork
 
+## Private modules
+
+Some modules the host mounts live in private repositories (today bstore and
+blogs). Nothing of theirs is copied here; `go` fetches them from GitHub.
+
+- Locally: your own git credentials for github.com (for example
+  `gh auth setup-git`) and `GOPRIVATE=github.com/lightwebinc/*`, which the
+  Makefile sets; `go env -w` it for plain `go` commands.
+- CI: `.github/workflows/ci.yml` lists the repositories in `private-modules`.
+  Each job mints a token from the org's read-only CI App
+  (`INFRA_APP_ID` / `INFRA_APP_PRIVATE_KEY`), Contents read on exactly those
+  repositories, revoked when the job ends. A new private module needs its
+  repository added to that App's installation (an org owner) and to the list.
+
 License: Apache-2.0 (LICENSE). Third-party licenses: NOTICE, LICENSE-THIRD-PARTY.

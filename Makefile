@@ -6,6 +6,9 @@ LDFLAGS  := -s -w -X main.Version=$(VERSION)
 # Every target runs with the Go workspace OFF, so a local build resolves
 # modules from go.mod exactly as CI does.
 export GOWORK = off
+# Private lightwebinc modules come straight from GitHub with your own git
+# credentials, never through the public proxy (README "Private modules").
+export GOPRIVATE ?= github.com/lightwebinc/*
 
 .PHONY: all build test race verify vet fmt fmt-check licences licences-update integration clean help ci
 

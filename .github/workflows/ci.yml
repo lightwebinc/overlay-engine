@@ -14,10 +14,16 @@ permissions:
 
 jobs:
   go:
-    uses: lightwebinc/ci/.github/workflows/go-host.yml@a5956ef6306c9df9ea212546ebe3e240b5315669 # v0.5.2
+    uses: lightwebinc/ci/.github/workflows/go-host.yml@4bd810e61f5ffae2db7054a58d6e519368b40f00 # v0.6.0
     with:
       # Private repository: the self-hosted pool on lax.
       runs-on: '["self-hosted", "lax"]'
       gofmt: true
       tidy-check: true
       licences-check: true
+      # Private module repositories this build fetches, read through a
+      # per-job token of the read-only CI App (README "Private modules").
+      private-modules: bstore,blogs
+    secrets:
+      private-modules-app-id: ${{ secrets.INFRA_APP_ID }}
+      private-modules-app-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
