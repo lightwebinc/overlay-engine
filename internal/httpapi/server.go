@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	bmodule "github.com/lightwebinc/bcommon/module"
 	"io"
 	"log/slog"
 	"net"
@@ -219,20 +220,30 @@ func writeAnswer(w http.ResponseWriter, a *lookup.LookupAnswer) {
 		b.Write(res)
 		b.WriteString(`}`)
 	default:
+		// A service that hydrated its own answer carries each output's
+		// context in Result (bcommon module.HydratedOutput); the TypeScript
+		// engine writes a formula's context the same way.
+		outs := make([]bmodule.HydratedOutput, 0, len(a.Outputs))
+		if hydrated, ok := a.Result.([]bmodule.HydratedOutput); ok {
+			outs = hydrated
+		} else {
+			for _, o := range a.Outputs {
+				outs = append(outs, bmodule.HydratedOutput{Beef: o.Beef, OutputIndex: o.OutputIndex})
+			}
+		}
 		b.WriteString(`{"type":"output-list","outputs":[`)
-		for i, o := range a.Outputs {
+		for i, o := range outs {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			b.WriteString(`{"beef":[`)
-			for j, c := range o.Beef {
-				if j > 0 {
-					b.WriteByte(',')
-				}
-				b.WriteString(strconv.Itoa(int(c)))
-			}
-			b.WriteString(`],"outputIndex":`)
+			b.WriteString(`{"beef":`)
+			writeBytes(&b, o.Beef)
+			b.WriteString(`,"outputIndex":`)
 			b.WriteString(strconv.FormatUint(uint64(o.OutputIndex), 10))
+			if o.Context != nil {
+				b.WriteString(`,"context":`)
+				writeBytes(&b, o.Context)
+			}
 			b.WriteByte('}')
 		}
 		b.WriteString(`]}`)
@@ -240,6 +251,18 @@ func writeAnswer(w http.ResponseWriter, a *lookup.LookupAnswer) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, b.String())
+}
+
+// writeBytes writes bytes as a JSON array of byte values.
+func writeBytes(b *strings.Builder, bytes []byte) {
+	b.WriteByte('[')
+	for j, c := range bytes {
+		if j > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(int(c)))
+	}
+	b.WriteByte(']')
 }
 
 // ParseTopics reads x-topics in both wire forms: a JSON array (the SDK's

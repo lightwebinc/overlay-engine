@@ -30,6 +30,7 @@ import (
 
 	// Compiled-in modules. OVERLAY_MODULES chooses which are mounted.
 	_ "github.com/lightwebinc/overlay-engine/modules/anytx"
+	_ "github.com/lightwebinc/overlay-engine/modules/bsecret"
 )
 
 // Version is stamped at build time (-X main.Version=...).

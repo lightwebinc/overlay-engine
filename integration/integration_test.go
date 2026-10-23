@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,6 +30,7 @@ import (
 	"github.com/lightwebinc/overlay-engine/internal/host"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	_ "github.com/lightwebinc/overlay-engine/modules/anytx"
+	_ "github.com/lightwebinc/overlay-engine/modules/bsecret"
 )
 
 var topics = []string{"tm_a", "tm_b"}
@@ -467,5 +469,82 @@ func TestConcurrentSubmits(t *testing.T) {
 	_, mt := r.get("/metrics")
 	if !strings.Contains(mt, fmt.Sprintf(`overlay_go_admissions_total{topic="tm_a"} %d`, 2*n)) {
 		t.Fatalf("%s", grep(mt, "admissions_total"))
+	}
+}
+
+// TestBsecretMounts mounts bsecret's module beside anytx from the
+// environment, with anytx on the other topics: ls_bsecret answers through
+// the engine (an empty output-list for a crypt it carries, a refusal for a
+// class it prices), its terms route listens on BSECRET_LISTEN, and a
+// tm_bsecret_ topic left to anytx is refused at mount.
+func TestBsecretMounts(t *testing.T) {
+	f := testutil.NewFixture(t, 9)
+	hdr := testutil.NewHeaders(200, map[uint32]chainhash.Hash{testutil.SourceHeight: f.Root()})
+	t.Cleanup(hdr.Close)
+	dir := t.TempDir()
+	crypt := "example_crypt_hmqzvtkwrx"
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listen := l.Addr().String()
+	_ = l.Close()
+	for k, v := range map[string]string{
+		"OVERLAY_TOPICS": strings.Join(append(append([]string{}, topics...), "tm_bsecret_"+crypt), ","), "OVERLAY_ANYTX_TOPICS": strings.Join(topics, ","),
+		"BSECRET_CRYPTS": crypt, "BSECRET_STATE_DIR": filepath.Join(dir, "bsecret"), "BSECRET_HEADERS_URL": hdr.URL,
+		"BSECRET_LISTEN": listen, "BSECRET_PRICES": "audit=20,audit-after=20", "BSECRET_PAYEE_KEY": strings.Repeat("07", 32),
+	} {
+		t.Setenv(k, v)
+	}
+	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+		Topics: append(append([]string{}, topics...), "tm_bsecret_"+crypt), Modules: []string{"anytx", "bsecret"},
+		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
+		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour,
+		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
+		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
+	}}
+	r.start()
+	t.Cleanup(r.stop)
+	org := "02" + strings.Repeat("ab", 31) + "01"
+	code, body := r.post("/lookup", "", []byte(`{"service":"ls_bsecret","query":{"crypt":"`+crypt+`","vaultsOf":"`+org+`"}}`))
+	if code != 200 || body != `{"type":"output-list","outputs":[]}` {
+		t.Fatalf("ls_bsecret: %d %s", code, body)
+	}
+	code, body = r.post("/lookup", "", []byte(`{"service":"ls_bsecret","query":{"crypt":"`+crypt+`","audit":"`+org+`","vault":"`+strings.Repeat("00", 32)+`"}}`))
+	if code != 400 || !strings.Contains(body, "priced on this host") {
+		t.Fatalf("a priced class through the engine: %d %s", code, body)
+	}
+	// anytx still answers its own topics.
+	if code, _ := r.post("/lookup", "", []byte(`{"service":"ls_anytx","query":{"all":true}}`)); code != 200 {
+		t.Fatal("ls_anytx")
+	}
+	var terms *http.Response
+	for i := 0; i < 50 && terms == nil; i++ {
+		terms, err = http.Get("http://" + listen + "/ls_bsecret/terms")
+		if err != nil {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	if terms == nil {
+		t.Fatal("the terms route did not listen")
+	}
+	tb, _ := io.ReadAll(terms.Body)
+	terms.Body.Close()
+	if terms.StatusCode != 200 || string(tb) != `{"service":"ls_bsecret","terms":1,"classes":[{"class":"audit","satoshis":20},{"class":"audit-after","satoshis":20}]}` {
+		t.Fatalf("terms: %d %s", terms.StatusCode, tb)
+	}
+	// A tm_bsecret_ topic left to anytx is refused at mount.
+	r.stop()
+	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.cfg.Topics, ","))
+	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
+		t.Fatalf("two managers on one topic: %v", err)
+	}
+	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(topics, ","))
+	t.Setenv("BSECRET_LISTEN", "")
+	t.Setenv("BSECRET_PRICES", "")
+	t.Setenv("OVERLAY_TOPICS", strings.Join(append(append([]string{}, topics...), "tm_bsecret_"+crypt, "tm_bsecret_other_abcdefghij"), ","))
+	r.cfg.Topics = append(r.cfg.Topics, "tm_bsecret_other_abcdefghij")
+	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "BSECRET_CRYPTS does not configure it") {
+		t.Fatalf("a crypt topic nobody configures: %v", err)
 	}
 }

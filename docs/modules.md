@@ -48,7 +48,27 @@ Rules a module keeps:
   admission is the answer. An error fails the whole submission and counts in
   `overlay_go_topic_failures_total`.
 - Metrics use the module's own prefix on `Host.Registerer`, never `overlay_go_`.
-- On the admission path the engine records lookup notifications in the
-  storage outbox and does not call `OutputAdmittedByTopic` (go-engine-migration.md §13).
-  Until a host-side outbox applier exists, answer lookups from `Host.Storage`
-  as `anytx` does.
+- The engine runs its ordinary path over `pkg/store` (ruling R-h), so every
+  admitted output reaches `OutputAdmittedByTopic` as Atomic BEEF, and a
+  `Restorer` is handed the unspent rows before the engine serves (the outbox
+  note of go-engine-migration.md §13 belonged to the MongoDB skeleton).
+- A manager that decides on the wire form reads the submission's bytes as
+  they arrived from `bcommon/module.Submission(ctx)`; the pipeline puts them
+  there, because the engine hands a manager a parsed BEEF merged with what
+  the host already holds.
+- A service that hydrates its own answer and must carry an output's context
+  (bsecret's inclusion paths) answers an output-list whose `Result` is a
+  `[]bcommon/module.HydratedOutput`; the HTTP surface renders `context` from
+  it, as the TypeScript engine renders a formula's context.
+- The restore seam's storage also deletes (`DeleteOutput`), for a service
+  that drops what it indexed; a service asserts for it.
+
+## Mounted modules
+
+| Name | Topics | Lookup | Source |
+| --- | --- | --- | --- |
+| `anytx` | every carried topic, or `OVERLAY_ANYTX_TOPICS` | `ls_anytx` | `modules/anytx` (reference, parity oracle) |
+| `bsecret` | `tm_bsecret_<crypt>` for each crypt in `BSECRET_CRYPTS` | `ls_bsecret`, and its terms route on `BSECRET_LISTEN` | `github.com/lightwebinc/bsecret/module`, registered by `modules/bsecret`; configured by the same `BSECRET_` variables as the TypeScript module (bsecret `docs/host.md`), with `BSECRET_STATE_DIR` on the host's local disk |
+
+`OVERLAY_MODULES=anytx,bsecret` with `OVERLAY_ANYTX_TOPICS` naming every
+carried topic but the `tm_bsecret_` ones mounts both.

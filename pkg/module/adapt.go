@@ -163,6 +163,13 @@ func (r *restoreStorage) FindOutput(ctx context.Context, outpoint *transaction.O
 	return Output(o)
 }
 
+// DeleteOutput deletes an output from the engine's storage: what a service
+// that drops an output it indexed (bsecret's outpoint rows and retention)
+// asserts for on the restore seam, beyond the contract's RestoreStorage.
+func (r *restoreStorage) DeleteOutput(ctx context.Context, outpoint *transaction.Outpoint, topic string) error {
+	return r.st.DeleteOutput(ctx, outpoint, topic)
+}
+
 // contractHost is the contract's Host over the runtime's log and registry.
 type contractHost struct {
 	log     *slog.Logger

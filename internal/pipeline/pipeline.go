@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	bmodule "github.com/lightwebinc/bcommon/module"
 	"log/slog"
 	"sort"
 	"sync"
@@ -177,6 +178,10 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 	ectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	ectx = context.WithValue(ectx, verifiedKey{}, beef)
+	// A topic manager that decides on the wire form (bsecret) reads the
+	// submission's bytes as they arrived (bcommon module.WithSubmission);
+	// the engine hands it a parsed BEEF merged with what the host holds.
+	ectx = bmodule.WithSubmission(ectx, raw)
 	// One admission at a time per topic: the engine's ordinary path reads
 	// the inputs' rows, marks them spent and inserts the new rows as
 	// separate store calls, so two admissions on one topic must not

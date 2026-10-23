@@ -9,6 +9,7 @@ value stops the host with exit status 2 before the port opens.
 | `OVERLAY_TOPICS` | required | Topics carried, comma list. No empty or repeated entry. |
 | `OVERLAY_MODULES` | `anytx` | Compiled-in modules to mount, in order. Every carried topic must be managed by exactly one. |
 | `OVERLAY_ANYTX_TOPICS` | all carried | Topics the `anytx` reference module manages, when another module manages the rest. |
+| `BSECRET_*` | see bsecret `docs/host.md` | Read by the `bsecret` module when `OVERLAY_MODULES` names it: the crypts, the state directory (local disk), the header source, retention, the terms route (`BSECRET_LISTEN`, prices, payee key, budgets), private crypts and payment acceptance. |
 | `OVERLAY_LISTEN` | `0.0.0.0` | HTTP listen address. |
 | `OVERLAY_PORT` | `8280` | HTTP port (submit, lookup, health, metrics). |
 | `OVERLAY_STORE_INDEX` | required | Index URL: `pebble:///dir` or `sqlite:///file.db` (docs/storage.md). |
