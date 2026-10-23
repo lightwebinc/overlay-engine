@@ -1,7 +1,7 @@
 // Package pipeline is one BRC-22 submission through the host: parse, SPV
 // with overlay-bridge pkg/spv, the fee floor, then the engine's admission
-// (topic managers, payloads, the overlay-admission-v1 commit), each stage
-// timed for R1 and each object's work counted for R2.
+// (topic managers, the BEEF blob, the index rows), each stage timed for R1
+// and each object's work counted for R2.
 //
 // Verification runs here, before the engine, on the raw bytes, and the engine
 // is told so through the context: its Verifier (the fork's one patch, see
@@ -15,19 +15,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
-	"github.com/bsv-blockchain/go-overlay-services/pkg/storage/mongodb"
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 	"github.com/bsv-blockchain/go-sdk/overlay"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/tracker"
@@ -79,8 +76,7 @@ type Pipeline struct {
 	MinFeeSatPerKB uint64
 	// CommitTimeout bounds the engine's part of a submission. The engine runs
 	// on a context detached from the client's, so a client that hangs up
-	// cannot abandon a commit halfway (persistence-v1: a cancelled context is
-	// an error, never an abort).
+	// cannot abandon the store writes halfway.
 	CommitTimeout time.Duration
 	Metrics       *metrics.Metrics
 	Log           *slog.Logger
@@ -111,9 +107,6 @@ func (p *Pipeline) lockTopics(topics []string) func() {
 }
 
 type verifiedKey struct{}
-
-// maxConflictRetries bounds fresh submissions after a fence conflict.
-const maxConflictRetries = 8
 
 // Submit runs one object through the host. topics must already be validated
 // against the carried set.
@@ -176,7 +169,7 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 		return nil, fail(KindRefused, ferr)
 	}
 
-	// Engine: topic managers, payloads, commit. Detached from the client.
+	// Engine: topic managers, blob, index rows. Detached from the client.
 	timeout := p.CommitTimeout
 	if timeout <= 0 {
 		timeout = 60 * time.Second
@@ -184,37 +177,15 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 	ectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	ectx = context.WithValue(ectx, verifiedKey{}, beef)
-	// One admission at a time per topic. Each commit compare-and-swaps the
-	// topic's history fence, so two concurrent admissions on one topic
-	// cannot both commit: measured, three of four concurrent submits failed
-	// with a fence conflict or a WriteConflict that exhausted the store's
-	// own retry budget. Verification above stays parallel; only the engine's
-	// part, which the fence serializes anyway, waits here.
+	// One admission at a time per topic: the engine's ordinary path reads
+	// the inputs' rows, marks them spent and inserts the new rows as
+	// separate store calls, so two admissions on one topic must not
+	// interleave. Verification above stays parallel.
 	unlock := p.lockTopics(topics)
 	defer unlock()
-	admit := func() (overlay.Steak, error) {
-		for attempt := 1; ; attempt++ {
-			steak, err := p.Engine.SubmitParsedBeef(ectx, beef, txid, topics, raw, nil, engine.SubmitModeCurrent, nil)
-			// A conflict is a plan whose topic history fence went stale
-			// (another writer committed on the topic first). The store has
-			// fenced the attempt aborted, so a fresh submission, which re-reads
-			// the fence and builds a new plan under the same operation key, is
-			// what persistence-v1 permits.
-			if !errors.Is(err, mongodb.ErrConflict) || attempt >= maxConflictRetries {
-				return steak, err
-			}
-			p.Metrics.Conflicts.Inc()
-			select {
-			case <-ectx.Done():
-				return nil, ectx.Err()
-			case <-time.After(time.Duration(attempt*attempt) * time.Millisecond * time.Duration(1+rand.IntN(4))):
-			}
-		}
-	}
-	// Which topics already hold this transaction. The admission path answers
-	// a duplicate with its ORIGINAL receipt (an idempotent retry, by
-	// persistence-v1), not the empty STEAK the TypeScript engine returns, so
-	// without this a duplicate would be counted as a second admission.
+	// Which topics already hold this transaction: the engine answers a
+	// duplicate with empty arrays (as the TypeScript host does), which is
+	// counted as a duplicate, never as an admission.
 	applied := map[string]bool{}
 	for _, t := range topics {
 		if p.Engine.Storage == nil {
@@ -224,26 +195,20 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 			applied[t] = true
 		}
 	}
-	steak, err := admit()
-	if errors.Is(err, engine.ErrAdmissionPending) {
-		saved, retry, rerr := p.recoverPending(ectx, txid, topics)
-		switch {
-		case rerr != nil:
-			p.Log.Info("pending admission not yet recoverable", "txid", txid.String(), "err", rerr)
-		case retry:
-			steak, err = admit()
-		default:
-			steak, err = saved, nil
+	// Modules are handed Atomic BEEF (pkg/module's contract); a submission
+	// in plain BEEF is re-framed around its subject once, here.
+	atomic := raw
+	if !isAtomicBEEF(raw) {
+		if atomic, err = beef.AtomicBytes(txid); err != nil {
+			return nil, fail(KindMalformed, fmt.Errorf("atomic BEEF: %w", err))
 		}
 	}
+	steak, err := p.Engine.SubmitParsedBeef(ectx, beef, txid, topics, atomic, nil, engine.SubmitModeCurrent, nil)
 	if err != nil {
 		switch {
-		case errors.Is(err, engine.ErrAdmissionPending):
-			return nil, fail(KindPending, err)
 		case errors.Is(err, engine.ErrUnknownTopic):
 			return nil, fail(KindMalformed, err)
-		case errors.Is(err, mongodb.ErrConflict), mongo.IsNetworkError(err), mongo.IsTimeout(err),
-			errors.Is(err, context.DeadlineExceeded):
+		case errors.Is(err, context.DeadlineExceeded):
 			// Storage could not settle it now; not a verdict on the object.
 			return nil, fail(KindUnavailable, err)
 		}
@@ -339,4 +304,9 @@ func ancestorDepth(tx *transaction.Transaction) int {
 		return best
 	}
 	return walk(tx, 0)
+}
+
+// isAtomicBEEF reports the BRC-95 prefix.
+func isAtomicBEEF(raw []byte) bool {
+	return len(raw) >= 4 && raw[0] == 0x01 && raw[1] == 0x01 && raw[2] == 0x01 && raw[3] == 0x01
 }

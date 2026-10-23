@@ -1,7 +1,7 @@
 // Package host wires the whole Go overlay host: storage, chain tracker,
-// modules, the engine, the pipeline, readiness, root reconciliation and the
-// HTTP surface. The binary and the integration test both build it here, so
-// the test exercises exactly what runs.
+// modules, the engine, the pipeline, readiness, root reconciliation,
+// retention and the HTTP surface. The binary and the integration test both
+// build it here, so the test exercises exactly what runs.
 package host
 
 import (
@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -21,9 +23,9 @@ import (
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
 	"github.com/lightwebinc/overlay-engine/internal/reconcile"
-	"github.com/lightwebinc/overlay-engine/internal/store"
 	"github.com/lightwebinc/overlay-engine/internal/tracker"
 	"github.com/lightwebinc/overlay-engine/pkg/module"
+	"github.com/lightwebinc/overlay-engine/pkg/store"
 )
 
 // ErrAssert is a startup assertion that failed: a misconfiguration.
@@ -38,6 +40,7 @@ type Host struct {
 	Metrics  *metrics.Metrics
 	Tracker  *tracker.Bridge
 
+	cfg        *config.Config
 	reconciler *reconcile.Reconciler
 	ready      atomic.Bool
 	log        *slog.Logger
@@ -55,8 +58,8 @@ func New(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 
 	octx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	st, err := store.Open(octx, store.Config{
-		URI: cfg.MongoURI, Database: cfg.MongoDatabase, Lease: cfg.MongoLease,
-		Scope: engine.StorageScope{Network: string(cfg.Network), GenesisHash: cfg.GenesisHash, NodeID: cfg.NodeID},
+		IndexURL: cfg.IndexURL, BlobsURL: cfg.BlobsURL, WALSync: cfg.WALSync, BlobFsync: cfg.BlobFsync,
+		CacheMB: cfg.StoreCacheMB, Network: string(cfg.Network), Genesis: cfg.GenesisHash, Metrics: m,
 	})
 	cancel()
 	if err != nil {
@@ -64,9 +67,7 @@ func New(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	}
 	h, err := build(cfg, m, trk, st, log)
 	if err != nil {
-		cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer ccancel()
-		return nil, errors.Join(err, st.Close(cctx))
+		return nil, errors.Join(err, st.Close())
 	}
 	return h, nil
 }
@@ -78,13 +79,6 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	}
 	for name, owner := range mounted.Owner {
 		log.Info("mounted", "name", name, "module", owner)
-	}
-	restored, err := mounted.Restore(context.Background(), module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log})
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
-	}
-	for name, n := range restored {
-		log.Info("restored", "lookup", name, "outputs", n)
 	}
 	sync := make(map[string]engine.SyncConfiguration, len(cfg.Topics))
 	for _, t := range cfg.Topics {
@@ -108,28 +102,53 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	}
 	eng.Verifier = pipe.EngineVerifier
 
-	// Ruling #55: the tracker is injected and non-nil; the admission path is
-	// the only commit path; nothing propagates.
+	// Ruling #55: the tracker is injected and non-nil; nothing propagates.
+	// Ruling R-h: the store is the plain interface, so the engine takes its
+	// ordinary path (a duplicate answers empty arrays, as the TypeScript
+	// host does), never persistence-v1.
 	switch {
 	case eng.ChainTracker == nil:
 		return nil, fmt.Errorf("%w: engine has no chain tracker", ErrAssert)
 	case eng.Verifier == nil:
 		return nil, fmt.Errorf("%w: engine has no verifier", ErrAssert)
-	case engine.GetAdmissionStorage(eng.Storage) == nil:
-		return nil, fmt.Errorf("%w: storage does not advertise %s", ErrAssert, engine.AdmissionStorageProtocol)
+	case engine.GetAdmissionStorage(eng.Storage) != nil:
+		return nil, fmt.Errorf("%w: storage advertises %s; this host runs the engine's ordinary path", ErrAssert, engine.AdmissionStorageProtocol)
 	case eng.Advertiser != nil || eng.Broadcaster != nil:
 		return nil, fmt.Errorf("%w: an advertiser or broadcaster is configured; this host never propagates", ErrAssert)
 	}
-	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, log: log}
+	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, log: log}
 	h.reconciler = &reconcile.Reconciler{Headers: trk, Storage: st, Topics: cfg.Topics, Depth: cfg.ReconcileDepth,
 		Every: cfg.ReconcileEvery, Metrics: m, Log: log}
-	h.Handler = httpapi.Handler(httpapi.Deps{
+	deps := httpapi.Deps{
 		Submit: pipe, Lookup: eng, Topics: cfg.Topics, Ready: h.ready.Load, Metrics: m, Log: log,
-	})
+	}
+	if cfg.BackupDir != "" {
+		deps.Checkpoint = h.Checkpoint
+	}
+	h.Handler = httpapi.Handler(deps)
 	return h, nil
 }
 
-// Start runs readiness probing and root reconciliation until ctx ends.
+// Checkpoint writes an index checkpoint and a blob snapshot under the
+// configured backup directory as <dir>/<name>; name is one path component.
+func (h *Host) Checkpoint(ctx context.Context, name string) (string, error) {
+	if h.cfg.BackupDir == "" {
+		return "", errors.New("no backup directory configured (OVERLAY_STORE_BACKUP_DIR)")
+	}
+	if name == "" || name != filepath.Base(name) || strings.HasPrefix(name, ".") {
+		return "", fmt.Errorf("checkpoint name %q must be a single path component", name)
+	}
+	dir := filepath.Join(h.cfg.BackupDir, name)
+	start := time.Now()
+	if err := h.Store.Checkpoint(ctx, dir, true); err != nil {
+		return "", err
+	}
+	h.log.Info("checkpoint written", "dir", dir, "took", time.Since(start).Round(time.Millisecond))
+	return dir, nil
+}
+
+// Start runs readiness probing, root reconciliation and retention until
+// ctx ends.
 func (h *Host) Start(ctx context.Context) {
 	h.Probe(ctx)
 	go func() {
@@ -145,6 +164,7 @@ func (h *Host) Start(ctx context.Context) {
 		}
 	}()
 	go h.reconciler.Run(ctx)
+	go h.Store.RunRetention(ctx, h.Tracker, h.cfg.RetentionBlocks, h.cfg.RetentionEvery, h.log)
 }
 
 // Probe re-checks readiness: storage and the chain tracker both answer.
@@ -174,7 +194,7 @@ func (h *Host) Reconcile(ctx context.Context) error { return h.reconciler.Once(c
 func (h *Host) Ready() bool { return h.ready.Load() }
 
 // Close releases storage.
-func (h *Host) Close(ctx context.Context) error { return h.Store.Close(ctx) }
+func (h *Host) Close(context.Context) error { return h.Store.Close() }
 
 // depVersion reports a linked module's version, with "+fork" for a replace.
 func depVersion(path string) string {

@@ -7,8 +7,10 @@
 //	GET  /readyz   storage and the chain tracker both answer
 //	GET  /metrics  Prometheus
 //
+//	POST /admin/checkpoint  store backup, loopback callers only (see docs/storage.md)
+//
 // Both are mounted at the ROOT, as the released Express server does. GASP
-// peer routes and /admin are not served yet (P2 skeleton; see README).
+// peer routes and the TypeScript host's other /admin routes are not served.
 package httpapi
 
 import (
@@ -18,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -56,6 +59,10 @@ type Deps struct {
 	Ready   func() bool
 	Metrics *metrics.Metrics
 	Log     *slog.Logger
+	// Checkpoint writes a store backup named name and returns its directory.
+	// Nil leaves POST /admin/checkpoint unserved. The route answers loopback
+	// callers only: the backup timer on the host, never a remote client.
+	Checkpoint func(ctx context.Context, name string) (string, error)
 }
 
 // Handler builds the mux.
@@ -76,6 +83,9 @@ func Handler(d Deps) http.Handler {
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Metrics.Reg, promhttp.HandlerOpts{}))
 	mux.HandleFunc("POST /submit", func(w http.ResponseWriter, r *http.Request) { submit(d, carried, w, r) })
 	mux.HandleFunc("POST /lookup", func(w http.ResponseWriter, r *http.Request) { lookupRoute(d, w, r) })
+	if d.Checkpoint != nil {
+		mux.HandleFunc("POST /admin/checkpoint", func(w http.ResponseWriter, r *http.Request) { checkpointRoute(d, w, r) })
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	})
@@ -295,4 +305,33 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 	w.WriteHeader(code)
 	_, _ = w.Write(b)
+}
+
+// checkpointRoute: POST /admin/checkpoint {"name": "<one path component>"}
+// from loopback only. Answers {"dir": ...}.
+func checkpointRoute(d Deps, w http.ResponseWriter, r *http.Request) {
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || !net.ParseIP(ip).IsLoopback() {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "checkpoints are requested from this host only"})
+		return
+	}
+	body, err := readBody(w, r, MaxQuestion)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "could not read the request body"})
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil || req.Name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `a checkpoint request is {"name": "..."}`})
+		return
+	}
+	dir, err := d.Checkpoint(r.Context(), req.Name)
+	if err != nil {
+		d.Log.Warn("checkpoint failed", "name", req.Name, "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"dir": dir})
 }

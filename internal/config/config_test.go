@@ -13,9 +13,9 @@ func env(m map[string]string) func(string) string { return func(k string) string
 func base() map[string]string {
 	return map[string]string{
 		"OVERLAY_TOPICS":            "tm_a, tm_b",
-		"OVERLAY_MONGO_URI":         "mongodb://127.0.0.1:27018/?replicaSet=rs0",
+		"OVERLAY_STORE_INDEX":       "pebble:///scratch/overlay-engine/index",
+		"OVERLAY_STORE_BLOBS":       "file:///scratch/overlay-engine/blobs",
 		"OVERLAY_CHAIN_TRACKER_URL": "http://127.0.0.1:9178",
-		"OVERLAY_NODE_ID":           "node-a",
 	}
 }
 
@@ -24,11 +24,14 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Port != 8280 || c.Listen != "0.0.0.0" || c.MongoDatabase != "overlay" {
+	if c.Port != 8280 || c.Listen != "0.0.0.0" {
 		t.Fatalf("defaults: %+v", c)
 	}
 	if strings.Join(c.Topics, ",") != "tm_a,tm_b" || strings.Join(c.Modules, ",") != "anytx" {
 		t.Fatalf("lists: %v %v", c.Topics, c.Modules)
+	}
+	if c.WALSync != 100*time.Millisecond || c.BlobFsync || c.StoreCacheMB != 256 || c.RetentionBlocks != 0 || c.RetentionEvery != time.Hour || c.BackupDir != "" {
+		t.Fatalf("store: %+v", c)
 	}
 	if c.Network != spv.NetworkMain || c.GenesisHash != GenesisMain || c.Finality != spv.FinalityIgnore {
 		t.Fatalf("chain: %s %s %s", c.Network, c.GenesisHash, c.Finality)
@@ -43,7 +46,14 @@ func TestRefusals(t *testing.T) {
 		"no topics":       {"OVERLAY_TOPICS": ""},
 		"empty topic":     {"OVERLAY_TOPICS": "tm_a,,tm_b"},
 		"repeated topic":  {"OVERLAY_TOPICS": "tm_a,tm_a"},
-		"no mongo":        {"OVERLAY_MONGO_URI": ""},
+		"no index":        {"OVERLAY_STORE_INDEX": ""},
+		"relative index":  {"OVERLAY_STORE_INDEX": "pebble://relative/dir"},
+		"mongo index":     {"OVERLAY_STORE_INDEX": "mongodb://127.0.0.1:27018/overlay"},
+		"no blobs":        {"OVERLAY_STORE_BLOBS": ""},
+		"bad blob scheme": {"OVERLAY_STORE_BLOBS": "pebble:///x"},
+		"bad wal sync":    {"OVERLAY_STORE_WAL_SYNC_MS": "-5"},
+		"bad fsync":       {"OVERLAY_STORE_BLOB_FSYNC": "maybe"},
+		"relative backup": {"OVERLAY_STORE_BACKUP_DIR": "backups"},
 		"bad tracker":     {"OVERLAY_CHAIN_TRACKER_URL": "woc:main"},
 		"bad port":        {"OVERLAY_PORT": "99999"},
 		"bad network":     {"OVERLAY_CHAIN_NETWORK": "regtest"},
@@ -60,6 +70,22 @@ func TestRefusals(t *testing.T) {
 		if _, err := load(env(m)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestStoreOptions(t *testing.T) {
+	m := base()
+	m["OVERLAY_STORE_INDEX"] = "sqlite:///scratch/overlay-engine/index.db"
+	m["OVERLAY_STORE_WAL_SYNC_MS"] = "0"
+	m["OVERLAY_STORE_BLOB_FSYNC"] = "true"
+	m["OVERLAY_STORE_RETENTION_BLOCKS"] = "1000"
+	m["OVERLAY_STORE_BACKUP_DIR"] = "/scratch/backups/overlay-engine"
+	c, err := load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.IndexURL != m["OVERLAY_STORE_INDEX"] || c.WALSync != 0 || !c.BlobFsync || c.RetentionBlocks != 1000 || c.BackupDir != "/scratch/backups/overlay-engine" {
+		t.Fatalf("%+v", c)
 	}
 }
 

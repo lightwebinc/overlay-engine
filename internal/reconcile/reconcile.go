@@ -27,9 +27,11 @@ type Headers interface {
 	RootAt(ctx context.Context, height uint32) (*chainhash.Hash, error)
 }
 
-// Storage is the part of engine.Storage it writes.
+// Storage is the part of the store it writes: the roots, and the tip it
+// learned them against (retention dates removed rows by it).
 type Storage interface {
 	ReconcileMerkleRoot(ctx context.Context, topic string, blockHeight uint32, merkleRoot *chainhash.Hash) error
+	SeenHeight(ctx context.Context, height uint32)
 }
 
 // Reconciler re-reads recent roots on each new tip.
@@ -74,6 +76,7 @@ func (r *Reconciler) Once(ctx context.Context) error {
 	if tip == r.lastTip && r.lastTip != 0 {
 		return nil
 	}
+	r.Storage.SeenHeight(ctx, tip)
 	from := uint32(0)
 	if tip > r.Depth {
 		from = tip - r.Depth

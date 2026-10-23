@@ -1,12 +1,7 @@
-//go:build integration
-
 // Package integration runs the whole host (internal/host, exactly what the
-// binary runs) against a real MongoDB replica set and a stand-in for the
-// bridge's header API. scripts/integration.sh starts a one-node replica set
-// in docker, runs this, and removes it.
-//
-//	OVERLAY_TEST_MONGO_URI        required, e.g. mongodb://127.0.0.1:27047/?directConnection=true
-//	OVERLAY_TEST_MONGO_CONTAINER  the container, for the crash and backup tests
+// binary runs) on a file-backed store under a temporary directory and a
+// stand-in for the bridge's header API. No daemon, no docker: `make
+// integration`.
 package integration
 
 import (
@@ -19,8 +14,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,13 +24,9 @@ import (
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
-	"github.com/lightwebinc/overlay-engine/internal/pipeline"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	_ "github.com/lightwebinc/overlay-engine/modules/anytx"
 )
@@ -47,27 +39,21 @@ type rig struct {
 	hdr *testutil.Headers
 	h   *host.Host
 	srv *httptest.Server
+	dir string
 }
 
-func mongoURI(t *testing.T) string {
-	u := os.Getenv("OVERLAY_TEST_MONGO_URI")
-	if u == "" {
-		t.Skip("OVERLAY_TEST_MONGO_URI unset (run scripts/integration.sh)")
-	}
-	return u
-}
-
-func newRig(t *testing.T, db string, f *testutil.Fixture) *rig {
+func newRig(t *testing.T, f *testutil.Fixture) *rig {
 	t.Helper()
 	hdr := testutil.NewHeaders(200, map[uint32]chainhash.Hash{testutil.SourceHeight: f.Root()})
 	t.Cleanup(hdr.Close)
-	r := &rig{t: t, hdr: hdr, cfg: &config.Config{
+	dir := t.TempDir()
+	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
 		Topics: topics, Modules: []string{"anytx"},
-		MongoURI: mongoURI(t), MongoDatabase: db, MongoLease: 31 * time.Second,
-		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest, NodeID: "it-node",
+		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
+		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, BackupDir: filepath.Join(dir, "backups"), RetentionEvery: time.Hour,
+		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
 	}}
-	dropDB(t, db)
 	r.start()
 	t.Cleanup(r.stop)
 	return r
@@ -114,6 +100,16 @@ func (r *rig) submit(topicsHdr string, beef []byte) (int, string) {
 	return r.post("/submit", topicsHdr, beef)
 }
 
+func (r *rig) get(path string) (int, string) {
+	resp, err := http.Get(r.srv.URL + path)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
 type answer struct {
 	Type    string `json:"type"`
 	Outputs []struct {
@@ -139,51 +135,34 @@ func outpoint(tx *transaction.Transaction, i int) string {
 	return fmt.Sprintf(`{"outpoint":"%s.%d"}`, tx.TxID().String(), i)
 }
 
-func dropDB(t *testing.T, db string) {
-	t.Helper()
-	c, err := mongo.Connect(options.Client().ApplyURI(mongoURI(t)))
-	if err != nil {
-		t.Fatal(err)
+func grep(s, sub string) string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if strings.Contains(l, sub) {
+			out = append(out, l)
+		}
 	}
-	defer c.Disconnect(context.Background())
-	if err := c.Database(db).Drop(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	return strings.Join(out, "\n")
 }
 
-func count(t *testing.T, db, coll string, filter bson.D) int64 {
+// mined attaches a proof placing tx alone in block height (root = txid) and
+// tells the header stand-in.
+func mined(t *testing.T, r *rig, tx *transaction.Transaction, height, tip uint32) {
 	t.Helper()
-	c, err := mongo.Connect(options.Client().ApplyURI(mongoURI(t)))
+	mp, err := transaction.NewMerklePathFromCoinbaseTxid(tx.TxID(), height)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Disconnect(context.Background())
-	n, err := c.Database(db).Collection(coll).CountDocuments(t.Context(), filter)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
-
-func collections(t *testing.T, db string) []string {
-	t.Helper()
-	c, err := mongo.Connect(options.Client().ApplyURI(mongoURI(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Disconnect(context.Background())
-	names, err := c.Database(db).ListCollectionNames(t.Context(), bson.D{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return names
+	tx.MerklePath = mp
+	r.hdr.Set(height, *tx.TxID(), tip)
 }
 
 // TestSubmitLookupRestart: valid and invalid BEEF, the STEAK and lookup
-// shapes, a duplicate, a spend, two topics, and a host restart.
+// shapes, a duplicate (empty arrays, as the TypeScript host), a spend, two
+// topics, and a host restart.
 func TestSubmitLookupRestart(t *testing.T) {
 	f := testutil.NewFixture(t, 0x21)
-	r := newRig(t, "goengine_it_main", f)
+	r := newRig(t, f)
 
 	tx := f.Spend(t, 0)
 	code, body := r.submit("tm_a", testutil.BEEF(t, tx))
@@ -204,7 +183,7 @@ func TestSubmitLookupRestart(t *testing.T) {
 	}
 
 	// Invalid: a bad script, garbage, a proof against a root the header
-	// store does not hold. Each refused, nothing stored.
+	// store does not hold, an uncarried topic. Each refused, nothing stored.
 	bad := f.Spend(t, 1)
 	bad.Inputs[0].UnlockingScript = f.Spend(t, 2).Inputs[0].UnlockingScript
 	if code, body := r.submit("tm_a", testutil.BEEF(t, bad)); code != 400 || !strings.Contains(body, "refused") {
@@ -224,10 +203,9 @@ func TestSubmitLookupRestart(t *testing.T) {
 		t.Fatal("a refused object was admitted")
 	}
 
-	// Duplicate: the admission path answers a retry with its saved receipt.
+	// Duplicate: the ordinary path answers empty arrays for the topic.
 	code, dup := r.submit("tm_a", testutil.BEEF(t, tx))
-	t.Logf("duplicate submit answered %d %s", code, dup)
-	if code != 200 {
+	if code != 200 || dup != `{"tm_a":{"outputsToAdmit":[],"coinsToRetain":[]}}` {
 		t.Fatalf("duplicate: %d %s", code, dup)
 	}
 	_, mt := r.get("/metrics")
@@ -244,7 +222,7 @@ func TestSubmitLookupRestart(t *testing.T) {
 
 	// A spend of an admitted output: the spent outpoint leaves the answers.
 	spend := transaction.NewTransaction()
-	spend.AddInputFromTx(tx, 0, mustUnlock(t, f, tx))
+	spend.AddInputFromTx(tx, 0, f.Unlocker())
 	spend.AddOutput(&transaction.TransactionOutput{Satoshis: 48_000, LockingScript: tx.Outputs[0].LockingScript})
 	if err := spend.Sign(); err != nil {
 		t.Fatal(err)
@@ -270,287 +248,224 @@ func TestSubmitLookupRestart(t *testing.T) {
 		t.Fatalf("duplicate after restart: %d %s, before %s", code, again, dup)
 	}
 
-	// Metrics: every stage of a committed admission was observed.
+	// Metrics: every stage of an admission was observed, and the store's
+	// families exist.
 	_, metrics := r.get("/metrics")
 	for _, s := range []string{"parse", "merkle", "scripts", "fee", "admit", "payload", "commit"} {
 		if !strings.Contains(metrics, `overlay_go_admission_stage_seconds_count{stage="`+s+`"}`) {
 			t.Fatalf("stage %s missing", s)
 		}
 	}
-	t.Logf("stage counts after restart:\n%s", grep(metrics, "overlay_go_admission_stage_seconds_count"))
-}
-
-func mustUnlock(t *testing.T, f *testutil.Fixture, _ *transaction.Transaction) transaction.UnlockingScriptTemplate {
-	return f.Unlocker()
-}
-
-func (r *rig) get(path string) (int, string) {
-	resp, err := http.Get(r.srv.URL + path)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
-}
-
-func grep(s, sub string) string {
-	var out []string
-	for _, l := range strings.Split(s, "\n") {
-		if strings.Contains(l, sub) {
-			out = append(out, l)
+	for _, s := range []string{`overlay_go_store_info{blobs="file",index="pebble"} 1`, `overlay_go_store_op_seconds_count{op="insert"}`, "overlay_go_store_wal_syncs_total"} {
+		if !strings.Contains(metrics, s) {
+			t.Fatalf("store metric %s missing", s)
 		}
 	}
-	return strings.Join(out, "\n")
 }
 
-// TestAdmissionPath proves the submit went through overlay-admission-v1
-// (receipts, operations and outbox written by CommitAdmission), not the
-// legacy commit, and records what the outbox holds.
-func TestAdmissionPath(t *testing.T) {
-	const db = "goengine_it_adm"
+// TestOrdinaryPath: the store is the plain interface, the engine takes its
+// ordinary path, and the data is where the URLs say.
+func TestOrdinaryPath(t *testing.T) {
 	f := testutil.NewFixture(t, 0x31)
-	r := newRig(t, db, f)
-	if engine.GetAdmissionStorage(r.h.Engine.Storage) == nil {
-		t.Fatal("engine storage does not advertise the admission capability")
+	r := newRig(t, f)
+	if engine.GetAdmissionStorage(r.h.Engine.Storage) != nil {
+		t.Fatal("engine storage advertises the admission capability")
 	}
 	tx := f.Spend(t, 0)
 	if code, body := r.submit("tm_a,tm_b", testutil.BEEF(t, tx)); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
-	names := collections(t, db)
-	t.Logf("collections: %v", names)
-	var outbox string
-	for _, n := range names {
-		if strings.Contains(n, "outbox") {
-			outbox = n
+	var blobs []string
+	_ = filepath.WalkDir(filepath.Join(r.dir, "blobs"), func(p string, d os.DirEntry, _ error) error {
+		if d != nil && !d.IsDir() {
+			blobs = append(blobs, p)
 		}
+		return nil
+	})
+	if len(blobs) != 1 || !strings.HasSuffix(blobs[0], tx.TxID().String()+".beef") {
+		t.Fatalf("blob files: %v (one per txid, whatever the topics)", blobs)
 	}
-	if outbox == "" {
-		t.Fatal("no outbox collection: the admission path did not run")
+	if _, err := os.Stat(filepath.Join(r.dir, "index", "LOCK")); err != nil {
+		t.Fatalf("no pebble index: %v", err)
 	}
-	lookupIntents := count(t, db, outbox, bson.D{{Key: "kind", Value: string(engine.AdmissionOutboxLookup)}})
-	pending := count(t, db, outbox, bson.D{{Key: "state", Value: "pending"}})
-	t.Logf("outbox: %d lookup intents, %d pending (nothing in upstream drains them)", lookupIntents, pending)
-	if lookupIntents == 0 {
-		t.Fatal("no lookup intents recorded")
+	rep, err := r.h.Store.Check(t.Context())
+	if err != nil || !rep.OK() || rep.Outputs != 4 || rep.Transactions != 1 {
+		t.Fatalf("check: %s %v", rep, err)
 	}
-	// The host's operation key is the engine's: reconciling it finds the
-	// committed admission and its receipt (the recovery path depends on it).
-	key, err := pipeline.OperationKey(r.h.Store.Scope(), tx.TxID(), []string{"tm_b", "tm_a", "tm_b"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := r.h.Store.ReconcileAdmission(t.Context(), key, nil)
-	if err != nil || res.State != engine.AdmissionCommitStateCommitted || res.Receipt == nil {
-		t.Fatalf("reconcile by the host's key: %+v %v", res, err)
-	}
-	t.Logf("receipt: durability=%s propagation=%s steak=%s", res.Receipt.Durability, res.Receipt.Propagation, res.Receipt.Steak)
 }
 
-// TestReconcileDriverUpstreamGap: the host drives ReconcileMerkleRoot from
-// the header store for every carried topic (ruling #55), skipping heights the
-// store does not hold. It is also a TRIPWIRE for an upstream gap at v1.3.8:
-// the MongoDB store never writes an output's block height or merkle root on
-// the admission path (and no path writes the root), so reconciliation cannot
-// validate or invalidate anything yet. When this test fails because outputs
-// became Validated, upstream has closed the gap: turn it into a reorg test.
-func TestReconcileDriverUpstreamGap(t *testing.T) {
+// TestReorg: an admitted proven output is Validated by reconciliation from
+// the header store and Invalidated when that height's root changes.
+func TestReorg(t *testing.T) {
 	f := testutil.NewFixture(t, 0x41)
-	r := newRig(t, "goengine_it_reorg", f)
-	if code, body := r.submit("tm_a", testutil.BEEF(t, f.Src)); code != 200 { // the mined source, with its proof
+	r := newRig(t, f)
+	tx := f.Spend(t, 0)
+	mined(t, r, tx, 150, 200)
+	if code, body := r.submit("tm_a", testutil.BEEF(t, tx)); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
-	state := func(s engine.MerkleState) int {
-		ops, err := r.h.Store.FindOutpointsByMerkleState(t.Context(), "tm_a", s, 100)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return len(ops)
+	o, err := r.h.Store.FindOutput(t.Context(), &transaction.Outpoint{Txid: *tx.TxID()}, nil, nil, false)
+	if err != nil || o == nil || o.BlockHeight != 150 || o.MerkleRoot == nil || o.MerkleState != engine.MerkleStateUnmined {
+		t.Fatalf("stored coordinates: %+v %v", o, err)
 	}
 	if err := r.h.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	r.hdr.Set(testutil.SourceHeight, chainhash.Hash{0xde, 0xad}, 201) // a reorg of the source's block
+	ops, err := r.h.Store.FindOutpointsByMerkleState(t.Context(), "tm_a", engine.MerkleStateValidated, 10)
+	if err != nil || len(ops) != 2 {
+		t.Fatalf("validated: %v %v", ops, err)
+	}
+	// The block at 150 is replaced.
+	r.hdr.Set(150, chainhash.Hash{7}, 201)
 	if err := r.h.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if ops, _ := r.h.Store.FindOutpointsByMerkleState(t.Context(), "tm_a", engine.MerkleStateInvalidated, 10); len(ops) != 2 {
+		t.Fatalf("invalidated: %v", ops)
 	}
 	_, mt := r.get("/metrics")
-	t.Logf("%s", grep(mt, "overlay_go_reconcile"))
-	if !strings.Contains(mt, `overlay_go_reconcile_heights_total{result="ok"} 4`) {
-		t.Fatal("the driver did not reconcile the held height for both topics on both tips")
-	}
-	u, v, i := state(engine.MerkleStateUnmined), state(engine.MerkleStateValidated), state(engine.MerkleStateInvalidated)
-	t.Logf("proven source after two reconciles: unmined=%d validated=%d invalidated=%d", u, v, i)
-	if u != 4 || v != 0 || i != 0 {
-		t.Fatalf("upstream behavior changed (unmined=%d validated=%d invalidated=%d): revisit the reconcile test", u, v, i)
+	if !strings.Contains(mt, `overlay_go_reconcile_tip_height 201`) {
+		t.Fatalf("tip: %s", grep(mt, "reconcile"))
 	}
 }
 
-func docker(t *testing.T, args ...string) string {
-	t.Helper()
-	out, err := exec.Command("docker", args...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("docker %v: %v: %s", args, err, out)
-	}
-	return string(out)
-}
-
-func container(t *testing.T) string {
-	c := os.Getenv("OVERLAY_TEST_MONGO_CONTAINER")
-	if c == "" {
-		t.Skip("OVERLAY_TEST_MONGO_CONTAINER unset")
-	}
-	return c
-}
-
-func waitReady(t *testing.T, r *rig) {
-	t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		if r.h.Probe(t.Context()) {
-			return
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	t.Fatal("mongod did not come back")
-}
-
-// TestCrashMidCommit kills mongod while submissions are in flight, brings it
-// back, and resubmits: every object ends up admitted exactly once, with no
-// half-admitted object (an output without its transaction, or the reverse).
-func TestCrashMidCommit(t *testing.T) {
-	c := container(t)
-	const db = "goengine_it_crash"
+// TestRetention: through the host, the blob of a spent-and-proven
+// transaction goes (the engine's ordinary path REMOVES a spent output's row
+// unless the manager retains the coin, so the transaction's meta carries the
+// proof height from the removed row); the lookup of the unspent stays.
+func TestRetention(t *testing.T) {
 	f := testutil.NewFixture(t, 0x51)
-	r := newRig(t, db, f)
-	txs := []*transaction.Transaction{f.Spend(t, 0), f.Spend(t, 1), f.Spend(t, 2), f.Spend(t, 3)}
-
-	results := make(chan string, len(txs))
-	for _, tx := range txs {
-		go func(b []byte) {
-			code, body := r.submit("tm_a", b)
-			results <- fmt.Sprintf("%d %s", code, body)
-		}(testutil.BEEF(t, tx))
+	r := newRig(t, f)
+	tx := f.Spend(t, 0)
+	mined(t, r, tx, 150, 200)
+	if code, body := r.submit("tm_a", testutil.BEEF(t, tx)); code != 200 {
+		t.Fatalf("%d %s", code, body)
 	}
-	time.Sleep(15 * time.Millisecond)
-	docker(t, "kill", "-s", "KILL", c)
-	for range txs {
-		t.Logf("in flight across the crash: %s", <-results)
+	if err := r.h.Reconcile(t.Context()); err != nil {
+		t.Fatal(err) // proven before it is spent
 	}
-	docker(t, "start", c)
-	waitReady(t, r)
-	for i, tx := range txs {
-		var code int
-		var body string
-		// A commit cut off mid-flight is pending until its lease (31 s here)
-		// expires; the host then reconciles it and submits afresh.
-		start := time.Now()
-		for try := 0; try < 90; try++ {
-			if code, body = r.submit("tm_a", testutil.BEEF(t, tx)); code == 200 {
-				break
-			}
-			time.Sleep(time.Second)
-		}
-		t.Logf("resubmit %d: %d after %s", i, code, time.Since(start).Round(time.Second))
-		if code != 200 || body != `{"tm_a":{"outputsToAdmit":[0,1],"coinsToRetain":[]}}` {
-			t.Fatalf("resubmit %d after the crash: %d %s", i, code, body)
-		}
+	spend := transaction.NewTransaction()
+	spend.AddInputFromTx(tx, 0, f.Unlocker())
+	spend.AddInputFromTx(tx, 1, f.Unlocker())
+	spend.AddOutput(&transaction.TransactionOutput{Satoshis: 90_000, LockingScript: tx.Outputs[0].LockingScript})
+	if err := spend.Sign(); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := r.submit("tm_a", testutil.BEEF(t, spend)); code != 200 {
+		t.Fatalf("spend: %d %s", code, body)
+	}
+	if m, _ := r.h.Store.Index.Tx(t.Context(), *tx.TxID()); m == nil || !m.AllSpent || m.ProvenHeight != 150 || m.DeletedHeight != 200 {
+		t.Fatalf("meta after the engine removed the spent rows: %+v", m)
+	}
+	if res, err := r.h.Store.Retention(t.Context(), 240, 100); err != nil || res.Unlinked != 0 {
+		t.Fatalf("too shallow: %+v %v", res, err)
+	}
+	res, err := r.h.Store.Retention(t.Context(), 400, 100)
+	if err != nil || res.Unlinked != 1 {
+		t.Fatalf("retention: %+v %v", res, err)
+	}
+	if ok, _ := r.h.Store.Blobs.Has(t.Context(), *tx.TxID()); ok {
+		t.Fatal("blob still held")
+	}
+	if ok, _ := r.h.Store.Blobs.Has(t.Context(), *spend.TxID()); !ok {
+		t.Fatal("the unspent spender's blob went")
+	}
+	if n := len(r.lookup(`{"all":true}`).Outputs); n != 1 {
+		t.Fatalf("lookup all: %d", n)
+	}
+	if m, _ := r.h.Store.Index.Tx(t.Context(), *tx.TxID()); m == nil || m.Blob {
+		t.Fatalf("meta after retention: %+v", m)
 	}
 	_, mt := r.get("/metrics")
-	t.Logf("%s", grep(mt, "overlay_go_admission_recoveries_total{"))
-	all := r.lookup(`{"all":true}`)
-	if len(all.Outputs) != 2*len(txs) {
-		t.Fatalf("%d outputs after recovery, want %d", len(all.Outputs), 2*len(txs))
-	}
-	for _, tx := range txs {
-		outs, err := r.h.Store.FindOutputsForTransaction(t.Context(), tx.TxID(), true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(outs) != 2 {
-			t.Fatalf("%s: %d outputs stored, want 2", tx.TxID(), len(outs))
-		}
-		for _, o := range outs {
-			if o.Beef == nil {
-				t.Fatalf("%s: output without its transaction", tx.TxID())
-			}
-		}
+	if !strings.Contains(mt, `overlay_go_store_retention_blobs_unlinked_total 1`) {
+		t.Fatalf("metrics: %s", grep(mt, "retention"))
 	}
 }
 
-// TestBackupRestore: mongodump of a live database, mongorestore under a new
-// name, and a host on the restored copy answers the same.
+// TestBackupRestore: POST /admin/checkpoint from loopback writes a store
+// a second host opens and answers from; a remote caller is refused.
 func TestBackupRestore(t *testing.T) {
-	c := container(t)
 	f := testutil.NewFixture(t, 0x61)
-	r := newRig(t, "goengine_it_bk", f)
-	for i := uint32(0); i < 3; i++ {
-		if code, body := r.submit("tm_a", testutil.BEEF(t, f.Spend(t, i))); code != 200 {
+	r := newRig(t, f)
+	for i := 0; i < 3; i++ {
+		if code, body := r.submit("tm_a", testutil.BEEF(t, f.Spend(t, uint32(i)))); code != 200 { //nolint:gosec // small
 			t.Fatalf("%d %s", code, body)
 		}
 	}
-	want := r.lookup(`{"all":true}`)
-	dropDB(t, "goengine_it_restored")
-	docker(t, "exec", c, "sh", "-c", "mongodump --port 27047 --db goengine_it_bk --archive=/tmp/goengine-bk.archive --quiet")
-	docker(t, "exec", c, "sh", "-c", "mongorestore --port 27047 --archive=/tmp/goengine-bk.archive --nsFrom 'goengine_it_bk.*' --nsTo 'goengine_it_restored.*' --quiet && rm -f /tmp/goengine-bk.archive")
-
-	r.stop()
-	r.cfg.MongoDatabase = "goengine_it_restored"
-	r.start()
-	got := r.lookup(`{"all":true}`)
-	if len(got.Outputs) != len(want.Outputs) || len(got.Outputs) != 6 {
-		t.Fatalf("restored %d outputs, original %d", len(got.Outputs), len(want.Outputs))
+	code, body := r.post("/admin/checkpoint", "", []byte(`{"name":"it-1"}`))
+	if code != 200 {
+		t.Fatalf("checkpoint: %d %s", code, body)
 	}
-	for i := range got.Outputs {
-		if got.Outputs[i].OutputIndex != want.Outputs[i].OutputIndex || len(got.Outputs[i].Beef) != len(want.Outputs[i].Beef) {
-			t.Fatalf("output %d differs after restore", i)
+	var ans struct {
+		Dir string `json:"dir"`
+	}
+	_ = json.Unmarshal([]byte(body), &ans)
+	if ans.Dir != filepath.Join(r.cfg.BackupDir, "it-1") {
+		t.Fatalf("dir %q", ans.Dir)
+	}
+	for _, bad := range []string{`{"name":"../x"}`, `{"name":"a/b"}`, `{"name":""}`, `{"name":"it-1"}`} {
+		if code, _ := r.post("/admin/checkpoint", "", []byte(bad)); code == 200 {
+			t.Fatalf("%s accepted", bad)
 		}
 	}
-	// The restored database keeps admitting.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/admin/checkpoint", strings.NewReader(`{"name":"remote"}`))
+	req.RemoteAddr = "192.0.2.10:4000"
+	r.h.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("remote checkpoint: %d", rec.Code)
+	}
 	if code, body := r.submit("tm_a", testutil.BEEF(t, f.Spend(t, 3))); code != 200 {
-		t.Fatalf("admit after restore: %d %s", code, body)
+		t.Fatalf("%d %s", code, body) // after the checkpoint: not in it
+	}
+
+	cfg := *r.cfg
+	cfg.IndexURL = "pebble://" + filepath.Join(ans.Dir, "index")
+	cfg.BlobsURL = "file://" + filepath.Join(ans.Dir, "blobs")
+	cfg.BackupDir = ""
+	restored := &rig{t: t, hdr: r.hdr, cfg: &cfg, dir: ans.Dir}
+	restored.start()
+	defer restored.stop()
+	if n := len(restored.lookup(`{"all":true}`).Outputs); n != 6 {
+		t.Fatalf("restored answers %d outputs, want 6 (three admissions of two)", n)
+	}
+	if n := len(r.lookup(`{"all":true}`).Outputs); n != 8 {
+		t.Fatalf("live answers %d, want 8", n)
+	}
+	rep, err := restored.h.Store.Check(t.Context())
+	if err != nil || !rep.OK() || rep.Blobs != 3 {
+		t.Fatalf("restored check: %s %v", rep, err)
+	}
+	if code, _ := restored.post("/admin/checkpoint", "", []byte(`{"name":"x"}`)); code != 404 {
+		t.Fatalf("checkpoint route without a backup dir: %d", code)
 	}
 }
 
-// TestConcurrentSubmits: independent objects submitted at once to one topic.
+// TestConcurrentSubmits: parallel submissions on one topic all admit once.
 func TestConcurrentSubmits(t *testing.T) {
 	f := testutil.NewFixture(t, 0x71)
-	r := newRig(t, "goengine_it_conc", f)
-	results := make(chan string, 4)
-	for i := uint32(0); i < 4; i++ {
-		go func(b []byte) {
-			code, body := r.submit("tm_a", b)
-			results <- fmt.Sprintf("%d %s", code, body)
-		}(testutil.BEEF(t, f.Spend(t, i)))
+	r := newRig(t, f)
+	const n = 4
+	var wg sync.WaitGroup
+	codes := make([]int, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			codes[i], _ = r.submit("tm_a", testutil.BEEF(t, f.Spend(t, uint32(i)))) //nolint:gosec // small
+		}(i)
 	}
-	ok := 0
-	for range 4 {
-		s := <-results
-		t.Logf("concurrent: %s", s)
-		if strings.HasPrefix(s, "200 ") {
-			ok++
+	wg.Wait()
+	for i, c := range codes {
+		if c != 200 {
+			t.Fatalf("submit %d: %d", i, c)
 		}
 	}
-	t.Logf("%d of 4 concurrent submits admitted", ok)
-	if ok != 4 {
-		t.Fatalf("concurrent submits to one topic: %d of 4 admitted", ok)
+	if got := len(r.lookup(`{"all":true}`).Outputs); got != 2*n {
+		t.Fatalf("%d outputs, want %d", got, 2*n)
 	}
 	_, mt := r.get("/metrics")
-	t.Logf("%s", grep(mt, "overlay_go_commit_conflicts_total "))
-	// Each object sent again, one at a time, until it is admitted.
-	for i := uint32(0); i < 4; i++ {
-		start := time.Now()
-		var code int
-		var body string
-		tries := 0
-		for tries < 200 {
-			tries++
-			if code, body = r.submit("tm_a", testutil.BEEF(t, f.Spend(t, i))); code == 200 {
-				break
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		t.Logf("resubmit %d: %d after %d tries, %s: %s", i, code, tries, time.Since(start).Round(time.Millisecond), body)
+	if !strings.Contains(mt, fmt.Sprintf(`overlay_go_admissions_total{topic="tm_a"} %d`, 2*n)) {
+		t.Fatalf("%s", grep(mt, "admissions_total"))
 	}
 }

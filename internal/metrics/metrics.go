@@ -31,8 +31,8 @@ const (
 	StageScripts              // everything else SPV does: scripts, amounts, structure
 	StageFee                  // the subject's fee against the configured floor
 	StageAdmit                // topic managers' IdentifyAdmissibleOutputs, all topics
-	StagePayload              // payload publication, outside the commit transaction
-	StageCommit               // the overlay-admission-v1 commit transaction
+	StagePayload              // the BEEF blob write
+	StageCommit               // the index writes
 	nStages
 )
 
@@ -46,7 +46,7 @@ const (
 	ResultMalformed   = "malformed"   // bad header, body or BEEF: the client's fault
 	ResultRefused     = "refused"     // SPV or the fee floor refused the object
 	ResultUnavailable = "unavailable" // SPV could not reach a verdict (tracker, not yet, deadline)
-	ResultPending     = "pending"     // the commit's outcome is unknown; a retry reconciles it
+	ResultPending     = "pending"     // kept for label stability; the ordinary path never answers it
 	ResultError       = "error"       // the engine or storage failed
 )
 
@@ -78,10 +78,24 @@ type Metrics struct {
 	ReconcileTip prometheus.Gauge
 	Reconciles   *prometheus.CounterVec
 	BuildInfo    *prometheus.GaugeVec
-	Conflicts    prometheus.Counter
-	Recoveries   *prometheus.CounterVec
 	Duplicates   *prometheus.CounterVec
+
+	// Storage (pkg/store).
+	StoreInfo           *prometheus.GaugeVec
+	StoreOps            *prometheus.HistogramVec
+	StoreWALSyncs       prometheus.Counter
+	StoreWALSync        prometheus.Histogram
+	RetentionRuns       *prometheus.CounterVec
+	RetentionRun        prometheus.Histogram
+	RetentionUnlinked   prometheus.Counter
+	RetentionBytes      prometheus.Counter
+	RetentionCandidates prometheus.Gauge
+	Checkpoints         *prometheus.CounterVec
 }
+
+// Store operation names, the op label of overlay_go_store_op_seconds.
+var storeOps = []string{"blob_put", "blob_get", "insert", "get", "by_txid", "scan", "delete", "spend", "consumed_by",
+	"update_beef", "block_height", "applied", "applied_exists", "reconcile", "checkpoint"}
 
 // New builds the registry. topics are the topics the host carries, so their
 // per-topic series exist at zero from the start.
@@ -118,19 +132,45 @@ func New(topics []string) *Metrics {
 		Help: "Highest header height whose root was reconciled into storage."})
 	m.Reconciles = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "reconcile_heights_total",
 		Help: "ReconcileMerkleRoot calls per height and topic, by result (ok, unknown, error)."}, []string{"result"})
-	m.Conflicts = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "commit_conflicts_total",
-		Help: "Admission commits that met a stale topic history fence and were submitted afresh."})
-	m.Recoveries = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "admission_recoveries_total",
-		Help: "Pending admissions reconciled by the host, by the state reconciliation answered (committed, aborted, pending)."}, []string{"state"})
 	m.Duplicates = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "duplicates_total",
-		Help: "Submissions of a transaction a topic already held, per topic. Answered with the original receipt; not counted as admissions."}, []string{"topic"})
+		Help: "Submissions of a transaction a topic already held, per topic. Answered with empty arrays; not counted as admissions."}, []string{"topic"})
 	m.BuildInfo = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: Namespace, Name: "build_info",
 		Help: "Always 1; the labels say what this binary is and links."}, []string{"version", "engine", "engine_version", "go_sdk", "bridge_spv"})
 
+	m.StoreInfo = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: Namespace, Name: "store_info",
+		Help: "Always 1; the labels name the index and blob backends the store opened."}, []string{"index", "blobs"})
+	m.StoreOps = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: Namespace, Name: "store_op_seconds",
+		Help: "Time per storage operation, by op (blob_put, insert, get, scan, spend, reconcile, checkpoint ...).", Buckets: stageBuckets}, []string{"op"})
+	m.StoreWALSyncs = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "store_wal_syncs_total",
+		Help: "Write-ahead log syncs (one per timer tick that followed a write, or one per batch when the timer is 0)."})
+	m.StoreWALSync = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "store_wal_sync_seconds",
+		Help: "Time of one write-ahead log sync.", Buckets: stageBuckets})
+	m.RetentionRuns = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_retention_runs_total",
+		Help: "Retention passes, by result (ok, error)."}, []string{"result"})
+	m.RetentionRun = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "store_retention_run_seconds",
+		Help: "Time of one retention pass.", Buckets: prometheus.ExponentialBuckets(0.001, 4, 10)})
+	m.RetentionUnlinked = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "store_retention_blobs_unlinked_total",
+		Help: "BEEF blobs unlinked by retention: every output of the transaction spent and proven at least N blocks ago. Index rows stay."})
+	m.RetentionBytes = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "store_retention_bytes_unlinked_total",
+		Help: "Bytes of BEEF unlinked by retention."})
+	m.RetentionCandidates = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "store_retention_candidates",
+		Help: "Transactions whose outputs are all spent and whose blob is still held, after the last pass (not yet proven deep enough, or retention off)."})
+	m.Checkpoints = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_checkpoints_total",
+		Help: "Index checkpoints (backups) written, by result (ok, error)."}, []string{"result"})
+
 	for _, c := range []prometheus.Collector{m.Submits, m.TopicSubmits, m.Admissions, m.TopicFailures, m.Lookups, m.Verify,
 		m.Stage, m.Admission, m.ObjectTransactions, m.ObjectInputs, m.ObjectDepth, m.Ready, m.ReconcileTip,
-		m.Reconciles, m.BuildInfo, m.Conflicts, m.Recoveries, m.Duplicates} {
+		m.Reconciles, m.BuildInfo, m.Duplicates,
+		m.StoreInfo, m.StoreOps, m.StoreWALSyncs, m.StoreWALSync, m.RetentionRuns, m.RetentionRun, m.RetentionUnlinked,
+		m.RetentionBytes, m.RetentionCandidates, m.Checkpoints} {
 		f(c)
+	}
+	for _, op := range storeOps {
+		m.StoreOps.WithLabelValues(op)
+	}
+	for _, r := range []string{"ok", "error"} {
+		m.RetentionRuns.WithLabelValues(r)
+		m.Checkpoints.WithLabelValues(r)
 	}
 	// R3: process CPU and memory, and the Go runtime's own CPU classes.
 	f(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{Namespace: Namespace}))
@@ -148,9 +188,6 @@ func New(topics []string) *Metrics {
 	}
 	for _, r := range []string{"ok", "refused", "error"} {
 		m.Verify.WithLabelValues(r, "")
-	}
-	for _, st := range []string{"committed", "aborted", "pending"} {
-		m.Recoveries.WithLabelValues(st)
 	}
 	for s := Stage(0); s < nStages; s++ {
 		m.Stage.WithLabelValues(s.String())

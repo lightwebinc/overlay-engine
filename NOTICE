@@ -4,7 +4,8 @@ Copyright 2026 Lightweb Inc. (https://lightweb.net)
 =========================================================================
 
 This software is an overlay services host for the BSV blockchain. It runs
-the go-overlay-services engine on that project's MongoDB storage, verifies
+the go-overlay-services engine on its own storage (a Pebble or SQLite index
+and BEEF blobs as files), verifies
 every submitted object by SPV with the overlay-bridge verifier against a
 local, proof-of-work-checked header store, and serves the BRC-22 submit and
 BRC-24 lookup interfaces. It never propagates objects itself: a multicast
@@ -44,7 +45,8 @@ every license a binary built here links, generated from the import closure.
   github.com/bsv-blockchain/go-overlay-services  Open BSV License Version 5
   github.com/bsv-blockchain/go-sdk               Open BSV License Version 5
   github.com/lightwebinc/overlay-bridge          Apache License 2.0
-  go.mongodb.org/mongo-driver/v2                 Apache License 2.0
+  github.com/cockroachdb/pebble/v2               BSD 3-Clause License
+  modernc.org/sqlite                             BSD 3-Clause License
   github.com/prometheus/client_golang            Apache License 2.0
 
 © BSV Association,

@@ -1,10 +1,15 @@
 // Command overlay-engine is the Go overlay host: go-overlay-services' engine
-// (pinned, one-patch fork) on its MongoDB storage, with overlay-bridge's
+// (pinned, one-patch fork) on this repository's own storage (pkg/store: a
+// Pebble or SQLite index and BEEF blobs as files), with overlay-bridge's
 // pkg/spv as the only verifier and the bridge's header store as the chain
 // tracker. It replaces the TypeScript host (overlay-blueprints) path for path.
 //
 // It never propagates: no advertiser, no SHIP/SLAP trackers, no broadcaster
 // (ruling D3: the fabric is the propagation).
+//
+//	overlay-engine                 run the host (configuration from the environment)
+//	overlay-engine store <cmd>     inspect or back up a store (see store.go)
+//	overlay-engine version
 package main
 
 import (
@@ -31,6 +36,18 @@ import (
 var Version = "dev"
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "store":
+			os.Exit(storeMain(os.Args[2:]))
+		case "version", "-version", "--version":
+			fmt.Println("overlay-engine", Version)
+			return
+		case "help", "-h", "--help":
+			fmt.Fprintln(os.Stderr, "usage: overlay-engine [store <stats|get|scan|check|checkpoint> ...] [version]")
+			return
+		}
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if err := run(log); err != nil {
 		fmt.Fprintf(os.Stderr, "overlay-engine: %v\n", err)
@@ -61,8 +78,9 @@ func run(log *slog.Logger) error {
 		defer cancel()
 		_ = h.Close(cctx)
 	}()
-	log.Info("engine built: admission path, no advertiser, verifier overlay-bridge pkg/spv",
-		"network", cfg.Network, "finality", cfg.Finality, "database", cfg.MongoDatabase)
+	log.Info("engine built: ordinary path, no advertiser, verifier overlay-bridge pkg/spv",
+		"network", cfg.Network, "finality", cfg.Finality, "index", cfg.IndexURL, "blobs", cfg.BlobsURL,
+		"wal_sync", cfg.WALSync, "retention_blocks", cfg.RetentionBlocks)
 	h.Start(ctx)
 	log.Info("root reconciliation from the header lane", "depth", cfg.ReconcileDepth, "every", cfg.ReconcileEvery)
 

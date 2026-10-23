@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -42,20 +43,30 @@ type Config struct {
 	// Modules mounted, by registered name (OVERLAY_MODULES, default anytx).
 	Modules []string
 
-	MongoURI      string
-	MongoDatabase string
-	// MongoLease is how long an unresolved admission attempt holds its
-	// operation before reconciliation may fence it aborted; 0 is upstream's
-	// default (2 min). It must exceed the store's transaction plus commit
-	// timeouts (30 s).
-	MongoLease time.Duration
+	// IndexURL and BlobsURL name the two halves of storage (pkg/store):
+	// pebble:///dir or sqlite:///file.db, and file:///dir.
+	IndexURL string
+	BlobsURL string
+	// WALSync is the Pebble write-ahead log sync interval; 0 syncs every
+	// batch. Loss on power failure is bounded by it (ruling R-j).
+	WALSync time.Duration
+	// BlobFsync fsyncs each BEEF file before its rename.
+	BlobFsync bool
+	// StoreCacheMB is the index cache.
+	StoreCacheMB int
+	// RetentionBlocks unlinks the BEEF of spent-and-proven outputs this many
+	// blocks below the tip; 0 is off.
+	RetentionBlocks uint32
+	RetentionEvery  time.Duration
+	// BackupDir is where POST /admin/checkpoint (loopback only) writes
+	// index checkpoints; empty disables the route.
+	BackupDir string
 
 	// ChainTrackerURL is the overlay-bridge header API origin.
 	ChainTrackerURL string
 	// Network selects pkg/spv's activation heights and names the storage scope.
 	Network     spv.Network
 	GenesisHash string
-	NodeID      string
 
 	Finality       spv.FinalityPolicy
 	VerifyTimeout  time.Duration
@@ -98,13 +109,33 @@ func load(get func(string) string) (*Config, error) {
 	c.Modules, err = list(opt("OVERLAY_MODULES", "anytx"), "OVERLAY_MODULES")
 	errs = append(errs, err)
 
-	c.MongoURI, err = req("OVERLAY_MONGO_URI")
+	c.IndexURL, err = req("OVERLAY_STORE_INDEX")
+	if err == nil {
+		err = storeURL(c.IndexURL, "OVERLAY_STORE_INDEX", "pebble", "sqlite")
+	}
 	errs = append(errs, err)
-	c.MongoDatabase = opt("OVERLAY_MONGO_DATABASE", "overlay")
-	if v := opt("OVERLAY_MONGO_LEASE_SECONDS", ""); v != "" {
-		secs, lerr := uintIn(v, "OVERLAY_MONGO_LEASE_SECONDS", 31, 86400)
-		errs = append(errs, lerr)
-		c.MongoLease = time.Duration(secs) * time.Second
+	c.BlobsURL, err = req("OVERLAY_STORE_BLOBS")
+	if err == nil {
+		err = storeURL(c.BlobsURL, "OVERLAY_STORE_BLOBS", "file")
+	}
+	errs = append(errs, err)
+	ms, err := uintIn(opt("OVERLAY_STORE_WAL_SYNC_MS", "100"), "OVERLAY_STORE_WAL_SYNC_MS", 0, 60_000)
+	errs = append(errs, err)
+	c.WALSync = time.Duration(ms) * time.Millisecond
+	c.BlobFsync, err = boolean(opt("OVERLAY_STORE_BLOB_FSYNC", "false"), "OVERLAY_STORE_BLOB_FSYNC")
+	errs = append(errs, err)
+	mb, err := uintIn(opt("OVERLAY_STORE_CACHE_MB", "256"), "OVERLAY_STORE_CACHE_MB", 8, 65536)
+	errs = append(errs, err)
+	c.StoreCacheMB = int(mb) //nolint:gosec // bounded above
+	blocks, err := uintIn(opt("OVERLAY_STORE_RETENTION_BLOCKS", "0"), "OVERLAY_STORE_RETENTION_BLOCKS", 0, 10_000_000)
+	errs = append(errs, err)
+	c.RetentionBlocks = uint32(blocks) //nolint:gosec // bounded above
+	secs, err := uintIn(opt("OVERLAY_STORE_RETENTION_INTERVAL_SECONDS", "3600"), "OVERLAY_STORE_RETENTION_INTERVAL_SECONDS", 1, 604_800)
+	errs = append(errs, err)
+	c.RetentionEvery = time.Duration(secs) * time.Second
+	c.BackupDir = opt("OVERLAY_STORE_BACKUP_DIR", "")
+	if c.BackupDir != "" && !filepath.IsAbs(c.BackupDir) {
+		errs = append(errs, errf("OVERLAY_STORE_BACKUP_DIR %q is not an absolute path", c.BackupDir))
 	}
 
 	c.ChainTrackerURL, err = req("OVERLAY_CHAIN_TRACKER_URL")
@@ -128,14 +159,9 @@ func load(get func(string) string) (*Config, error) {
 	case c.GenesisHash == "" && c.Network == spv.NetworkTest:
 		c.GenesisHash = GenesisTest
 	case c.GenesisHash == "":
-		errs = append(errs, errf("OVERLAY_GENESIS_HASH is required on network %q: it scopes every stored record", c.Network))
+		errs = append(errs, errf("OVERLAY_GENESIS_HASH is required on network %q: it scopes the store", c.Network))
 	case !hash64.MatchString(c.GenesisHash):
 		errs = append(errs, errf("OVERLAY_GENESIS_HASH %q is not 64 hex characters", c.GenesisHash))
-	}
-	host, _ := os.Hostname()
-	c.NodeID = opt("OVERLAY_NODE_ID", host)
-	if c.NodeID == "" {
-		errs = append(errs, errf("OVERLAY_NODE_ID is required (no hostname to default to)"))
 	}
 
 	c.Finality, err = spv.ParseFinality(opt("OVERLAY_SPV_FINALITY", ""))
@@ -143,7 +169,7 @@ func load(get func(string) string) (*Config, error) {
 		err = errf("OVERLAY_SPV_FINALITY: %v", err)
 	}
 	errs = append(errs, err)
-	ms, err := uintIn(opt("OVERLAY_VERIFY_TIMEOUT_MS", "5000"), "OVERLAY_VERIFY_TIMEOUT_MS", 1, 60_000)
+	ms, err = uintIn(opt("OVERLAY_VERIFY_TIMEOUT_MS", "5000"), "OVERLAY_VERIFY_TIMEOUT_MS", 1, 60_000)
 	errs = append(errs, err)
 	c.VerifyTimeout = time.Duration(ms) * time.Millisecond
 	c.MinFeeSatPerKB, err = uintIn(opt("OVERLAY_MIN_FEE_SAT_PER_KB", "0"), "OVERLAY_MIN_FEE_SAT_PER_KB", 0, 1_000_000)
@@ -151,7 +177,7 @@ func load(get func(string) string) (*Config, error) {
 	depth, err := uintIn(opt("OVERLAY_RECONCILE_DEPTH", "10"), "OVERLAY_RECONCILE_DEPTH", 0, 1000)
 	errs = append(errs, err)
 	c.ReconcileDepth = uint32(depth) //nolint:gosec // bounded above
-	secs, err := uintIn(opt("OVERLAY_RECONCILE_POLL_SECONDS", "30"), "OVERLAY_RECONCILE_POLL_SECONDS", 1, 86400)
+	secs, err = uintIn(opt("OVERLAY_RECONCILE_POLL_SECONDS", "30"), "OVERLAY_RECONCILE_POLL_SECONDS", 1, 86400)
 	errs = append(errs, err)
 	c.ReconcileEvery = time.Duration(secs) * time.Second
 
@@ -159,6 +185,30 @@ func load(get func(string) string) (*Config, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// storeURL checks a scheme:///absolute/path store URL.
+func storeURL(raw, name string, schemes ...string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host != "" || !strings.HasPrefix(u.Path, "/") || u.Path == "/" {
+		return errf("%s %q is not a scheme:///absolute/path URL (%s)", name, raw, strings.Join(schemes, ", "))
+	}
+	for _, s := range schemes {
+		if strings.EqualFold(u.Scheme, s) {
+			return nil
+		}
+	}
+	return errf("%s %q: scheme must be one of %s", name, raw, strings.Join(schemes, ", "))
+}
+
+func boolean(raw, name string) (bool, error) {
+	switch strings.ToLower(raw) {
+	case "true", "1", "yes", "on":
+		return true, nil
+	case "false", "0", "no", "off":
+		return false, nil
+	}
+	return false, errf("%s %q is not true or false", name, raw)
 }
 
 // list parses a comma list, refusing empty and repeated entries rather than

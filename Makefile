@@ -20,16 +20,15 @@ test:                  ## unit tests
 race:                  ## unit tests under -race
 	go test -race -count=1 $(PKG)
 
-integration:           ## integration tests against MongoDB in docker on this machine
-	scripts/integration.sh -race
+integration:           ## the whole host end to end (file-backed store, stand-in header API)
+	go test -race -count=1 -v ./integration/
 
 verify: fmt-check vet race licences   ## what CI runs
 
 ci: verify
 
-vet:                   ## go vet, both tag configurations
+vet:                   ## go vet
 	go vet $(PKG)
-	go vet -tags integration ./integration/
 
 fmt:
 	gofmt -w .
