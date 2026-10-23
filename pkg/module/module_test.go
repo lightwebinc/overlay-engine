@@ -4,17 +4,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
+	bmodule "github.com/lightwebinc/bcommon/module"
 )
 
 func reg(name string, topics, lookups []string) {
 	Register(name, func(Host) (Module, error) {
-		m := Module{TopicManagers: map[string]engine.TopicManager{}, LookupServices: map[string]engine.LookupService{}}
+		m := Module{Topics: map[string]bmodule.TopicManager{}, Lookups: map[string]bmodule.LookupService{}}
 		for _, t := range topics {
-			m.TopicManagers[t] = nil
+			m.Topics[t] = stubManager{}
 		}
 		for _, l := range lookups {
-			m.LookupServices[l] = nil
+			m.Lookups[l] = &stubLookup{}
 		}
 		return m, nil
 	})

@@ -1,0 +1,263 @@
+package module
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"sync"
+
+	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
+	"github.com/bsv-blockchain/go-sdk/chainhash"
+	"github.com/bsv-blockchain/go-sdk/overlay"
+	"github.com/bsv-blockchain/go-sdk/overlay/lookup"
+	"github.com/bsv-blockchain/go-sdk/transaction"
+	bmodule "github.com/lightwebinc/bcommon/module"
+	"github.com/prometheus/client_golang/prometheus"
+)
+
+// TopicManager makes an engine.TopicManager of a contract manager. A manager
+// that is not an InputIdentifier needs no inputs fetched.
+func TopicManager(tm bmodule.TopicManager) engine.TopicManager {
+	return &topicAdapter{tm: tm}
+}
+
+type topicAdapter struct{ tm bmodule.TopicManager }
+
+func (a *topicAdapter) IdentifyAdmissibleOutputs(ctx context.Context, beef *transaction.Beef, txid *chainhash.Hash, previousCoins []uint32) (overlay.AdmittanceInstructions, error) {
+	return a.tm.IdentifyAdmissibleOutputs(ctx, beef, txid, previousCoins)
+}
+
+func (a *topicAdapter) IdentifyNeededInputs(ctx context.Context, beef *transaction.Beef, txid *chainhash.Hash) ([]*transaction.Outpoint, error) {
+	if ii, ok := a.tm.(bmodule.InputIdentifier); ok {
+		return ii.IdentifyNeededInputs(ctx, beef, txid)
+	}
+	return nil, nil
+}
+
+func (a *topicAdapter) GetDocumentation() string       { return a.tm.GetDocumentation() }
+func (a *topicAdapter) GetMetaData() *overlay.MetaData { return a.tm.GetMetaData() }
+func (a *topicAdapter) Contract() bmodule.TopicManager { return a.tm }
+
+// LookupService makes an engine.LookupService of a contract service. The
+// engine hands every admission as Atomic BEEF; the adapter reshapes it to
+// the service's AdmissionMode, and a spend to its SpendNotificationMode,
+// and leaves out what the service did not ask for.
+func LookupService(svc bmodule.LookupService) engine.LookupService {
+	return &lookupAdapter{svc: svc}
+}
+
+type lookupAdapter struct{ svc bmodule.LookupService }
+
+func (a *lookupAdapter) OutputAdmittedByTopic(ctx context.Context, p *engine.OutputAdmittedByTopic) error {
+	if p == nil {
+		return errors.New("module: nil admission payload")
+	}
+	beef, txid, err := transaction.NewBeefFromAtomicBytes(p.AtomicBEEF)
+	if err != nil {
+		return fmt.Errorf("module: admission for %s is not Atomic BEEF: %w", p.Topic, err)
+	}
+	out := &bmodule.OutputAdmittedByTopic{
+		Mode:           a.svc.AdmissionMode(),
+		Outpoint:       transaction.Outpoint{Txid: *txid, Index: p.OutputIndex},
+		Topic:          p.Topic,
+		OffChainValues: p.OffChainValues,
+	}
+	switch out.Mode {
+	case bmodule.AdmitLockingScript:
+		tx := beef.FindTransactionByHash(txid)
+		if tx == nil || int(p.OutputIndex) >= len(tx.Outputs) {
+			return fmt.Errorf("module: admission %s.%d names an output the BEEF does not carry", txid, p.OutputIndex)
+		}
+		o := tx.Outputs[p.OutputIndex]
+		out.Satoshis = o.Satoshis
+		out.LockingScript = o.LockingScript
+	default:
+		out.Mode = bmodule.AdmitWholeTx
+		out.AtomicBEEF = p.AtomicBEEF
+	}
+	return a.svc.OutputAdmittedByTopic(ctx, out)
+}
+
+func (a *lookupAdapter) OutputSpent(ctx context.Context, p *engine.OutputSpent) error {
+	sl, ok := a.svc.(bmodule.SpendListener)
+	mode := a.svc.SpendNotificationMode()
+	if !ok || mode == bmodule.SpendNone || mode == "" || p == nil || p.Outpoint == nil {
+		return nil
+	}
+	out := &bmodule.OutputSpent{Mode: mode, Outpoint: *p.Outpoint, Topic: p.Topic, SpendingTxid: p.SpendingTxid}
+	switch mode {
+	case bmodule.SpendScript:
+		out.InputIndex, out.UnlockingScript, out.SequenceNumber = p.InputIndex, p.UnlockingScript, p.SequenceNumber
+	case bmodule.SpendWholeTx:
+		out.SpendingAtomicBEEF = p.SpendingAtomicBEEF
+	}
+	return sl.OutputSpent(ctx, out)
+}
+
+func (a *lookupAdapter) OutputNoLongerRetainedInHistory(ctx context.Context, outpoint *transaction.Outpoint, topic string) error {
+	if rl, ok := a.svc.(bmodule.RetentionListener); ok {
+		return rl.OutputNoLongerRetainedInHistory(ctx, outpoint, topic)
+	}
+	return nil
+}
+
+func (a *lookupAdapter) OutputEvicted(ctx context.Context, outpoint *transaction.Outpoint) error {
+	return a.svc.OutputEvicted(ctx, outpoint)
+}
+
+// OutputBlockHeightUpdated has no twin in the contract: a service that
+// indexes by height reads it from the engine's storage at question time.
+func (a *lookupAdapter) OutputBlockHeightUpdated(context.Context, *chainhash.Hash, uint32, uint64) error {
+	return nil
+}
+
+func (a *lookupAdapter) Lookup(ctx context.Context, q *lookup.LookupQuestion) (*lookup.LookupAnswer, error) {
+	return a.svc.Lookup(ctx, q)
+}
+
+func (a *lookupAdapter) GetDocumentation() string        { return a.svc.GetDocumentation() }
+func (a *lookupAdapter) GetMetaData() *overlay.MetaData  { return a.svc.GetMetaData() }
+func (a *lookupAdapter) Contract() bmodule.LookupService { return a.svc }
+
+// Output makes a contract row of an engine row. The script and satoshis
+// come from the row's BEEF, which the engine's reads include when asked;
+// a row read without it has neither, which a restore that needs them
+// refuses through its own check.
+func Output(o *engine.Output) (*bmodule.Output, error) {
+	if o == nil {
+		return nil, errors.New("module: nil output")
+	}
+	row := &bmodule.Output{
+		Outpoint: o.Outpoint, Topic: o.Topic, Spent: o.Spent,
+		OutputsConsumed: o.OutputsConsumed, ConsumedBy: o.ConsumedBy,
+		BlockHeight: o.BlockHeight, Score: o.Score,
+	}
+	if o.Beef != nil {
+		b, err := o.Beef.AtomicBytes(&o.Outpoint.Txid)
+		if err != nil {
+			return nil, fmt.Errorf("module: output %s: %w", o.Outpoint.String(), err)
+		}
+		row.Beef = b
+		if tx := o.Beef.FindTransactionByHash(&o.Outpoint.Txid); tx != nil && int(o.Outpoint.Index) < len(tx.Outputs) {
+			row.Satoshis = tx.Outputs[o.Outpoint.Index].Satoshis
+			row.OutputScript = tx.Outputs[o.Outpoint.Index].LockingScript
+		}
+	}
+	return row, nil
+}
+
+// restoreStorage is the contract's RestoreStorage over engine.Storage.
+type restoreStorage struct{ st engine.Storage }
+
+func (r *restoreStorage) FindOutput(ctx context.Context, outpoint *transaction.Outpoint, topic string) (*bmodule.Output, error) {
+	var t *string
+	if topic != "" {
+		t = &topic
+	}
+	o, err := r.st.FindOutput(ctx, outpoint, t, nil, true)
+	if err != nil || o == nil {
+		return nil, err
+	}
+	return Output(o)
+}
+
+// contractHost is the contract's Host over the runtime's log and registry.
+type contractHost struct {
+	log     *slog.Logger
+	metrics *hostMetrics
+}
+
+func (h *contractHost) Log(msg string, extra map[string]any) {
+	if h.log == nil {
+		return
+	}
+	keys := make([]string, 0, len(extra))
+	for k := range extra {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	args := make([]any, 0, 2*len(keys))
+	for _, k := range keys {
+		args = append(args, k, extra[k])
+	}
+	h.log.Info(msg, args...)
+}
+
+func (h *contractHost) Metrics() bmodule.Metrics { return h.metrics }
+
+// hostMetrics is the contract's Metrics over a Prometheus registry. A
+// counter's label names are fixed by its first use, as the TypeScript host
+// fixes them; a later call with other names is dropped rather than
+// panicking the host.
+type hostMetrics struct {
+	reg      prometheus.Registerer
+	mu       sync.Mutex
+	counters map[string]*prometheus.CounterVec
+	gauges   map[string]bool
+}
+
+func newHostMetrics(reg prometheus.Registerer) *hostMetrics {
+	return &hostMetrics{reg: reg, counters: map[string]*prometheus.CounterVec{}, gauges: map[string]bool{}}
+}
+
+func labelNames(labels map[string]string) []string {
+	names := make([]string, 0, len(labels))
+	for k := range labels {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func (m *hostMetrics) counter(name string, labels map[string]string) prometheus.Counter {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	vec, ok := m.counters[name]
+	if !ok {
+		vec = prometheus.NewCounterVec(prometheus.CounterOpts{Name: name, Help: "Module counter " + name + "."}, labelNames(labels))
+		if m.reg != nil {
+			if err := m.reg.Register(vec); err != nil {
+				var are prometheus.AlreadyRegisteredError
+				if !errors.As(err, &are) {
+					return nil
+				}
+				if existing, ok := are.ExistingCollector.(*prometheus.CounterVec); ok {
+					vec = existing
+				} else {
+					return nil
+				}
+			}
+		}
+		m.counters[name] = vec
+	}
+	c, err := vec.GetMetricWith(prometheus.Labels(labels))
+	if err != nil {
+		return nil
+	}
+	return c
+}
+
+func (m *hostMetrics) Inc(name string, labels map[string]string, by float64) {
+	if c := m.counter(name, labels); c != nil && by > 0 {
+		c.Add(by)
+	}
+}
+
+func (m *hostMetrics) Preset(name string, labels map[string]string) {
+	m.counter(name, labels)
+}
+
+func (m *hostMetrics) Gauge(name string, fn func() float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.gauges[name] || m.reg == nil {
+		return
+	}
+	g := prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: name, Help: "Module gauge " + name + "."}, fn)
+	if err := m.reg.Register(g); err != nil {
+		return
+	}
+	m.gauges[name] = true
+}

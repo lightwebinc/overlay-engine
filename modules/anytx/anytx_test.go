@@ -43,7 +43,7 @@ func TestParseOutpoint(t *testing.T) {
 func TestTopicsOverride(t *testing.T) {
 	t.Setenv("OVERLAY_ANYTX_TOPICS", "tm_b")
 	m, err := New(module.Host{Topics: []string{"tm_a", "tm_b"}})
-	if err != nil || len(m.TopicManagers) != 1 || m.TopicManagers["tm_b"] == nil {
-		t.Fatalf("%v %v", m.TopicManagers, err)
+	if err != nil || len(m.Topics) != 1 || m.Topics["tm_b"] == nil {
+		t.Fatalf("%v %v", m.Topics, err)
 	}
 }

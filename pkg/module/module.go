@@ -8,8 +8,12 @@
 // over its application's Go core: it holds no admission or lookup logic of its
 // own that the core does not already hold.
 //
-// The interfaces are upstream's (go-overlay-services pkg/core/engine)
-// unchanged, so a manager written here runs on any host of that engine.
+// The interfaces a module satisfies are bcommon's engine-neutral contract
+// (github.com/lightwebinc/bcommon/module: TopicManager, LookupService and
+// their payloads, Host, Module). A module written to that contract imports no
+// engine; this package holds the registry, the runtime Host it is built with,
+// and the adapters that make a contract manager an engine.TopicManager and a
+// contract service an engine.LookupService.
 package module
 
 import (
@@ -24,12 +28,14 @@ import (
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 	"github.com/bsv-blockchain/go-sdk/overlay"
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	bmodule "github.com/lightwebinc/bcommon/module"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 )
 
-// Host is what a module is handed when it is built.
+// Host is what a module is handed when it is built: the runtime this engine
+// offers beyond the contract. Contract gives the contract's view of it.
 type Host struct {
 	// Topics are the topics this host carries (OVERLAY_TOPICS). A module may
 	// claim only topics in this list.
@@ -43,15 +49,25 @@ type Host struct {
 	Log        *slog.Logger
 }
 
-// Module is what a factory returns: managers keyed by tm_* topic name and
-// lookup services keyed by ls_* name.
-type Module struct {
-	TopicManagers  map[string]engine.TopicManager
-	LookupServices map[string]engine.LookupService
+// Contract is the bcommon module.Host this runtime host presents to a module
+// written against the contract alone: its log and metrics, nothing of the
+// engine.
+func (h Host) Contract() bmodule.Host {
+	return &contractHost{log: h.Log, metrics: newHostMetrics(h.Registerer)}
 }
+
+// Module is what a factory returns: the contract's Module, managers keyed by
+// tm_* topic name and lookup services keyed by ls_* name.
+type Module = bmodule.Module
 
 // Factory builds a module for one host.
 type Factory func(h Host) (Module, error)
+
+// Adapt makes a Factory of a contract factory, for a module that needs
+// nothing of the runtime Host beyond the contract.
+func Adapt(f bmodule.Factory) Factory {
+	return func(h Host) (Module, error) { return f(h.Contract()) }
+}
 
 var (
 	mu       sync.Mutex
@@ -87,6 +103,9 @@ type Mounted struct {
 	LookupServices map[string]engine.LookupService
 	// Owner says which module mounted each topic and lookup name.
 	Owner map[string]string
+	// Restorers are the mounted lookup services that rebuild an index at
+	// startup, by name. Restore runs them.
+	Restorers map[string]bmodule.Restorer
 }
 
 // Mount builds the named modules in order and merges them. It refuses rather
@@ -101,7 +120,10 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 	for _, t := range h.Topics {
 		carried[t] = true
 	}
-	out := &Mounted{TopicManagers: map[string]engine.TopicManager{}, LookupServices: map[string]engine.LookupService{}, Owner: map[string]string{}}
+	out := &Mounted{
+		TopicManagers: map[string]engine.TopicManager{}, LookupServices: map[string]engine.LookupService{},
+		Owner: map[string]string{}, Restorers: map[string]bmodule.Restorer{},
+	}
 	for _, name := range names {
 		mu.Lock()
 		f, ok := registry[name]
@@ -113,22 +135,31 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 		if err != nil {
 			return nil, fmt.Errorf("module %q: %w", name, err)
 		}
-		for topic, tm := range mod.TopicManagers {
+		for topic, tm := range mod.Topics {
 			if !carried[topic] {
 				return nil, fmt.Errorf("module %q claims topic %q, which this host does not carry", name, topic)
 			}
 			if prev, dup := out.Owner[topic]; dup {
 				return nil, fmt.Errorf("topic %q claimed by both %q and %q", topic, prev, name)
 			}
-			out.TopicManagers[topic] = instrument(topic, tm, m, h.Log)
+			if tm == nil {
+				return nil, fmt.Errorf("module %q claims topic %q with no manager", name, topic)
+			}
+			out.TopicManagers[topic] = instrument(topic, TopicManager(tm), m, h.Log)
 			out.Owner[topic] = name
 		}
-		for ls, svc := range mod.LookupServices {
+		for ls, svc := range mod.Lookups {
 			if prev, dup := out.Owner[ls]; dup {
 				return nil, fmt.Errorf("lookup service %q claimed by both %q and %q", ls, prev, name)
 			}
-			out.LookupServices[ls] = svc
+			if svc == nil {
+				return nil, fmt.Errorf("module %q claims lookup service %q with no service", name, ls)
+			}
+			out.LookupServices[ls] = LookupService(svc)
 			out.Owner[ls] = name
+			if r, ok := svc.(bmodule.Restorer); ok {
+				out.Restorers[ls] = r
+			}
 		}
 	}
 	for _, t := range h.Topics {
@@ -138,6 +169,52 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 	}
 	return out, nil
 }
+
+// Restore hands every mounted Restorer the host's unspent rows on the
+// carried topics, with the storage seam the contract allows, and returns the
+// count each indexed. It runs before the engine serves, as the TypeScript
+// host's restore does. A service that fails is the host failing to start.
+func (mt *Mounted) Restore(ctx context.Context, h Host) (map[string]int, error) {
+	if len(mt.Restorers) == 0 {
+		return nil, nil
+	}
+	var rows []bmodule.Output
+	for _, topic := range h.Topics {
+		var since float64
+		for {
+			outs, err := h.Storage.FindUTXOsForTopic(ctx, topic, since, restorePage, true)
+			if err != nil {
+				return nil, fmt.Errorf("restore: read %s: %w", topic, err)
+			}
+			for _, o := range outs {
+				row, err := Output(o)
+				if err != nil {
+					return nil, fmt.Errorf("restore: %s %s: %w", topic, o.Outpoint.String(), err)
+				}
+				rows = append(rows, *row)
+				if o.Score > since {
+					since = o.Score
+				}
+			}
+			if len(outs) < restorePage {
+				break
+			}
+		}
+	}
+	counts := make(map[string]int, len(mt.Restorers))
+	seam := &restoreStorage{st: h.Storage}
+	for name, r := range mt.Restorers {
+		n, err := r.Restore(ctx, rows, seam)
+		if err != nil {
+			return nil, fmt.Errorf("restore %s: %w", name, err)
+		}
+		counts[name] = n
+	}
+	return counts, nil
+}
+
+// restorePage is how many rows one storage read returns during restore.
+const restorePage = 1000
 
 // timedManager times IdentifyAdmissibleOutputs as the admit stage and counts
 // a manager error as a topic failure.

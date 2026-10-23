@@ -16,6 +16,8 @@ github.com/klauspost/compress v1.20.1 h1:T7kKElXUMXrUJ2E9QhQhxFtcK5rPyLdsGZvdbLM
 github.com/klauspost/compress v1.20.1/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
+github.com/lightwebinc/bcommon v0.26.0 h1:TTwKU55+EWXFf4ppGyPoksNbuIq/wgAmb48mK1BfDCM=
+github.com/lightwebinc/bcommon v0.26.0/go.mod h1:OGP07CM12N+2LSC0zMEOXF+sf7jetNeKaTvLrJPLvXk=
 github.com/lightwebinc/overlay-bridge v0.4.1 h1:QT55cAV7qX4diUjAAGNJpQTeFJsOCJFDLuGFpfh8ZoM=
 github.com/lightwebinc/overlay-bridge v0.4.1/go.mod h1:CYPy6H3Cnj/+ksaoNyYdEnEKgqNrTxTAXF51eDSbFnA=
 github.com/mrz1836/go-whatsonchain v1.3.0 h1:uOq5mHPTMUfiyMAFv+wqRgZXZ5L3CrObaIdShnX/yzU=

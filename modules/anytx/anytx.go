@@ -27,6 +27,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/overlay"
 	"github.com/bsv-blockchain/go-sdk/overlay/lookup"
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	bmodule "github.com/lightwebinc/bcommon/module"
 
 	"github.com/lightwebinc/overlay-engine/pkg/module"
 )
@@ -56,19 +57,26 @@ func New(h module.Host) (module.Module, error) {
 		}
 	}
 	mod := module.Module{
-		TopicManagers:  map[string]engine.TopicManager{},
-		LookupServices: map[string]engine.LookupService{LookupName: &Lookup{Storage: h.Storage, Topics: topics}},
+		Topics:  map[string]bmodule.TopicManager{},
+		Lookups: map[string]bmodule.LookupService{LookupName: &Lookup{Storage: h.Storage, Topics: topics}},
 	}
 	for _, t := range topics {
-		mod.TopicManagers[t] = Manager{Topic: t}
+		mod.Topics[t] = Manager{Topic: t}
 	}
 	return mod, nil
 }
 
-// Manager admits every output of the submitted transaction.
+var (
+	_ bmodule.TopicManager  = Manager{}
+	_ bmodule.LookupService = (*Lookup)(nil)
+)
+
+// Manager admits every output of the submitted transaction. It satisfies
+// bcommon's module.TopicManager; it names no needed inputs, so it is no
+// InputIdentifier.
 type Manager struct{ Topic string }
 
-// IdentifyAdmissibleOutputs implements engine.TopicManager. A transaction it
+// IdentifyAdmissibleOutputs implements module.TopicManager. A transaction it
 // cannot find is an empty admission, never an error: the object came from an
 // open plane, and whatever it is, it is the sender's problem.
 func (m Manager) IdentifyAdmissibleOutputs(_ context.Context, beef *transaction.Beef, txid *chainhash.Hash, _ []uint32) (overlay.AdmittanceInstructions, error) {
@@ -86,25 +94,21 @@ func (m Manager) IdentifyAdmissibleOutputs(_ context.Context, beef *transaction.
 	return ai, nil
 }
 
-// IdentifyNeededInputs implements engine.TopicManager: admission depends on no
-// previous output.
-func (Manager) IdentifyNeededInputs(context.Context, *transaction.Beef, *chainhash.Hash) ([]*transaction.Outpoint, error) {
-	return nil, nil
-}
-
-// GetDocumentation implements engine.TopicManager.
+// GetDocumentation implements module.TopicManager.
 func (m Manager) GetDocumentation() string {
 	return "# " + m.Topic + " (anytx)\n\nAdmits every output of every object submitted to it. A reference and parity-oracle manager, not an example to copy."
 }
 
-// GetMetaData implements engine.TopicManager.
+// GetMetaData implements module.TopicManager.
 func (m Manager) GetMetaData() *overlay.MetaData {
 	return &overlay.MetaData{Name: m.Topic, Description: "Admits every output. Reference and parity oracle."}
 }
 
 // Lookup answers from the engine's storage at question time. It keeps no
 // index, so there is nothing to rebuild on start and no second copy of the
-// set for two hosts to disagree about.
+// set for two hosts to disagree about. It satisfies bcommon's
+// module.LookupService; it listens to nothing, so it is no SpendListener,
+// RetentionListener or Restorer.
 type Lookup struct {
 	Storage engine.Storage
 	Topics  []string
@@ -116,7 +120,7 @@ type question struct {
 	Limit    int    `json:"limit"`
 }
 
-// Lookup implements engine.LookupService.
+// Lookup implements module.LookupService.
 //
 //	{"outpoint": "<txid>.<index>"}  that outpoint, while unspent on a carried topic
 //	{"all": true, "limit": n}       unspent outpoints on carried topics, sorted, at most n (<= 1000)
@@ -192,33 +196,28 @@ func parseOutpoint(s string) (*transaction.Outpoint, error) {
 	return &transaction.Outpoint{Txid: *txid, Index: uint32(idx)}, nil
 }
 
-// OutputAdmittedByTopic implements engine.LookupService; nothing is indexed.
-func (*Lookup) OutputAdmittedByTopic(context.Context, *engine.OutputAdmittedByTopic) error {
+// AdmissionMode implements module.LookupService; nothing is indexed, so the
+// cheapest shape is asked for.
+func (*Lookup) AdmissionMode() bmodule.AdmissionMode { return bmodule.AdmitWholeTx }
+
+// SpendNotificationMode implements module.LookupService: spends are read
+// from storage at question time.
+func (*Lookup) SpendNotificationMode() bmodule.SpendNotificationMode { return bmodule.SpendNone }
+
+// OutputAdmittedByTopic implements module.LookupService; nothing is indexed.
+func (*Lookup) OutputAdmittedByTopic(context.Context, *bmodule.OutputAdmittedByTopic) error {
 	return nil
 }
 
-// OutputSpent implements engine.LookupService.
-func (*Lookup) OutputSpent(context.Context, *engine.OutputSpent) error { return nil }
-
-// OutputNoLongerRetainedInHistory implements engine.LookupService.
-func (*Lookup) OutputNoLongerRetainedInHistory(context.Context, *transaction.Outpoint, string) error {
-	return nil
-}
-
-// OutputEvicted implements engine.LookupService.
+// OutputEvicted implements module.LookupService.
 func (*Lookup) OutputEvicted(context.Context, *transaction.Outpoint) error { return nil }
 
-// OutputBlockHeightUpdated implements engine.LookupService.
-func (*Lookup) OutputBlockHeightUpdated(context.Context, *chainhash.Hash, uint32, uint64) error {
-	return nil
-}
-
-// GetDocumentation implements engine.LookupService.
+// GetDocumentation implements module.LookupService.
 func (*Lookup) GetDocumentation() string {
 	return "# ls_anytx\n\nAnswers {outpoint} for one outpoint and {all:true} for the unspent outpoints this host holds, sorted."
 }
 
-// GetMetaData implements engine.LookupService.
+// GetMetaData implements module.LookupService.
 func (*Lookup) GetMetaData() *overlay.MetaData {
 	return &overlay.MetaData{Name: LookupName, Description: "Answers by outpoint for every unspent output the host holds."}
 }

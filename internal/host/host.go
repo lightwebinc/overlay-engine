@@ -79,6 +79,13 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	for name, owner := range mounted.Owner {
 		log.Info("mounted", "name", name, "module", owner)
 	}
+	restored, err := mounted.Restore(context.Background(), module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
+	}
+	for name, n := range restored {
+		log.Info("restored", "lookup", name, "outputs", n)
+	}
 	sync := make(map[string]engine.SyncConfiguration, len(cfg.Topics))
 	for _, t := range cfg.Topics {
 		sync[t] = engine.SyncConfiguration{Type: engine.SyncConfigurationNone}
