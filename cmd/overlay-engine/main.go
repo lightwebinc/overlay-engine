@@ -71,6 +71,9 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	log.Info("overlay engine starting", "version", Version, "topics", cfg.Topics, "modules", cfg.Modules, "port", cfg.Port)
+	if cfg.PprofListen != "" {
+		startPprof(ctx, cfg.PprofListen, log)
+	}
 
 	h, err := host.New(ctx, cfg, Version, log)
 	if err != nil {

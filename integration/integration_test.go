@@ -246,6 +246,23 @@ func TestSubmitLookupRestart(t *testing.T) {
 	}
 	before := len(r.lookup(`{"all":true}`).Outputs)
 
+	// Every stage of an admission was observed under the module that mounts
+	// the topic (before the restart: a duplicate admits nothing).
+	_, staged := r.get("/metrics")
+	for _, s := range []string{"parse", "merkle", "scripts", "fee", "lock", "admit", "payload", "commit", "notify"} {
+		series := `overlay_go_admission_stage_seconds_count{module="anytx",stage="` + s + `"} `
+		i := strings.Index(staged, series)
+		if i < 0 {
+			t.Fatalf("stage %s missing", s)
+		}
+		if strings.HasPrefix(staged[i+len(series):], "0\n") {
+			t.Fatalf("stage %s never observed", s)
+		}
+	}
+	if !strings.Contains(staged, `overlay_go_admission_seconds_count{module="anytx",result="ok"} `) {
+		t.Fatal("admission time has no anytx series")
+	}
+
 	// Restart: everything admitted is still there, and the duplicate answer
 	// is unchanged.
 	r.restart()
@@ -256,13 +273,11 @@ func TestSubmitLookupRestart(t *testing.T) {
 		t.Fatalf("duplicate after restart: %d %s, before %s", code, again, dup)
 	}
 
-	// Metrics: every stage of an admission was observed, and the store's
+	// Metrics: the stage series exist from start (preset), and the store's
 	// families exist.
 	_, metrics := r.get("/metrics")
-	for _, s := range []string{"parse", "merkle", "scripts", "fee", "admit", "payload", "commit"} {
-		if !strings.Contains(metrics, `overlay_go_admission_stage_seconds_count{stage="`+s+`"}`) {
-			t.Fatalf("stage %s missing", s)
-		}
+	if !strings.Contains(metrics, `overlay_go_admission_stage_seconds_count{module="anytx",stage="notify"} `) {
+		t.Fatal("stage series not preset after a restart")
 	}
 	for _, s := range []string{`overlay_go_store_info{blobs="file",index="pebble"} 1`, `overlay_go_store_op_seconds_count{op="insert"}`, "overlay_go_store_wal_syncs_total"} {
 		if !strings.Contains(metrics, s) {

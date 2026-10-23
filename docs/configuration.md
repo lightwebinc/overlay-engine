@@ -30,6 +30,7 @@ value stops the host with exit status 2 before the port opens.
 | `OVERLAY_MIN_FEE_SAT_PER_KB` | `0` | Fee floor on the subject. 0 measures the fee stage and refuses nothing (the TypeScript engine checks no fee). |
 | `OVERLAY_RECONCILE_DEPTH` | `10` | Heights below the tip whose roots are re-read into `ReconcileMerkleRoot` on each new tip; 0 disables. |
 | `OVERLAY_RECONCILE_POLL_SECONDS` | `30` | Tip poll interval. |
+| `OVERLAY_PPROF_LISTEN` | unset (off) | Loopback `host:port` (`127.0.0.1`, `::1` or `localhost`) serving `net/http/pprof` under `/debug/pprof/`; any other host is refused. While set, block profiling records a blocking event of 10 us or more always and a shorter one in proportion, and one mutex contention event in 10 (docs/metrics.md, Profiling). |
 
 ## Responses
 

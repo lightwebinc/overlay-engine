@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
 	"github.com/bsv-blockchain/go-sdk/chainhash"
@@ -15,6 +16,8 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	bmodule "github.com/lightwebinc/bcommon/module"
 	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/lightwebinc/overlay-engine/internal/metrics"
 )
 
 // TopicManager makes an engine.TopicManager of a contract manager. A manager
@@ -44,13 +47,25 @@ func (a *topicAdapter) Contract() bmodule.TopicManager { return a.tm }
 // engine hands every admission as Atomic BEEF; the adapter reshapes it to
 // the service's AdmissionMode, and a spend to its SpendNotificationMode,
 // and leaves out what the service did not ask for.
+//
+// Every notification inside a submission (admitted, spent, no longer
+// retained, evicted) is timed into the submission's notify stage: the
+// engine tells every mounted lookup service of every admitted and spent
+// output, and a service's own indexing (a journal write, say) runs there.
 func LookupService(svc bmodule.LookupService) engine.LookupService {
 	return &lookupAdapter{svc: svc}
 }
 
 type lookupAdapter struct{ svc bmodule.LookupService }
 
+// notified adds the time since start to the submission's notify stage, if
+// ctx carries one (a notification outside a submission records nothing).
+func notified(ctx context.Context, start time.Time) {
+	metrics.StagesFrom(ctx).Add(metrics.StageNotify, time.Since(start))
+}
+
 func (a *lookupAdapter) OutputAdmittedByTopic(ctx context.Context, p *engine.OutputAdmittedByTopic) error {
+	defer notified(ctx, time.Now())
 	if p == nil {
 		return errors.New("module: nil admission payload")
 	}
@@ -81,6 +96,7 @@ func (a *lookupAdapter) OutputAdmittedByTopic(ctx context.Context, p *engine.Out
 }
 
 func (a *lookupAdapter) OutputSpent(ctx context.Context, p *engine.OutputSpent) error {
+	defer notified(ctx, time.Now())
 	sl, ok := a.svc.(bmodule.SpendListener)
 	mode := a.svc.SpendNotificationMode()
 	if !ok || mode == bmodule.SpendNone || mode == "" || p == nil || p.Outpoint == nil {
@@ -97,6 +113,7 @@ func (a *lookupAdapter) OutputSpent(ctx context.Context, p *engine.OutputSpent) 
 }
 
 func (a *lookupAdapter) OutputNoLongerRetainedInHistory(ctx context.Context, outpoint *transaction.Outpoint, topic string) error {
+	defer notified(ctx, time.Now())
 	if rl, ok := a.svc.(bmodule.RetentionListener); ok {
 		return rl.OutputNoLongerRetainedInHistory(ctx, outpoint, topic)
 	}
@@ -104,6 +121,7 @@ func (a *lookupAdapter) OutputNoLongerRetainedInHistory(ctx context.Context, out
 }
 
 func (a *lookupAdapter) OutputEvicted(ctx context.Context, outpoint *transaction.Outpoint) error {
+	defer notified(ctx, time.Now())
 	return a.svc.OutputEvicted(ctx, outpoint)
 }
 

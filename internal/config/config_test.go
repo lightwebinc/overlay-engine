@@ -61,6 +61,11 @@ func TestRefusals(t *testing.T) {
 		"bad genesis":     {"OVERLAY_GENESIS_HASH": "xyz"},
 		"bad finality":    {"OVERLAY_SPV_FINALITY": "maybe"},
 		"bad depth":       {"OVERLAY_RECONCILE_DEPTH": "-1"},
+		"pprof, any host": {"OVERLAY_PPROF_LISTEN": "0.0.0.0:6060"},
+		"pprof, LAN host": {"OVERLAY_PPROF_LISTEN": "192.0.2.1:6060"},
+		"pprof, no host":  {"OVERLAY_PPROF_LISTEN": ":6060"},
+		"pprof, no port":  {"OVERLAY_PPROF_LISTEN": "127.0.0.1"},
+		"pprof, bad port": {"OVERLAY_PPROF_LISTEN": "127.0.0.1:0"},
 	}
 	for name, over := range cases {
 		m := base()
@@ -99,5 +104,20 @@ func TestLabChain(t *testing.T) {
 	}
 	if c.Network != spv.NetworkAll || c.GenesisHash != GenesisTest {
 		t.Fatalf("%s %s", c.Network, c.GenesisHash)
+	}
+}
+
+func TestPprofListen(t *testing.T) {
+	c, err := load(env(base()))
+	if err != nil || c.PprofListen != "" {
+		t.Fatalf("pprof must default off: %q %v", c.PprofListen, err)
+	}
+	for _, addr := range []string{"127.0.0.1:6060", "[::1]:6060", "localhost:6060", "127.0.0.2:6060"} {
+		m := base()
+		m["OVERLAY_PPROF_LISTEN"] = addr
+		c, err := load(env(m))
+		if err != nil || c.PprofListen != addr {
+			t.Errorf("%s: %q %v", addr, c.PprofListen, err)
+		}
 	}
 }

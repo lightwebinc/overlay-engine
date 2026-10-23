@@ -23,9 +23,11 @@ func newPipeline(t *testing.T, f *testutil.Fixture) (*Pipeline, *metrics.Metrics
 	hdr := testutil.NewHeaders(200, map[uint32]chainhash.Hash{testutil.SourceHeight: f.Root()})
 	t.Cleanup(hdr.Close)
 	m := metrics.New([]string{"tm_a"})
+	m.PresetModules([]string{"anytx"})
 	trk := tracker.NewBridge(hdr.URL)
 	p := &Pipeline{Engine: engine.NewEngine(&engine.Config{ChainTracker: trk}), Tracker: trk,
-		Network: spv.NetworkAll, Metrics: m, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		Network: spv.NetworkAll, Metrics: m, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Modules: map[string]string{"tm_a": "anytx"}}
 	p.Engine.Verifier = p.EngineVerifier
 	return p, m
 }
@@ -40,7 +42,7 @@ func TestValidReachesEngine(t *testing.T) {
 	if got := promtest.ToFloat64(m.Verify.WithLabelValues("ok", "")); got != 1 {
 		t.Fatalf("verify ok %v", got)
 	}
-	for _, s := range []string{"parse", "merkle", "scripts", "fee"} {
+	for _, s := range []string{"parse", "merkle", "scripts", "fee", "lock"} {
 		if n := stageCount(t, m, s); n != 1 {
 			t.Fatalf("stage %s observed %d times, want 1", s, n)
 		}
@@ -156,4 +158,24 @@ func stageCount(t *testing.T, m *metrics.Metrics, stage string) uint64 {
 	}
 	t.Fatalf("no series for stage %s", stage)
 	return 0
+}
+
+func TestModuleOf(t *testing.T) {
+	p := &Pipeline{Modules: map[string]string{"tm_a": "anytx", "tm_b": "anytx", "tm_s": "bstore"}}
+	for _, c := range []struct {
+		topics []string
+		want   string
+	}{
+		{[]string{"tm_a"}, "anytx"},
+		{[]string{"tm_a", "tm_b"}, "anytx"},
+		{[]string{"tm_s"}, "bstore"},
+		{[]string{"tm_a", "tm_s"}, metrics.ModuleMulti},
+		{[]string{"tm_x"}, metrics.ModuleNone},
+		{[]string{"tm_a", "tm_x"}, metrics.ModuleMulti},
+		{nil, metrics.ModuleNone},
+	} {
+		if got := p.moduleOf(c.topics); got != c.want {
+			t.Errorf("%v: %q, want %q", c.topics, got, c.want)
+		}
+	}
 }

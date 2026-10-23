@@ -81,8 +81,35 @@ type Pipeline struct {
 	CommitTimeout time.Duration
 	Metrics       *metrics.Metrics
 	Log           *slog.Logger
+	// Modules names the module that mounts each carried topic: the module
+	// label of a submission's stage and admission timings. A topic missing
+	// here reads as metrics.ModuleNone.
+	Modules map[string]string
 
 	topicLocks sync.Map // topic -> *sync.Mutex
+}
+
+// moduleOf is the module label of a submission: the one module that mounts
+// all its topics, metrics.ModuleMulti when they span several, or
+// metrics.ModuleNone when none is mounted.
+func (p *Pipeline) moduleOf(topics []string) string {
+	label := ""
+	for _, t := range topics {
+		m := p.Modules[t]
+		if m == "" {
+			m = metrics.ModuleNone
+		}
+		switch {
+		case label == "":
+			label = m
+		case label != m:
+			return metrics.ModuleMulti
+		}
+	}
+	if label == "" {
+		return metrics.ModuleNone
+	}
+	return label
 }
 
 // lockTopics takes the topics' locks in sorted order (no deadlock between
@@ -119,9 +146,10 @@ func (p *Pipeline) Submit(ctx context.Context, raw []byte, topics []string) (ove
 	if err != nil {
 		result = string(KindOf(err))
 	}
+	module := p.moduleOf(topics)
 	p.Metrics.Submits.WithLabelValues(result).Inc()
-	p.Metrics.Admission.WithLabelValues(result).Observe(time.Since(start).Seconds())
-	p.Metrics.ObserveStages(st)
+	p.Metrics.Admission.WithLabelValues(result, module).Observe(time.Since(start).Seconds())
+	p.Metrics.ObserveStages(st, module)
 	return steak, err
 }
 
@@ -186,7 +214,9 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 	// the inputs' rows, marks them spent and inserts the new rows as
 	// separate store calls, so two admissions on one topic must not
 	// interleave. Verification above stays parallel.
+	t0 = time.Now()
 	unlock := p.lockTopics(topics)
+	st.Add(metrics.StageLock, time.Since(t0))
 	defer unlock()
 	// Which topics already hold this transaction: the engine answers a
 	// duplicate with empty arrays (as the TypeScript host does), which is

@@ -8,6 +8,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -74,6 +75,10 @@ type Config struct {
 
 	ReconcileDepth uint32
 	ReconcileEvery time.Duration
+
+	// PprofListen serves net/http/pprof (with block and mutex profiling at
+	// low rates) on this loopback host:port; empty is off.
+	PprofListen string
 }
 
 // Load reads the environment.
@@ -181,10 +186,35 @@ func load(get func(string) string) (*Config, error) {
 	errs = append(errs, err)
 	c.ReconcileEvery = time.Duration(secs) * time.Second
 
+	c.PprofListen = opt("OVERLAY_PPROF_LISTEN", "")
+	if c.PprofListen != "" {
+		errs = append(errs, loopback(c.PprofListen, "OVERLAY_PPROF_LISTEN"))
+	}
+
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	return c, nil
+}
+
+// loopback checks a host:port whose host is a loopback address (or
+// localhost): profiles carry code paths and memory contents, and the
+// endpoint has no authentication, so it never listens beyond the machine.
+func loopback(raw, name string) error {
+	host, port, err := net.SplitHostPort(raw)
+	if err != nil {
+		return errf("%s %q is not host:port", name, raw)
+	}
+	if n, perr := strconv.Atoi(port); perr != nil || n <= 0 || n > 65535 {
+		return errf("%s %q: %q is not a port", name, raw, port)
+	}
+	if host == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return errf("%s %q: the host must be a loopback address (127.0.0.1, ::1 or localhost)", name, raw)
+	}
+	return nil
 }
 
 // storeURL checks a scheme:///absolute/path store URL.

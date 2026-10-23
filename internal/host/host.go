@@ -80,6 +80,7 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	for name, owner := range mounted.Owner {
 		log.Info("mounted", "name", name, "module", owner)
 	}
+	m.PresetModules(cfg.Modules)
 	// A lookup service that keeps its own index rebuilds it from the
 	// unspent rows before the engine serves (the TypeScript host's restore).
 	restored, err := mounted.Restore(context.Background(), module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log})
@@ -107,7 +108,7 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	pipe := &pipeline.Pipeline{
 		Engine: eng, Tracker: trk, Network: cfg.Network, Finality: cfg.Finality,
 		VerifyTimeout: cfg.VerifyTimeout, MinFeeSatPerKB: cfg.MinFeeSatPerKB,
-		Metrics: m, Log: log,
+		Metrics: m, Log: log, Modules: mounted.Owner,
 	}
 	eng.Verifier = pipe.EngineVerifier
 

@@ -30,13 +30,23 @@ const (
 	StageMerkle               // merkle roots and the tip, asked of the chain tracker
 	StageScripts              // everything else SPV does: scripts, amounts, structure
 	StageFee                  // the subject's fee against the configured floor
+	StageLock                 // waiting for the submission's topic locks
 	StageAdmit                // topic managers' IdentifyAdmissibleOutputs, all topics
 	StagePayload              // the BEEF blob write
 	StageCommit               // the index writes
+	StageNotify               // lookup services told of admitted and spent outputs
 	nStages
 )
 
-var stageNames = [nStages]string{"parse", "merkle", "scripts", "fee", "admit", "payload", "commit"}
+var stageNames = [nStages]string{"parse", "merkle", "scripts", "fee", "lock", "admit", "payload", "commit", "notify"}
+
+// Module label values beside the mounted module names: a submission whose
+// topics belong to more than one module, and one with no mounted owner (a
+// host never answers one, so a series under it is a bug).
+const (
+	ModuleMulti = "multi"
+	ModuleNone  = "none"
+)
 
 func (s Stage) String() string { return stageNames[s] }
 
@@ -117,9 +127,9 @@ func New(topics []string) *Metrics {
 	m.Verify = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "verify_total",
 		Help: "SPV verdicts of overlay-bridge pkg/spv, by result and bounded reason."}, []string{"result", "reason"})
 	m.Stage = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: Namespace, Name: "admission_stage_seconds",
-		Help: "R1: time per admission stage, per object (parse, merkle, scripts, fee, admit, payload, commit).", Buckets: stageBuckets}, []string{"stage"})
+		Help: "R1: time per admission stage, per object (parse, merkle, scripts, fee, lock, admit, payload, commit, notify), by the module that mounts the submission's topics (multi: topics of several modules).", Buckets: stageBuckets}, []string{"stage", "module"})
 	m.Admission = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: Namespace, Name: "admission_seconds",
-		Help: "One submission end to end inside the host, by result.", Buckets: stageBuckets}, []string{"result"})
+		Help: "One submission end to end inside the host, by result and by the module that mounts its topics (multi: topics of several modules).", Buckets: stageBuckets}, []string{"result", "module"})
 	m.ObjectTransactions = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "object_transactions",
 		Help: "R2: transactions per verified object.", Buckets: prometheus.ExponentialBuckets(1, 2, 12)})
 	m.ObjectInputs = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "object_script_inputs",
@@ -178,7 +188,6 @@ func New(topics []string) *Metrics {
 
 	for _, r := range submitResults {
 		m.Submits.WithLabelValues(r)
-		m.Admission.WithLabelValues(r)
 	}
 	for _, r := range []string{ResultOK, ResultMalformed, ResultError} {
 		m.Lookups.WithLabelValues(r)
@@ -189,9 +198,6 @@ func New(topics []string) *Metrics {
 	for _, r := range []string{"ok", "refused", "error"} {
 		m.Verify.WithLabelValues(r, "")
 	}
-	for s := Stage(0); s < nStages; s++ {
-		m.Stage.WithLabelValues(s.String())
-	}
 	for _, t := range topics {
 		m.TopicSubmits.WithLabelValues(t)
 		m.Admissions.WithLabelValues(t)
@@ -199,6 +205,25 @@ func New(topics []string) *Metrics {
 		m.Duplicates.WithLabelValues(t)
 	}
 	return m
+}
+
+// PresetModules creates the stage and admission series of every mounted
+// module at zero (and of multi, when more than one is mounted), so a module
+// that has admitted nothing yet shows zero rather than no series. The host
+// calls it once the modules are mounted.
+func (m *Metrics) PresetModules(modules []string) {
+	labels := append([]string(nil), modules...)
+	if len(modules) > 1 {
+		labels = append(labels, ModuleMulti)
+	}
+	for _, mod := range labels {
+		for s := Stage(0); s < nStages; s++ {
+			m.Stage.WithLabelValues(s.String(), mod)
+		}
+		for _, r := range submitResults {
+			m.Admission.WithLabelValues(r, mod)
+		}
+	}
 }
 
 // Stages accumulates stage durations for one submission. Code that runs
@@ -243,11 +268,11 @@ func (s *Stages) Get(stage Stage) (time.Duration, bool) {
 	return s.d[stage], s.seen[stage]
 }
 
-// ObserveStages records every stage that ran.
-func (m *Metrics) ObserveStages(s *Stages) {
+// ObserveStages records every stage that ran, under the submission's module.
+func (m *Metrics) ObserveStages(s *Stages, module string) {
 	for st := Stage(0); st < nStages; st++ {
 		if d, ok := s.Get(st); ok {
-			m.Stage.WithLabelValues(st.String()).Observe(d.Seconds())
+			m.Stage.WithLabelValues(st.String(), module).Observe(d.Seconds())
 		}
 	}
 }
