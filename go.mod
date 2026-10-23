@@ -36,6 +36,10 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
+// bcommon pins go-sdk v1.7.1; this module builds on v1.7.2 (the higher of
+// the two is selected). A known skew: bcommon moves its pin when it adopts
+// overlay-bridge pkg/spv's finality policy.
+//
 // The engine is a fork carrying one patch (an injectable verifier). See
 // third_party/FORK.md.
 replace github.com/bsv-blockchain/go-overlay-services => ./third_party/go-overlay-services

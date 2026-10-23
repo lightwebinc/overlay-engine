@@ -1,23 +1,41 @@
 # Modules
 
-A module mounts topic managers and lookup services, using upstream's
-interfaces unchanged (`go-overlay-services/pkg/core/engine.TopicManager` and
-`LookupService`). It is a thin adapter over its application's Go core.
+A module mounts topic managers and lookup services written to bcommon's
+engine-neutral contract (`github.com/lightwebinc/bcommon/module`:
+`TopicManager`, `LookupService`, their payloads, `Host`, `Module`). The
+contract is the Go twin of the TypeScript package's engine types, expressed
+in go-sdk's types, and imports no engine; `pkg/module` here holds the
+registry, the runtime `Host` (topics, storage, registry, log) and the
+adapters that make a contract manager an `engine.TopicManager` and a
+contract service an `engine.LookupService`. A module is a thin adapter over
+its application's Go core.
 
 ```go
-package bstore
+package bsecret
 
-import "github.com/lightwebinc/overlay-engine/pkg/module"
+import (
+	bmodule "github.com/lightwebinc/bcommon/module"
+	"github.com/lightwebinc/overlay-engine/pkg/module"
+)
 
-func init() { module.Register("bstore", New) }
+func init() { module.Register("bsecret", New) }
 
 func New(h module.Host) (module.Module, error) {
 	return module.Module{
-		TopicManagers:  map[string]engine.TopicManager{"tm_bstore": manager{}},
-		LookupServices: map[string]engine.LookupService{"ls_bstore": lookup{store: h.Storage}},
+		Topics:  map[string]bmodule.TopicManager{"tm_bsecret": manager{}},
+		Lookups: map[string]bmodule.LookupService{"ls_bsecret": lookup{store: h.Storage}},
 	}, nil
 }
 ```
+
+A module that needs nothing of the runtime host beyond the contract takes
+a `bmodule.Host` instead and registers through `module.Adapt`. Optional
+members of the TypeScript contract are optional interfaces here, asserted
+by the adapter: `InputIdentifier` (needed inputs), `SpendListener`,
+`RetentionListener` and `Restorer` (an index rebuilt at startup from the
+host's unspent rows, run by `Mounted.Restore` before the engine serves). A
+lookup service's `AdmissionMode` and `SpendNotificationMode` say which shape
+the adapter hands it; the engine itself always hands Atomic BEEF.
 
 The binary imports the package (blank import in `cmd/overlay-engine`) and
 `OVERLAY_MODULES` names it. `module.Mount` refuses a name not compiled in, a
