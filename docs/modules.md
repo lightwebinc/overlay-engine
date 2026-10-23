@@ -60,8 +60,13 @@ Rules a module keeps:
   (bsecret's inclusion paths) answers an output-list whose `Result` is a
   `[]bcommon/module.HydratedOutput`; the HTTP surface renders `context` from
   it, as the TypeScript engine renders a formula's context.
-- The restore seam's storage also deletes (`DeleteOutput`), for a service
-  that drops what it indexed; a service asserts for it.
+- The restore seam's storage also deletes (`DeleteOutput`), forgets that a
+  topic applied a transaction (`DeleteAppliedTransaction`, so a dropped
+  object offered again is decided afresh) and says whether it did
+  (`DoesAppliedTransactionExist`, so a drop decided while the engine admits
+  the object waits for the engine's record), for a service that drops what
+  it indexed (bsecret's rows, bstore's retention and retractions); a service
+  asserts for each.
 
 ## Mounted modules
 
@@ -69,6 +74,9 @@ Rules a module keeps:
 | --- | --- | --- | --- |
 | `anytx` | every carried topic, or `OVERLAY_ANYTX_TOPICS` | `ls_anytx` | `modules/anytx` (reference, parity oracle) |
 | `bsecret` | `tm_bsecret_<crypt>` for each crypt in `BSECRET_CRYPTS` | `ls_bsecret`, and its terms route on `BSECRET_LISTEN` | `github.com/lightwebinc/bsecret/module`, registered by `modules/bsecret`; configured by the same `BSECRET_` variables as the TypeScript module (bsecret `docs/host.md`), with `BSECRET_STATE_DIR` on the host's local disk |
+| `bstore` | `tm_bstore_<bucket>` for each bucket in `BSTORE_BUCKETS`, and `tm_bstoreblob_<bucket>` where `OVERLAY_TOPICS` names one (refuses everything) | `ls_bstore`, and its terms route on `BSTORE_LISTEN` (8294 on a Go host) | `github.com/lightwebinc/bstore/module`, registered by `modules/bstore`; configured by the same `BSTORE_` variables as the TypeScript module (bstore `docs/host.md`), with `BSTORE_STATE_DIR` on the host's local disk |
 
-`OVERLAY_MODULES=anytx,bsecret` with `OVERLAY_ANYTX_TOPICS` naming every
-carried topic but the `tm_bsecret_` ones mounts both.
+`OVERLAY_MODULES=anytx,bsecret,bstore` with `OVERLAY_ANYTX_TOPICS` naming
+every carried topic but the `tm_bsecret_`, `tm_bstore_` and `tm_bstoreblob_`
+ones mounts all three. anytx admits every output, so a bstore topic left to
+it would admit anything; a topic two modules claim is refused at mount.

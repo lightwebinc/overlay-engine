@@ -170,6 +170,34 @@ func (r *restoreStorage) DeleteOutput(ctx context.Context, outpoint *transaction
 	return r.st.DeleteOutput(ctx, outpoint, topic)
 }
 
+// appliedDeleter is a storage that can forget an applied transaction
+// (pkg/store's Store); engine.Storage has no such member.
+type appliedDeleter interface {
+	DeleteAppliedTransaction(ctx context.Context, txid *chainhash.Hash, topic string) error
+}
+
+// DeleteAppliedTransaction forgets that a topic applied a transaction, so
+// the same object offered again is decided afresh: what a service that
+// drops an object (bstore's retention and retractions) asserts for beside
+// DeleteOutput. A storage that cannot forget answers ErrCannotEvict.
+func (r *restoreStorage) DeleteAppliedTransaction(ctx context.Context, txid *chainhash.Hash, topic string) error {
+	d, ok := r.st.(appliedDeleter)
+	if !ok {
+		return ErrCannotEvict
+	}
+	return d.DeleteAppliedTransaction(ctx, txid, topic)
+}
+
+// ErrCannotEvict is a storage with no way to forget an applied transaction.
+var ErrCannotEvict = errors.New("module: the storage cannot forget an applied transaction")
+
+// DoesAppliedTransactionExist is whether a topic applied a transaction: a
+// service's drop decided while the engine admits the object waits for the
+// engine's record of it.
+func (r *restoreStorage) DoesAppliedTransactionExist(ctx context.Context, txid *chainhash.Hash, topic string) (bool, error) {
+	return r.st.DoesAppliedTransactionExist(ctx, &overlay.AppliedTransaction{Txid: txid, Topic: topic})
+}
+
 // contractHost is the contract's Host over the runtime's log and registry.
 type contractHost struct {
 	log     *slog.Logger

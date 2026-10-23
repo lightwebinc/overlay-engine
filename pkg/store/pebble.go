@@ -746,6 +746,15 @@ func (p *pebbleIndex) PutApplied(_ context.Context, txid chainhash.Hash, topic s
 	return p.commit(b)
 }
 
+func (p *pebbleIndex) DeleteApplied(_ context.Context, txid chainhash.Hash, topic string) error {
+	b := p.db.NewBatch()
+	defer b.Close()
+	if err := b.Delete(kA(txid, topic), nil); err != nil {
+		return err
+	}
+	return p.commit(b)
+}
+
 func (p *pebbleIndex) HasApplied(_ context.Context, txid chainhash.Hash, topic string) (bool, error) {
 	_, closer, err := p.db.Get(kA(txid, topic))
 	if errors.Is(err, pebble.ErrNotFound) {

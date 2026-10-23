@@ -136,6 +136,19 @@ func TestConformance(t *testing.T) {
 		if ok, err := s.DoesAppliedTransactionExist(ctx, &overlay.AppliedTransaction{Txid: a.TxID(), Topic: "tm_b"}); err != nil || ok {
 			t.Fatalf("applied other topic: %v %v", ok, err)
 		}
+		// Forgotten, then recorded again: a dropped object offered again.
+		if err := s.DeleteAppliedTransaction(ctx, a.TxID(), "tm_a"); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.DoesAppliedTransactionExist(ctx, &overlay.AppliedTransaction{Txid: a.TxID(), Topic: "tm_a"}); err != nil || ok {
+			t.Fatalf("applied after delete: %v %v", ok, err)
+		}
+		if err := s.DeleteAppliedTransaction(ctx, a.TxID(), "tm_a"); err != nil {
+			t.Fatalf("deleting an absent record: %v", err)
+		}
+		if err := s.InsertAppliedTransaction(ctx, &overlay.AppliedTransaction{Txid: a.TxID(), Topic: "tm_a"}); err != nil {
+			t.Fatal(err)
+		}
 		if err := s.UpdateLastInteraction(ctx, "peer-1", "tm_a", 42.5); err != nil {
 			t.Fatal(err)
 		}

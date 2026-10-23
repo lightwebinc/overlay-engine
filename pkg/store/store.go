@@ -152,6 +152,9 @@ type Index interface {
 
 	PutApplied(ctx context.Context, txid chainhash.Hash, topic string) error
 	HasApplied(ctx context.Context, txid chainhash.Hash, topic string) (bool, error)
+	// DeleteApplied forgets that topic applied txid, so the transaction
+	// offered again is decided afresh; absent is no error.
+	DeleteApplied(ctx context.Context, txid chainhash.Hash, topic string) error
 	SetInteraction(ctx context.Context, host, topic string, since float64) error
 	Interaction(ctx context.Context, host, topic string) (float64, error)
 

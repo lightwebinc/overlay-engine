@@ -382,6 +382,13 @@ func (s *sqliteIndex) PutApplied(ctx context.Context, txid chainhash.Hash, topic
 	return err
 }
 
+func (s *sqliteIndex) DeleteApplied(ctx context.Context, txid chainhash.Hash, topic string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.ExecContext(ctx, `DELETE FROM applied_transactions WHERE txid = ? AND topic = ?`, txid[:], topic)
+	return err
+}
+
 func (s *sqliteIndex) HasApplied(ctx context.Context, txid chainhash.Hash, topic string) (bool, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM applied_transactions WHERE txid = ? AND topic = ?`, txid[:], topic).Scan(&n)

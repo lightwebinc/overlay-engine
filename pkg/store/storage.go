@@ -450,6 +450,20 @@ func (s *Store) DoesAppliedTransactionExist(ctx context.Context, tx *overlay.App
 	return ok, err
 }
 
+// DeleteAppliedTransaction forgets that topic applied txid, so the same
+// transaction offered again is shown to the topic's manager afresh: what a
+// lookup service that drops an object it indexed (bstore's retention and
+// retractions) asks for beside DeleteOutput. Not part of engine.Storage;
+// the module seam asserts for it.
+func (s *Store) DeleteAppliedTransaction(ctx context.Context, txid *chainhash.Hash, topic string) error {
+	if txid == nil {
+		return errors.New("store: DeleteAppliedTransaction without a txid")
+	}
+	t0 := time.Now()
+	defer s.timed(ctx, "applied_delete", metrics.StageCommit, t0)
+	return s.Index.DeleteApplied(ctx, *txid, topic)
+}
+
 func (s *Store) UpdateLastInteraction(ctx context.Context, host, topic string, since float64) error {
 	return s.Index.SetInteraction(ctx, host, topic, since)
 }

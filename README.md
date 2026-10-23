@@ -12,9 +12,11 @@ and BRC-24 `POST /lookup` at the root, the same wire shapes, `/healthz`,
 Status: **P3** of the Go engine migration (1bsv-ops
 `docs/integration/overlay/go-engine-migration.md`): storage per ruling R-h
 (index/blob split, MongoDB retired), application modules on the bcommon
-contract: the reference module `anytx` and bsecret's Go module
-(`modules/bsecret`, from `github.com/lightwebinc/bsecret/module`), mounted
-together with `OVERLAY_MODULES=anytx,bsecret` ([docs/modules.md](docs/modules.md)).
+contract: the reference module `anytx`, bsecret's Go module
+(`modules/bsecret`, from `github.com/lightwebinc/bsecret/module`) and
+bstore's (`modules/bstore`, from `github.com/lightwebinc/bstore/module`),
+mounted together with `OVERLAY_MODULES=anytx,bsecret,bstore`
+([docs/modules.md](docs/modules.md)).
 
 ```sh
 make build            # ./overlay-engine

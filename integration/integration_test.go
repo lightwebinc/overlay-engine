@@ -7,6 +7,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,7 +24,11 @@ import (
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
 	"github.com/bsv-blockchain/go-sdk/chainhash"
+	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
+	"github.com/bsv-blockchain/go-sdk/script"
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	"github.com/bsv-blockchain/go-sdk/wallet"
+	bstorerec "github.com/lightwebinc/bstore/storerec"
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
@@ -31,6 +36,7 @@ import (
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	_ "github.com/lightwebinc/overlay-engine/modules/anytx"
 	_ "github.com/lightwebinc/overlay-engine/modules/bsecret"
+	_ "github.com/lightwebinc/overlay-engine/modules/bstore"
 )
 
 var topics = []string{"tm_a", "tm_b"}
@@ -546,5 +552,233 @@ func TestBsecretMounts(t *testing.T) {
 	r.cfg.Topics = append(r.cfg.Topics, "tm_bsecret_other_abcdefghij")
 	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "BSECRET_CRYPTS does not configure it") {
 		t.Fatalf("a crypt topic nobody configures: %v", err)
+	}
+}
+
+// bstoreWriter is one bstore writer of the bstore test: its key, its
+// funding tree mined at a height, and entry carriers spending it.
+type bstoreWriter struct {
+	t    *testing.T
+	priv *ec.PrivateKey
+	w    wallet.Interface
+	key  *ec.PublicKey
+	tree *transaction.Transaction
+}
+
+func newBstoreWriter(t *testing.T, height uint32) *bstoreWriter {
+	t.Helper()
+	priv, _ := ec.PrivateKeyFromBytes(bytes.Repeat([]byte{0x42}, 32))
+	w, err := wallet.NewCompletedProtoWallet(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := bstorerec.LockingKey(bstorerec.EntryDerivation, priv.PubKey().Compressed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := transaction.NewTransaction()
+	tree.AddInput(&transaction.TransactionInput{SourceTXID: &chainhash.Hash{9, 9, 9}, UnlockingScript: &script.Script{}, SequenceNumber: transaction.DefaultSequenceNumber})
+	lock := script.Script(bstorerec.FundingScript(key))
+	for range 2 {
+		tree.AddOutput(&transaction.TransactionOutput{Satoshis: 1000, LockingScript: &lock})
+	}
+	mineAlone(tree, height)
+	return &bstoreWriter{t: t, priv: priv, w: w, key: key, tree: tree}
+}
+
+// put is an entry carrier of key on output 0 of the tree.
+func (b *bstoreWriter) put(bucket, key string) *transaction.Transaction {
+	b.t.Helper()
+	e := &bstorerec.Entry{Bucket: bucket, ID: [32]byte{1}, Writer: b.priv.PubKey().Compressed(), Key: key, Kind: bstorerec.KindPut, Created: 1_798_761_600_000,
+		Size: 1000, Root: [32]byte{2}, ContentHash: [32]byte{3}, ProofRoot: [32]byte{4}, ProofProfile: 1, ContentType: "application/octet-stream"}
+	rec, err := e.Encode()
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	ctx := context.Background()
+	lock, err := bstorerec.EntryDerivation.Lock(ctx, b.w, "", [][]byte{rec}, true)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	tx := transaction.NewTransaction()
+	tx.LockTime = testutil.CarrierLockTime
+	tx.AddInputFromTx(b.tree, 0, bstorerec.EntryDerivation.Unlocker(ctx, b.w, ""))
+	tx.Inputs[0].SequenceNumber = 0
+	tx.AddOutput(&transaction.TransactionOutput{Satoshis: 1000, LockingScript: lock})
+	if err := tx.Sign(); err != nil {
+		b.t.Fatal(err)
+	}
+	return tx
+}
+
+// sweep is a sweep of both outputs of the tree, mined at height.
+func (b *bstoreWriter) sweep(height uint32) *transaction.Transaction {
+	b.t.Helper()
+	ctx := context.Background()
+	tx := transaction.NewTransaction()
+	for v := range uint32(2) {
+		tx.AddInputFromTx(b.tree, v, bstorerec.EntryDerivation.Unlocker(ctx, b.w, ""))
+	}
+	lock := script.Script(bstorerec.FundingScript(b.key))
+	tx.AddOutput(&transaction.TransactionOutput{Satoshis: 2000, LockingScript: &lock})
+	if err := tx.Sign(); err != nil {
+		b.t.Fatal(err)
+	}
+	mineAlone(tx, height)
+	return tx
+}
+
+// mineAlone proves tx at offset 1 of a block of two beside a fixed sibling, as
+// a block holding more than the transaction proves it.
+func mineAlone(tx *transaction.Transaction, height uint32) {
+	yes := true
+	sibling := chainhash.Hash(bytes.Repeat([]byte{0x55}, 32))
+	tx.MerklePath = transaction.NewMerklePath(height, [][]*transaction.PathElement{{
+		{Offset: 0, Hash: &sibling},
+		{Offset: 1, Hash: tx.TxID(), Txid: &yes},
+	}})
+}
+
+// rootOf is the block root tx's proof gives.
+func rootOf(t *testing.T, tx *transaction.Transaction) chainhash.Hash {
+	t.Helper()
+	r, err := tx.MerklePath.ComputeRoot(tx.TxID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *r
+}
+
+// TestBstoreMounts mounts bstore's module beside anytx from the
+// environment, with anytx on the other topics: an entry carrier is admitted
+// by tm_bstore_ through the engine's ordinary path and answered by
+// ls_bstore, before and after a restart (the index rebuilt from the store
+// and the journal); a sweep of its funding outpoint retracts it, and the
+// drop deletes its output and forgets the applied transaction in the store,
+// so the carrier offered again is decided afresh (and dropped again); the
+// blob topic refuses everything; a priced class is refused through the
+// engine; the terms route listens on BSTORE_LISTEN; a bstore topic left to
+// anytx, or one no bucket configures, is refused at mount.
+func TestBstoreMounts(t *testing.T) {
+	f := testutil.NewFixture(t, 11)
+	b := newBstoreWriter(t, 101)
+	sw := b.sweep(102)
+	hdr := testutil.NewHeaders(200, map[uint32]chainhash.Hash{testutil.SourceHeight: f.Root(), 101: rootOf(t, b.tree), 102: rootOf(t, sw)})
+	t.Cleanup(hdr.Close)
+	dir := t.TempDir()
+	bucket := "photos_qzvmkwerty"
+	records, blobs := "tm_bstore_"+bucket, "tm_bstoreblob_"+bucket
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listen := l.Addr().String()
+	_ = l.Close()
+	carried := append(append([]string{}, topics...), records, blobs)
+	for k, v := range map[string]string{
+		"OVERLAY_TOPICS": strings.Join(carried, ","), "OVERLAY_ANYTX_TOPICS": strings.Join(topics, ","),
+		"BSTORE_BUCKETS": bucket, "BSTORE_STATE_DIR": filepath.Join(dir, "bstore"), "BSTORE_HEADERS_URL": hdr.URL,
+		"BSTORE_LISTEN": listen, "BSTORE_PRICES": "history=5,export=20", "BSTORE_PAYEE_KEY": strings.Repeat("07", 32),
+	} {
+		t.Setenv(k, v)
+	}
+	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+		Topics: carried, Modules: []string{"anytx", "bstore"},
+		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
+		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour,
+		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
+		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
+	}}
+	r.start()
+	t.Cleanup(r.stop)
+	carrier := b.put(bucket, "a.txt")
+	entryQ := []byte(`{"service":"ls_bstore","query":{"bucket":"` + bucket + `","entry":"` + carrier.TxID().String() + `"}}`)
+	answered := func() int {
+		code, body := r.post("/lookup", "", entryQ)
+		var a answer
+		if code != 200 || json.Unmarshal([]byte(body), &a) != nil || a.Type != "output-list" {
+			t.Fatalf("ls_bstore: %d %s", code, body)
+		}
+		return len(a.Outputs)
+	}
+	code, body := r.submit(records, testutil.BEEF(t, carrier))
+	if code != 200 || !strings.Contains(body, `"outputsToAdmit":[0]`) {
+		t.Fatalf("the carrier: %d %s", code, body)
+	}
+	if answered() != 1 {
+		t.Fatal("the entry is not answered")
+	}
+	// Restarted, the index is rebuilt from the store and the journal.
+	r.restart()
+	if answered() != 1 {
+		t.Fatal("the entry is not answered after a restart")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "bstore", "bstore-rows.jsonl")); err != nil {
+		t.Fatalf("no journal: %v", err)
+	}
+	// The blob topic refuses everything.
+	if code, body := r.submit(blobs, testutil.BEEF(t, carrier)); code == 200 || !strings.Contains(body, "piece") {
+		t.Fatalf("the blob topic: %d %s", code, body)
+	}
+	// A priced class through the engine is refused, where to ask said.
+	code, body = r.post("/lookup", "", []byte(`{"service":"ls_bstore","query":{"bucket":"`+bucket+`","owner":"`+hex.EncodeToString(b.priv.PubKey().Compressed())+`","export":"`+strings.Repeat("00", 32)+`","after":""}}`))
+	if code != 400 || !strings.Contains(body, "priced on this host") {
+		// An export of a chain the host does not serve is refused before any price.
+		if code != 400 || !strings.Contains(body, "does not serve") {
+			t.Fatalf("a priced class through the engine: %d %s", code, body)
+		}
+	}
+	// The sweep retracts the carrier; the drop forgets its admission, so
+	// the carrier offered again reaches the manager and is dropped again.
+	sweepBEEF, err := sw.AtomicBEEF(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, body := r.submit(records, sweepBEEF); code != 200 || !strings.Contains(body, `"outputsToAdmit":[0]`) {
+		t.Fatalf("the sweep: %d %s", code, body)
+	}
+	if answered() != 0 {
+		t.Fatal("a retracted entry is answered")
+	}
+	decided := false
+	for i := 0; i < 100 && !decided; i++ {
+		time.Sleep(100 * time.Millisecond)
+		_, body := r.submit(records, testutil.BEEF(t, carrier))
+		decided = strings.Contains(body, `"outputsToAdmit":[0]`)
+	}
+	if !decided {
+		t.Fatal("the dropped carrier was not forgotten: offered again, it is a duplicate")
+	}
+	if answered() != 0 {
+		t.Fatal("a retracted entry is answered after it was offered again")
+	}
+	var terms *http.Response
+	for i := 0; i < 50 && terms == nil; i++ {
+		terms, err = http.Get("http://" + listen + "/ls_bstore/terms")
+		if err != nil {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	if terms == nil {
+		t.Fatal("the terms route did not listen")
+	}
+	tb, _ := io.ReadAll(terms.Body)
+	terms.Body.Close()
+	if terms.StatusCode != 200 || string(tb) != `{"service":"ls_bstore","terms":1,"classes":[{"class":"history","satoshis":5},{"class":"export","satoshis":20}]}` {
+		t.Fatalf("terms: %d %s", terms.StatusCode, tb)
+	}
+	// A bstore topic left to anytx is refused at mount.
+	r.stop()
+	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.cfg.Topics, ","))
+	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
+		t.Fatalf("two managers on one topic: %v", err)
+	}
+	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(topics, ","))
+	t.Setenv("BSTORE_LISTEN", "")
+	t.Setenv("BSTORE_PRICES", "")
+	t.Setenv("OVERLAY_TOPICS", strings.Join(append(append([]string{}, carried...), "tm_bstore_other_abcdefghij"), ","))
+	r.cfg.Topics = append(r.cfg.Topics, "tm_bstore_other_abcdefghij")
+	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "BSTORE_BUCKETS does not configure it") {
+		t.Fatalf("a bucket topic nobody configures: %v", err)
 	}
 }
