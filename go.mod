@@ -66,3 +66,8 @@ require (
 // The engine is a fork carrying one patch (an injectable verifier). See
 // third_party/FORK.md.
 replace github.com/bsv-blockchain/go-overlay-services => ./third_party/go-overlay-services
+
+// bstore is private and the CI runners cannot fetch it: its module/ and
+// storerec/ at the required version are copied here. See
+// third_party/BSTORE.md.
+replace github.com/lightwebinc/bstore => ./third_party/bstore
