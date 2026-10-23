@@ -445,6 +445,17 @@ func TestCheckpointRestore(t *testing.T) {
 	})
 }
 
+// TestLocked: a second process-equivalent open of a Pebble index is refused
+// with ErrLocked.
+func TestLocked(t *testing.T) {
+	dir := t.TempDir()
+	open(t, "pebble", dir)
+	idx, blobs := urls("pebble", dir)
+	if _, err := Open(context.Background(), Config{IndexURL: idx, BlobsURL: blobs}); !errors.Is(err, ErrLocked) {
+		t.Fatalf("second open: %v", err)
+	}
+}
+
 // TestURLs: the factory's parsing.
 func TestURLs(t *testing.T) {
 	for raw, want := range map[string][2]string{

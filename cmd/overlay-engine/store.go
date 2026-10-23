@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -86,7 +87,7 @@ func storeMain(args []string) int {
 	s, err := store.Open(ctx, store.Config{IndexURL: *index, BlobsURL: *blobs, CacheMB: 64})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "store: %v\n", err)
-		if strings.Contains(err.Error(), "lock") {
+		if errors.Is(err, store.ErrLocked) {
 			fmt.Fprintln(os.Stderr, "store: the engine holds the index; stop it, or for a checkpoint use -engine http://127.0.0.1:8280")
 		}
 		return 1

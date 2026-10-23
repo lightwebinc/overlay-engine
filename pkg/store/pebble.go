@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/chainhash"
@@ -59,7 +60,8 @@ func openPebble(dir string, cfg Config) (*pebbleIndex, error) {
 	}
 	db, err := pebble.Open(dir, opts)
 	if err != nil {
-		if strings.Contains(err.Error(), "lock") {
+		// A held directory lock surfaces as EAGAIN from flock.
+		if errors.Is(err, syscall.EAGAIN) || strings.Contains(err.Error(), "lock") || strings.Contains(err.Error(), "temporarily unavailable") {
 			return nil, fmt.Errorf("%w: %s: %v", ErrLocked, dir, err)
 		}
 		return nil, fmt.Errorf("store: open pebble %s: %w", dir, err)
