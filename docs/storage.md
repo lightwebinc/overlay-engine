@@ -46,8 +46,10 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
 - Pebble: the write-ahead log is synced every `OVERLAY_STORE_WAL_SYNC_MS`
   (default 100 ms; 0 syncs every batch). A process crash loses nothing (the
   page cache survives); a power loss loses at most the window. That loss is
-  recovered from the plane: the edge retry cache and GASP re-deliver what the
-  host lacks (ruling R-j). On this hardware an fsync is about 1.5 ms, so
+  meant to be recovered by catch-up from peer hosts (GASP, ruling R-j), which
+  this engine does not run yet: until it does, an object lost in the window
+  stays missing on that host. The edge's retry cache repairs multicast loss
+  before delivery, not after it. On this hardware an fsync is about 1.5 ms, so
   syncing every batch caps one writer near 600 admissions/s.
 - SQLite: WAL with `synchronous=NORMAL`: durable at commit to the OS, fsync at
   checkpoint; the same bound.
