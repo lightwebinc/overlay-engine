@@ -14,10 +14,14 @@ permissions:
 
 jobs:
   go:
-    uses: lightwebinc/ci/.github/workflows/go-host.yml@a5956ef6306c9df9ea212546ebe3e240b5315669 # v0.5.2
+    uses: lightwebinc/ci/.github/workflows/go-host.yml@98e5c7b146f746c756bc8f63c2026f303385271d # probe
     with:
       # Private repository: the self-hosted pool on lax.
       runs-on: '["self-hosted", "lax"]'
       gofmt: true
       tidy-check: true
       licences-check: true
+      private-modules: integrated-infra
+    secrets:
+      private-modules-app-id: ${{ secrets.INFRA_APP_ID }}
+      private-modules-app-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
