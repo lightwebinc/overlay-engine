@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   go:
-    uses: lightwebinc/ci/.github/workflows/go-host.yml@98e5c7b146f746c756bc8f63c2026f303385271d # probe
+    uses: lightwebinc/ci/.github/workflows/go-host.yml@4bd810e61f5ffae2db7054a58d6e519368b40f00 # probe
     with:
       # Private repository: the self-hosted pool on lax.
       runs-on: '["self-hosted", "lax"]'
