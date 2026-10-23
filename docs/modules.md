@@ -73,10 +73,15 @@ Rules a module keeps:
 | Name | Topics | Lookup | Source |
 | --- | --- | --- | --- |
 | `anytx` | every carried topic, or `OVERLAY_ANYTX_TOPICS` | `ls_anytx` | `modules/anytx` (reference, parity oracle) |
+| `blogs` | `tm_log_<stream>` for each stream in `BLOGS_STREAMS` | `ls_log` (no priced class, so no terms route) | `github.com/lightwebinc/blogs/module`, registered by `modules/blogs`; configured by the same `BLOGS_` variables as the TypeScript module (blogs `docs/host.md`), with `BLOGS_STATE_DIR` (retention only) on the host's local disk |
 | `bsecret` | `tm_bsecret_<crypt>` for each crypt in `BSECRET_CRYPTS` | `ls_bsecret`, and its terms route on `BSECRET_LISTEN` | `github.com/lightwebinc/bsecret/module`, registered by `modules/bsecret`; configured by the same `BSECRET_` variables as the TypeScript module (bsecret `docs/host.md`), with `BSECRET_STATE_DIR` on the host's local disk |
 | `bstore` | `tm_bstore_<bucket>` for each bucket in `BSTORE_BUCKETS`, and `tm_bstoreblob_<bucket>` where `OVERLAY_TOPICS` names one (refuses everything) | `ls_bstore`, and its terms route on `BSTORE_LISTEN` (8294 on a Go host) | `github.com/lightwebinc/bstore/module`, registered by `modules/bstore`; configured by the same `BSTORE_` variables as the TypeScript module (bstore `docs/host.md`), with `BSTORE_STATE_DIR` on the host's local disk |
 
-`OVERLAY_MODULES=anytx,bsecret,bstore` with `OVERLAY_ANYTX_TOPICS` naming
-every carried topic but the `tm_bsecret_`, `tm_bstore_` and `tm_bstoreblob_`
-ones mounts all three. anytx admits every output, so a bstore topic left to
+`OVERLAY_MODULES=anytx,blogs,bsecret,bstore` with `OVERLAY_ANYTX_TOPICS`
+naming every carried topic but the `tm_log_`, `tm_bsecret_`, `tm_bstore_`
+and `tm_bstoreblob_` ones mounts all four. A topic anytx managed before
+(its rows are anytx's admissions) is handed to an application module with
+`overlay-engine store drop-topic` while the engine is stopped, then levelled
+by replay through `/submit` ([storage.md](storage.md)). anytx admits every
+output, so a bstore topic left to
 it would admit anything; a topic two modules claim is refused at mount.

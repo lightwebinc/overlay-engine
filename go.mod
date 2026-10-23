@@ -7,6 +7,7 @@ require (
 	github.com/bsv-blockchain/go-sdk v1.7.2
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bcommon v0.30.0
+	github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2
 	github.com/lightwebinc/bsecret v0.6.2-0.20261023011358-97d41a3045fb
 	github.com/lightwebinc/bstore v0.10.4-0.20261023152717-72e4c7e47b2e
 	github.com/lightwebinc/overlay-bridge v0.4.1
@@ -71,3 +72,8 @@ replace github.com/bsv-blockchain/go-overlay-services => ./third_party/go-overla
 // storerec/ at the required version are copied here. See
 // third_party/BSTORE.md.
 replace github.com/lightwebinc/bstore => ./third_party/bstore
+
+// blogs is private until its release and the CI runners cannot fetch it:
+// its module/ and internal/logrec/ at the required version are copied here.
+// See third_party/BLOGS.md.
+replace github.com/lightwebinc/blogs => ./third_party/blogs

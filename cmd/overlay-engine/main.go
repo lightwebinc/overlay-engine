@@ -30,6 +30,7 @@ import (
 
 	// Compiled-in modules. OVERLAY_MODULES chooses which are mounted.
 	_ "github.com/lightwebinc/overlay-engine/modules/anytx"
+	_ "github.com/lightwebinc/overlay-engine/modules/blogs"
 	_ "github.com/lightwebinc/overlay-engine/modules/bsecret"
 	_ "github.com/lightwebinc/overlay-engine/modules/bstore"
 )
