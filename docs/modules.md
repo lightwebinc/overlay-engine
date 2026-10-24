@@ -52,6 +52,14 @@ Rules a module keeps:
   admitted output reaches `OutputAdmittedByTopic` as Atomic BEEF, and a
   `Restorer` is handed the unspent rows before the engine serves (the outbox
   note of go-engine-migration.md §13 belonged to the MongoDB skeleton).
+- An object catch-up brings from a peer ([catch-up.md](catch-up.md)) takes
+  the same path: the manager sees it as a submission (the bytes in
+  `Submission(ctx)` are the transaction with the ancestry SPV needs, as
+  catch-up assembled it, not the peer's original wire form) and the lookup
+  service is notified as for any admission. An application whose topics
+  must never be synchronized unordered (a chain joined by replay) is listed
+  in `internal/catchup` `replayOnly` by topic prefix, with its spec rule;
+  catch-up then neither pulls nor serves its topics.
 - A manager that decides on the wire form reads the submission's bytes as
   they arrived from `bcommon/module.Submission(ctx)`; the pipeline puts them
   there, because the engine hands a manager a parsed BEEF merged with what

@@ -89,3 +89,17 @@ blocking event of 10 us or more, a shorter one in proportion to its length)
 and mutex profiling (one contention event in 10), the low-overhead rates
 continuous profilers use; unset, the runtime records neither.
 
+## Catch-up (GASP)
+
+[catch-up.md](catch-up.md). Series per peer and per topic GASP carries exist
+at zero from start.
+
+| Family | Labels | Meaning |
+| --- | --- | --- |
+| `overlay_go_gasp_syncs_total` | `peer`, `result` = ok, incomplete, peer-error, error | Pulls of one topic from one peer: `ok` every listed output held or decided and the cursor at the end; `incomplete` an object got no verdict, the cursor holds before it; `peer-error` the list could not be read; `error` this host's cursor could not be read or written |
+| `overlay_go_gasp_objects_total` | `topic`, `result` = admitted, duplicate, refused, retry, failed, skipped | Missing transactions replayed through the admission path (catch-up.md, "A pull"). They also count in `overlay_go_submits_total`, `overlay_go_admissions_total` and the stage histograms, like any submission |
+| `overlay_go_gasp_nodes_fetched_total` | `peer` | Nodes (transactions) fetched from a peer: missing transactions and the unproven ancestors this host did not hold |
+| `overlay_go_gasp_sync_lag_seconds` | `topic`, `peer` | Seconds since the last pull of the topic from the peer that ended `ok` (since start before the first): the bound on how long a missing object stays missing |
+| `overlay_go_gasp_sync_seconds` | | Histogram: one pull, every page and replay included |
+| `overlay_go_gasp_served_total` | `route` = sync, node; `result` = ok, malformed, unknown-topic, replay-only, not-found, forbidden, limited, error | The peer routes answered: `forbidden` a caller outside `OVERLAY_GASP_ALLOW`, `limited` its request budget spent |
+| `overlay_go_gasp_peers` | | Peers configured; 0 is no catch-up |

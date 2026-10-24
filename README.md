@@ -18,7 +18,10 @@ bstore's (`modules/bstore`, from `github.com/lightwebinc/bstore/module`),
 blogs' (`modules/blogs`, from `github.com/lightwebinc/blogs/module`) and
 bfinger's (`modules/finger`, from `github.com/lightwebinc/bfinger/module`),
 mounted together with `OVERLAY_MODULES=anytx,blogs,bsecret,bstore,finger`
-([docs/modules.md](docs/modules.md)).
+([docs/modules.md](docs/modules.md)). Catch-up: GASP between hosts, pulling
+what a host missed from `OVERLAY_GASP_PEERS` every interval and serving the
+two peer routes, on every topic but the replay-only chains
+([docs/catch-up.md](docs/catch-up.md)).
 
 ```sh
 make build            # ./overlay-engine
@@ -29,7 +32,8 @@ make integration      # the whole host end to end, file-backed store, no daemon
 
 - [docs/configuration.md](docs/configuration.md): environment, ports, responses
 - [docs/storage.md](docs/storage.md): the store, durability, retention, backup, the CLI
-- [docs/metrics.md](docs/metrics.md): `overlay_go_*`, R1 to R3, storage
+- [docs/catch-up.md](docs/catch-up.md): GASP catch-up between hosts, what it carries and never carries
+- [docs/metrics.md](docs/metrics.md): `overlay_go_*`, R1 to R3, storage, catch-up
 - [docs/modules.md](docs/modules.md): writing a topic manager / lookup module
 - Upstream behavior the host works around or records: 1bsv-ops `docs/integration/overlay/go-engine-migration.md` §13
 - [third_party/FORK.md](third_party/FORK.md): the one-patch engine fork

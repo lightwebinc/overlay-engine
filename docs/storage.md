@@ -20,7 +20,7 @@ arrays for the topic exactly as the TypeScript host does. Upstream's
 
 Per output row (keyed `topic, txid, vout`): spent and the spending txid, a
 score (microseconds since the epoch, monotonic within a process: the GASP
-paging order), block height, block index, the merkle root its proof computes
+paging order, [catch-up.md](catch-up.md)), block height, block index, the merkle root its proof computes
 to, the merkle state (unmined, validated, invalidated), the outpoints it
 consumed and the outputs that consumed it, ancillary txids. Secondary
 orderings: `(topic, spent, score)` for `FindUTXOsForTopic`, `txid`,
@@ -46,9 +46,14 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
 - Pebble: the write-ahead log is synced every `OVERLAY_STORE_WAL_SYNC_MS`
   (default 100 ms; 0 syncs every batch). A process crash loses nothing (the
   page cache survives); a power loss loses at most the window. That loss is
-  meant to be recovered by catch-up from peer hosts (GASP, ruling R-j), which
-  this engine does not run yet: until it does, an object lost in the window
-  stays missing on that host. The edge's retry cache repairs multicast loss
+  recovered by catch-up from the peer hosts (GASP, ruling R-j;
+  [catch-up.md](catch-up.md)): the restarted host pulls once at start and
+  every `OVERLAY_GASP_INTERVAL_SECONDS` after, so an object lost in the
+  window is back within one interval of the restart. Not on the replay-only
+  topics (bsecret, bstore, borg, bchat), whose applications forbid an
+  unordered sync: there it stays missing until the application's replay. The
+  WAL is one log, so a pull's cursor written after an admission is never kept
+  when the admission is lost. The edge's retry cache repairs multicast loss
   before delivery, not after it. On this hardware an fsync is about 1.5 ms, so
   syncing every batch caps one writer near 600 admissions/s.
 - SQLite: WAL with `synchronous=NORMAL`: durable at commit to the OS, fsync at
@@ -97,8 +102,10 @@ a rewrite replaces the file, never its content, so links are safe).
   directly (`-no-blobs` for the index alone).
 - Restore: stop the engine, point `OVERLAY_STORE_INDEX` at `<dir>/index`
   (`<dir>/index/index.db` for SQLite) and `OVERLAY_STORE_BLOBS` at
-  `<dir>/blobs`, or copy them into place, start, and let the plane re-deliver
-  what the backup predates.
+  `<dir>/blobs`, or copy them into place, and start: the first catch-up pull
+  brings what the peers admitted after the backup (the cursors are restored
+  with it, so the pull starts where the backup's did), except on the
+  replay-only topics.
 
 ## The store CLI
 

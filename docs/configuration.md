@@ -31,6 +31,12 @@ value stops the host with exit status 2 before the port opens.
 | `OVERLAY_RECONCILE_DEPTH` | `10` | Heights below the tip whose roots are re-read into `ReconcileMerkleRoot` on each new tip; 0 disables. |
 | `OVERLAY_RECONCILE_POLL_SECONDS` | `30` | Tip poll interval. |
 | `OVERLAY_PPROF_LISTEN` | unset (off) | Loopback `host:port` (`127.0.0.1`, `::1` or `localhost`) serving `net/http/pprof` under `/debug/pprof/`; any other host is refused. While set, block profiling records a blocking event of 10 us or more always and a shorter one in proportion, and one mutex contention event in 10 (docs/metrics.md, Profiling). |
+| `OVERLAY_GASP_PEERS` | unset (no pull) | Peer hosts to pull missing objects from ([catch-up.md](catch-up.md)), comma list of origins (`http://host:port`, no path). Every carried topic but the replay-only ones is pulled from every peer. |
+| `OVERLAY_GASP_INTERVAL_SECONDS` | `60` | Pull interval (5 to 86400). A round also runs once at start, when the host is ready. |
+| `OVERLAY_GASP_CONCURRENCY` | `4` | Missing objects fetched at once per pull (1 to 64); they are admitted one at a time, in the peer's order. |
+| `OVERLAY_GASP_ALLOW` | loopback and the peers' addresses | Who may call the GASP peer routes: comma list of addresses or prefixes (`192.0.2.22`, `192.0.2.0/24`). A list given replaces the default, loopback included. |
+| `OVERLAY_GASP_SERVE_PER_SEC` | `2000` | Requests a second each allowed caller may make of the peer routes, bursts of twice that; all callers together get twice the rate. Past it: 429 with `Retry-After`. |
+| `OVERLAY_GASP_SHED_URL` | unset | The bridge's `/metrics` (`http://127.0.0.1:9179/metrics`). When set, a round also runs right after the bridge stops shedding deliveries (`overlay_bridge_feed_total{outcome="shed"}` rose, then held for one 10 s read). |
 
 ## Responses
 
@@ -45,7 +51,12 @@ value stops the host with exit status 2 before the port opens.
 | | 400 / 413 | Malformed question, unknown service, lookup error / question over 64 KiB |
 | `POST /admin/checkpoint` | 200 | `{"name": "<one path component>"}` from loopback: `{"dir": ...}` written under `OVERLAY_STORE_BACKUP_DIR` |
 | | 403 / 400 / 500 | Not loopback / bad name / the checkpoint failed |
+| `POST /requestSyncResponse` | 200 | GASP list ([catch-up.md](catch-up.md)): header `x-bsv-topic`, body `{version, since, limit}` (limit 0 or over 10000 is 10000); answers `{UTXOList: [{txid, outputIndex, score}], since}`, the topic's unspent outputs with `score >= since`, in score order |
+| `POST /requestForeignGASPNode` | 200 | GASP node: body `{graphID: "<txid>.<vout>", txid, outputIndex, metadata}`, `x-bsv-topic` optional (the TypeScript client sends none: the first topic holding `graphID` answers); answers `{graphID, rawTx, outputIndex, proof?}`, `rawTx` and `proof` (BRC-74) as hex |
+| | 400 | Malformed body, a topic not carried, a replay-only topic, an output not held |
+| | 403 / 413 / 429 + `Retry-After` / 500 | Caller not in `OVERLAY_GASP_ALLOW` / body over 64 KiB / request budget spent / storage failed |
 
 Differences from the TypeScript host: engine and storage failures are 500 or
-503 rather than 400; GASP peer routes and the other `/admin/*` routes are not
-served.
+503 rather than 400; the GASP routes also answer 403 and 429; the other
+`/admin/*` routes are not served (catch-up runs on its own schedule, so there
+is no `/admin/startGASPSync`).
