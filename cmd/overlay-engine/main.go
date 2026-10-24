@@ -25,6 +25,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lightwebinc/overlay-bridge/pkg/secpverify"
+
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
 
@@ -72,6 +74,11 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	log.Info("overlay engine starting", "version", Version, "topics", cfg.Topics, "modules", cfg.Modules, "port", cfg.Port)
+	// Before anything verifies: go-sdk's ECDSA hooks, process-wide.
+	if cfg.SigVerifier != "sdk" {
+		secpverify.Install()
+	}
+	log.Info("ECDSA verifier", "sig_verifier", cfg.SigVerifier)
 	if cfg.PprofListen != "" {
 		startPprof(ctx, cfg.PprofListen, log)
 	}

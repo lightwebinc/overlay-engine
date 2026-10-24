@@ -7,6 +7,7 @@ import (
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
 	"github.com/bsv-blockchain/go-sdk/chainhash"
+	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
 	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 
@@ -177,5 +178,44 @@ func TestModuleOf(t *testing.T) {
 		if got := p.moduleOf(c.topics); got != c.want {
 			t.Errorf("%v: %q, want %q", c.topics, got, c.want)
 		}
+	}
+}
+
+// TestSubmitBridgeVerified: the bridge-verified path skips the scripts and
+// nothing else. A bad signature passes it (the engine then answers
+// unknown-topic, past every host stage) and fails Submit; a merkle root the
+// chain does not commit to and outputs above inputs are refused on both.
+func TestSubmitBridgeVerified(t *testing.T) {
+	f := testutil.NewFixture(t, 4)
+	p, m := newPipeline(t, f)
+	bad := f.Spend(t, 0)
+	bad.Inputs[0].UnlockingScript = f.Spend(t, 1).Inputs[0].UnlockingScript
+	raw := testutil.BEEF(t, bad)
+	if _, err := p.SubmitBridgeVerified(t.Context(), raw, []string{"tm_a"}); KindOf(err) != KindMalformed {
+		t.Fatalf("bridge-verified bad script: %v (want past SPV, unknown-topic)", err)
+	}
+	if _, err := p.Submit(t.Context(), raw, []string{"tm_a"}); KindOf(err) != KindRefused {
+		t.Fatalf("plain submit of a bad script: %v", err)
+	}
+	if got := promtest.ToFloat64(m.Verify.WithLabelValues("refused", "script")); got != 1 {
+		t.Fatalf("refused/script %v", got)
+	}
+
+	other := testutil.NewFixture(t, 5) // its root is not the header stand-in's
+	if _, err := p.SubmitBridgeVerified(t.Context(), testutil.BEEF(t, other.Spend(t, 0)), []string{"tm_a"}); KindOf(err) != KindRefused {
+		t.Fatalf("bridge-verified unproven root: %v", err)
+	}
+	if got := promtest.ToFloat64(m.Verify.WithLabelValues("refused", "merkle")); got != 1 {
+		t.Fatalf("refused/merkle %v", got)
+	}
+
+	over := transaction.NewTransaction()
+	over.AddInputFromTx(f.Src, 2, f.Unlocker())
+	over.AddOutput(&transaction.TransactionOutput{Satoshis: 100_001, LockingScript: f.Src.Outputs[2].LockingScript})
+	if err := over.Sign(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.SubmitBridgeVerified(t.Context(), testutil.BEEF(t, over), []string{"tm_a"}); KindOf(err) != KindRefused {
+		t.Fatalf("bridge-verified outputs above inputs: %v", err)
 	}
 }

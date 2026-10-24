@@ -41,6 +41,22 @@ func TestDefaults(t *testing.T) {
 	if c.VerifyTimeout != 5*time.Second || c.ReconcileDepth != 10 || c.ReconcileEvery != 30*time.Second || c.MinFeeSatPerKB != 0 {
 		t.Fatalf("numbers: %+v", c)
 	}
+	if c.TrustBridgeVerify || c.BridgeMarkerKeyFile != "" {
+		t.Fatalf("bridge trust is off by default: %v %q", c.TrustBridgeVerify, c.BridgeMarkerKeyFile)
+	}
+	if c.SigVerifier != "decred" {
+		t.Fatalf("verifier %q, want decred", c.SigVerifier)
+	}
+}
+
+func TestBridgeTrust(t *testing.T) {
+	m := base()
+	m["OVERLAY_TRUST_BRIDGE_VERIFY"] = "true"
+	m["OVERLAY_BRIDGE_MARKER_KEY_FILE"] = "/etc/overlay-engine/bridge-marker.key"
+	c, err := load(env(m))
+	if err != nil || !c.TrustBridgeVerify || c.BridgeMarkerKeyFile != "/etc/overlay-engine/bridge-marker.key" {
+		t.Fatalf("%+v %v", c, err)
+	}
 }
 
 func TestRefusals(t *testing.T) {
@@ -68,6 +84,10 @@ func TestRefusals(t *testing.T) {
 		"pprof, no host":  {"OVERLAY_PPROF_LISTEN": ":6060"},
 		"pprof, no port":  {"OVERLAY_PPROF_LISTEN": "127.0.0.1"},
 		"pprof, bad port": {"OVERLAY_PPROF_LISTEN": "127.0.0.1:0"},
+		"trust, no key":   {"OVERLAY_TRUST_BRIDGE_VERIFY": "true"},
+		"trust, bad bool": {"OVERLAY_TRUST_BRIDGE_VERIFY": "sure"},
+		"relative key":    {"OVERLAY_TRUST_BRIDGE_VERIFY": "true", "OVERLAY_BRIDGE_MARKER_KEY_FILE": "bridge-marker.key"},
+		"bad verifier":    {"OVERLAY_SIG_VERIFIER": "openssl"},
 	}
 	for name, over := range cases {
 		m := base()

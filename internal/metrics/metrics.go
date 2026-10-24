@@ -62,6 +62,10 @@ const (
 
 var submitResults = []string{ResultOK, ResultMalformed, ResultRefused, ResultUnavailable, ResultPending, ResultError}
 
+// BridgeMarkerResults are the result label values of
+// overlay_go_bridge_marker_total (internal/bridgetrust's Results).
+var BridgeMarkerResults = []string{"accepted", "disabled", "not_loopback", "bad_mac"}
+
 // Seconds from 25 us to 10 s: the SPV target is under 1 ms, and a commit on a
 // loaded disk can take seconds.
 var stageBuckets = []float64{0.000025, 0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
@@ -76,6 +80,9 @@ type Metrics struct {
 	TopicFailures *prometheus.CounterVec
 	Lookups       *prometheus.CounterVec
 	Verify        *prometheus.CounterVec
+	// BridgeMarker counts overlay-bridge SPV markers by how they were
+	// judged (internal/bridgetrust); accepted = scripts skipped.
+	BridgeMarker *prometheus.CounterVec
 
 	Stage     *prometheus.HistogramVec
 	Admission *prometheus.HistogramVec
@@ -162,6 +169,8 @@ func New(topics []string) *Metrics {
 		Help: "BRC-24 lookups by outcome (ok, malformed, error)."}, []string{"result"})
 	m.Verify = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "verify_total",
 		Help: "SPV verdicts of overlay-bridge pkg/spv, by result and bounded reason."}, []string{"result", "reason"})
+	m.BridgeMarker = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "bridge_marker_total",
+		Help: "overlay-bridge SPV trust markers on POST /submit, by result: accepted (loopback, trust on, the HMAC over the body checks: the object's scripts are skipped, every other check runs), disabled (trust off: verified in full), not_loopback, bad_mac (verified in full)."}, []string{"result"})
 	m.Stage = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: Namespace, Name: "admission_stage_seconds",
 		Help: "R1: time per admission stage, per object (parse, merkle, scripts, fee, lock, admit, payload, commit, notify), by the module that mounts the submission's topics (multi: topics of several modules).", Buckets: stageBuckets}, []string{"stage", "module"})
 	m.Admission = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: Namespace, Name: "admission_seconds",
@@ -181,7 +190,7 @@ func New(topics []string) *Metrics {
 	m.Duplicates = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "duplicates_total",
 		Help: "Submissions of a transaction a topic already held, per topic. Answered with empty arrays; not counted as admissions."}, []string{"topic"})
 	m.BuildInfo = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: Namespace, Name: "build_info",
-		Help: "Always 1; the labels say what this binary is and links."}, []string{"version", "engine", "engine_version", "go_sdk", "bridge_spv"})
+		Help: "Always 1; the labels say what this binary is and links, and which ECDSA verifier it runs (sig_verifier: decred or sdk, OVERLAY_SIG_VERIFIER)."}, []string{"version", "engine", "engine_version", "go_sdk", "bridge_spv", "sig_verifier"})
 
 	m.StoreInfo = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: Namespace, Name: "store_info",
 		Help: "Always 1; the labels name the index and blob backends the store opened."}, []string{"index", "blobs"})
@@ -230,7 +239,7 @@ func New(topics []string) *Metrics {
 	m.ReplayTopics = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "replay_topics",
 		Help: "Carried topics GASP never carries whose module repairs them by ordered replay (R-o); 0 with replay off (OVERLAY_REPLAY) or no peers."})
 
-	for _, c := range []prometheus.Collector{m.Submits, m.TopicSubmits, m.Admissions, m.TopicFailures, m.Lookups, m.Verify,
+	for _, c := range []prometheus.Collector{m.Submits, m.TopicSubmits, m.Admissions, m.TopicFailures, m.Lookups, m.Verify, m.BridgeMarker,
 		m.Stage, m.Admission, m.ObjectTransactions, m.ObjectInputs, m.ObjectDepth, m.Ready, m.ReconcileTip,
 		m.Reconciles, m.BuildInfo, m.Duplicates,
 		m.StoreInfo, m.StoreOps, m.StoreWALSyncs, m.StoreWALSync, m.RetentionRuns, m.RetentionRun, m.RetentionUnlinked,
@@ -257,6 +266,9 @@ func New(topics []string) *Metrics {
 
 	for _, r := range submitResults {
 		m.Submits.WithLabelValues(r)
+	}
+	for _, r := range BridgeMarkerResults {
+		m.BridgeMarker.WithLabelValues(r)
 	}
 	for _, r := range []string{ResultOK, ResultMalformed, ResultError} {
 		m.Lookups.WithLabelValues(r)

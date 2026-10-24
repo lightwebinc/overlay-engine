@@ -1,7 +1,8 @@
 // Package httpapi is the host's HTTP surface, path for path and shape for
 // shape with the TypeScript host it replaces (overlay-blueprints src/http.ts):
 //
-//	POST /submit   BRC-22: body = BEEF bytes, header x-topics; answers the BARE STEAK map
+//	POST /submit   BRC-22: body = BEEF bytes, header x-topics (and the bridge's
+//	               SPV marker, internal/bridgetrust); answers the BARE STEAK map
 //	POST /lookup   BRC-24: {service, query}; answers {type, outputs:[{beef:[bytes], outputIndex}]}
 //	GET  /healthz  liveness
 //	GET  /readyz   storage and the chain tracker both answer
@@ -34,6 +35,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/overlay/lookup"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/lightwebinc/overlay-engine/internal/bridgetrust"
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
 )
@@ -48,6 +50,14 @@ const (
 // Submitter is the pipeline, as the server sees it.
 type Submitter interface {
 	Submit(ctx context.Context, raw []byte, topics []string) (overlay.Steak, error)
+}
+
+// BridgeVerifiedSubmitter is a Submitter that can take an object whose
+// overlay-bridge marker was accepted, verifying everything but its scripts
+// (the pipeline's SubmitBridgeVerified). A Submitter without it verifies
+// every object in full.
+type BridgeVerifiedSubmitter interface {
+	SubmitBridgeVerified(ctx context.Context, raw []byte, topics []string) (overlay.Steak, error)
 }
 
 // Looker is the engine's lookup.
@@ -70,6 +80,10 @@ type Deps struct {
 	// GASP mounts the GASP peer routes (internal/catchup Server); nil leaves
 	// them unserved.
 	GASP interface{ Register(mux *http.ServeMux) }
+	// Trust judges overlay-bridge's SPV marker on POST /submit; nil is
+	// trust off (a marker counts as disabled and the object is verified in
+	// full).
+	Trust *bridgetrust.Trust
 }
 
 // Handler builds the mux.
@@ -136,7 +150,26 @@ func submit(d Deps, carried map[string]bool, w http.ResponseWriter, r *http.Requ
 		malformed(http.StatusBadRequest, "missing or empty BEEF body")
 		return
 	}
-	steak, err := d.Submit.Submit(r.Context(), body, topics)
+	// The bridge's marker (internal/bridgetrust): accepted, it waives the
+	// scripts of these exact bytes; judged anything else, it is ignored and
+	// the object is verified in full.
+	trusted := false
+	if marks := r.Header.Values(bridgetrust.Header); len(marks) > 0 {
+		res := d.Trust.Check(r.RemoteAddr, marks, body)
+		d.Metrics.BridgeMarker.WithLabelValues(string(res)).Inc()
+		switch res {
+		case bridgetrust.Accepted:
+			trusted = true
+		case bridgetrust.NotLoopback, bridgetrust.BadMAC:
+			d.Log.Info("bridge marker ignored; verifying in full", "result", res, "remote", r.RemoteAddr)
+		}
+	}
+	var steak overlay.Steak
+	if bv, ok := d.Submit.(BridgeVerifiedSubmitter); ok && trusted {
+		steak, err = bv.SubmitBridgeVerified(r.Context(), body, topics)
+	} else {
+		steak, err = d.Submit.Submit(r.Context(), body, topics)
+	}
 	if err != nil {
 		code := http.StatusBadRequest
 		switch pipeline.KindOf(err) {

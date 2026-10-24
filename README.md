@@ -35,6 +35,7 @@ make integration      # the whole host end to end, file-backed store, no daemon
 - [docs/catch-up.md](docs/catch-up.md): GASP catch-up between hosts, what it carries and never carries
 - [docs/metrics.md](docs/metrics.md): `overlay_go_*`, R1 to R3, storage, catch-up
 - [docs/modules.md](docs/modules.md): writing a topic manager / lookup module
+- [docs/bridge-trust.md](docs/bridge-trust.md): the bridge's SPV marker, what an accepted one skips (the scripts) and what still runs
 - Upstream behavior the host works around or records: 1bsv-ops `docs/integration/overlay/go-engine-migration.md` §13
 - [third_party/FORK.md](third_party/FORK.md): the one-patch engine fork
 

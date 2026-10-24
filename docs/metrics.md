@@ -13,7 +13,7 @@ store write per topic, is summed into one sample).
 | --- | --- |
 | `parse` | BEEF bytes to a transaction graph (`transaction.ParseBeef`) |
 | `merkle` | Time pkg/spv spent asking the chain tracker for merkle roots and the tip |
-| `scripts` | The rest of pkg/spv: scripts, amounts, structure, and its own parse of the bytes |
+| `scripts` | The rest of pkg/spv: scripts, amounts, structure, and its own parse of the bytes (structure and parse alone under an accepted bridge marker) |
 | `fee` | Fee of the subject against `OVERLAY_MIN_FEE_SAT_PER_KB` |
 | `lock` | Waiting for the submission's topic locks (one admission at a time per topic) |
 | `admit` | Topic managers' `IdentifyAdmissibleOutputs`, all topics |
@@ -38,7 +38,7 @@ Histograms, one sample per object that parsed (their `_sum` and `_count` are
 the counters):
 
 - `overlay_go_object_transactions`: transactions in the object
-- `overlay_go_object_script_inputs`: input scripts executed (inputs of unproven transactions)
+- `overlay_go_object_script_inputs`: input scripts executed (inputs of unproven transactions); 0 for an object whose scripts an accepted bridge marker waived ([bridge-trust.md](bridge-trust.md))
 - `overlay_go_object_ancestor_depth`: longest chain of unproven ancestors below the subject
 
 ## R3: CPU attribution
@@ -57,11 +57,12 @@ the counters):
 | `overlay_go_duplicates_total` | `topic` | Submissions of a transaction the topic already held (answered with empty arrays) |
 | `overlay_go_topic_failures_total` | `topic` | Topic manager errors (the text goes to the log) |
 | `overlay_go_verify_total` | `result`, `reason` | pkg/spv verdicts |
+| `overlay_go_bridge_marker_total` | `result` = accepted, disabled, not_loopback, bad_mac | The bridge's SPV marker on `/submit` ([bridge-trust.md](bridge-trust.md)): accepted = the object's scripts were skipped; any other result verified it in full |
 | `overlay_go_lookups_total` | `result` = ok, malformed, error | Every `/lookup` |
 | `overlay_go_reconcile_heights_total` | `result` = ok, unknown, error | `ReconcileMerkleRoot` calls (unknown: the header store lacks that height) |
 | `overlay_go_reconcile_tip_height` | | Highest tip reconciled |
 | `overlay_go_ready` | | 1 while storage and the chain tracker answer |
-| `overlay_go_build_info` | `version`, `engine`, `engine_version`, `go_sdk`, `bridge_spv` | Always 1 |
+| `overlay_go_build_info` | `version`, `engine`, `engine_version`, `go_sdk`, `bridge_spv`, `sig_verifier` | Always 1; `sig_verifier` is `OVERLAY_SIG_VERIFIER` (decred or sdk) |
 
 ## Storage
 

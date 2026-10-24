@@ -45,6 +45,7 @@ every license a binary built here links, generated from the import closure.
   github.com/bsv-blockchain/go-overlay-services  Open BSV License Version 5
   github.com/bsv-blockchain/go-sdk               Open BSV License Version 5
   github.com/lightwebinc/overlay-bridge          Apache License 2.0
+  github.com/decred/dcrd/dcrec/secp256k1/v4      ISC License
   github.com/cockroachdb/pebble/v2               BSD 3-Clause License
   modernc.org/sqlite                             BSD 3-Clause License
   github.com/prometheus/client_golang            Apache License 2.0

@@ -28,6 +28,9 @@ value stops the host with exit status 2 before the port opens.
 | `OVERLAY_SPV_FINALITY` | `ignore` | `ignore` (ruling R-g: committed-record carriers are non-final by design) or `require`. |
 | `OVERLAY_VERIFY_TIMEOUT_MS` | `5000` | Bound on one verification. |
 | `OVERLAY_MIN_FEE_SAT_PER_KB` | `0` | Fee floor on the subject. 0 measures the fee stage and refuses nothing (the TypeScript engine checks no fee). |
+| `OVERLAY_TRUST_BRIDGE_VERIFY` | `false` | Honor the bridge's SPV marker on `POST /submit` ([bridge-trust.md](bridge-trust.md)): a loopback submission whose marker checks under the key skips its scripts; everything else runs. Requires `OVERLAY_BRIDGE_MARKER_KEY_FILE`. |
+| `OVERLAY_BRIDGE_MARKER_KEY_FILE` | unset | Absolute path of the marker key the bridge's `-verify-marker-key` names (at least 32 bytes, mode 0600, readable by this host's user). A key that cannot be read stops the host (exit status 2). |
+| `OVERLAY_SIG_VERIFIER` | `decred` | The secp256k1 ECDSA verifier behind go-sdk's hooks, for every signature the host checks (scripts and modules' field signatures): `decred` (overlay-bridge `pkg/secpverify`, decred's secp256k1, the same verdicts; about 23% less per signature, 29% per P2PKH input) or `sdk` (go-sdk's built-in path). Shown as `sig_verifier` on `overlay_go_build_info`. |
 | `OVERLAY_RECONCILE_DEPTH` | `10` | Heights below the tip whose roots are re-read into `ReconcileMerkleRoot` on each new tip; 0 disables. |
 | `OVERLAY_RECONCILE_POLL_SECONDS` | `30` | Tip poll interval. |
 | `OVERLAY_PPROF_LISTEN` | unset (off) | Loopback `host:port` (`127.0.0.1`, `::1` or `localhost`) serving `net/http/pprof` under `/debug/pprof/`; any other host is refused. While set, block profiling records a blocking event of 10 us or more always and a shorter one in proportion, and one mutex contention event in 10 (docs/metrics.md, Profiling). |

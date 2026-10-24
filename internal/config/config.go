@@ -74,6 +74,15 @@ type Config struct {
 	Finality       spv.FinalityPolicy
 	VerifyTimeout  time.Duration
 	MinFeeSatPerKB uint64
+	// TrustBridgeVerify honors overlay-bridge's SPV marker on POST /submit
+	// (internal/bridgetrust): a loopback submission whose marker checks
+	// under the key in BridgeMarkerKeyFile skips the scripts only.
+	TrustBridgeVerify   bool
+	BridgeMarkerKeyFile string
+	// SigVerifier is the secp256k1 ECDSA verifier behind go-sdk's hooks:
+	// decred (overlay-bridge pkg/secpverify, the default) or sdk (go-sdk's
+	// built-in crypto/ecdsa path).
+	SigVerifier string
 
 	ReconcileDepth uint32
 	ReconcileEvery time.Duration
@@ -214,6 +223,19 @@ func load(get func(string) string) (*Config, error) {
 	c.VerifyTimeout = time.Duration(ms) * time.Millisecond
 	c.MinFeeSatPerKB, err = uintIn(opt("OVERLAY_MIN_FEE_SAT_PER_KB", "0"), "OVERLAY_MIN_FEE_SAT_PER_KB", 0, 1_000_000)
 	errs = append(errs, err)
+	c.TrustBridgeVerify, err = boolean(opt("OVERLAY_TRUST_BRIDGE_VERIFY", "false"), "OVERLAY_TRUST_BRIDGE_VERIFY")
+	errs = append(errs, err)
+	c.BridgeMarkerKeyFile = opt("OVERLAY_BRIDGE_MARKER_KEY_FILE", "")
+	c.SigVerifier = strings.ToLower(opt("OVERLAY_SIG_VERIFIER", "decred"))
+	if c.SigVerifier != "decred" && c.SigVerifier != "sdk" {
+		errs = append(errs, errf("OVERLAY_SIG_VERIFIER %q is not decred or sdk", c.SigVerifier))
+	}
+	switch {
+	case c.TrustBridgeVerify && c.BridgeMarkerKeyFile == "":
+		errs = append(errs, errf("OVERLAY_TRUST_BRIDGE_VERIFY is true but OVERLAY_BRIDGE_MARKER_KEY_FILE is unset"))
+	case c.BridgeMarkerKeyFile != "" && !filepath.IsAbs(c.BridgeMarkerKeyFile):
+		errs = append(errs, errf("OVERLAY_BRIDGE_MARKER_KEY_FILE %q is not an absolute path", c.BridgeMarkerKeyFile))
+	}
 	depth, err := uintIn(opt("OVERLAY_RECONCILE_DEPTH", "10"), "OVERLAY_RECONCILE_DEPTH", 0, 1000)
 	errs = append(errs, err)
 	c.ReconcileDepth = uint32(depth) //nolint:gosec // bounded above

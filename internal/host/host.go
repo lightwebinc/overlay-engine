@@ -22,6 +22,7 @@ import (
 	bmodule "github.com/lightwebinc/bcommon/module"
 	"github.com/lightwebinc/bcommon/termsroute"
 
+	"github.com/lightwebinc/overlay-engine/internal/bridgetrust"
 	"github.com/lightwebinc/overlay-engine/internal/catchup"
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/httpapi"
@@ -61,7 +62,7 @@ func New(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	m.BuildInfo.WithLabelValues(version, "go-overlay-services+lightwebinc-verifier",
 		depVersion("github.com/bsv-blockchain/go-overlay-services"),
 		depVersion("github.com/bsv-blockchain/go-sdk"),
-		depVersion("github.com/lightwebinc/overlay-bridge")).Set(1)
+		depVersion("github.com/lightwebinc/overlay-bridge"), cfg.SigVerifier).Set(1)
 
 	trk := tracker.NewBridge(cfg.ChainTrackerURL)
 
@@ -194,8 +195,15 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 		Replay: replayers, ReplayQuestions: cfg.ReplayQuestions, ReplayObjects: cfg.ReplayObjects, ReplayRoundQuestions: cfg.ReplayRoundQuestions,
 	})
 	m.Reg.MustRegister(h.Syncer)
+	// The bridge's SPV marker (internal/bridgetrust): honored on POST
+	// /submit only, never on catch-up or replay, which call Submit.
+	trust, err := bridgetrust.Load(cfg.TrustBridgeVerify, cfg.BridgeMarkerKeyFile)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
+	}
+	log.Info("bridge SPV marker", "trusted", trust.Enabled())
 	deps := httpapi.Deps{
-		Submit: pipe, Lookup: eng, Topics: cfg.Topics, Ready: h.ready.Load, Metrics: m, Log: log,
+		Submit: pipe, Lookup: eng, Topics: cfg.Topics, Ready: h.ready.Load, Metrics: m, Log: log, Trust: trust,
 		GASP: &catchup.Server{Engine: eng, Store: st, Carried: cfg.Topics, Topics: gaspTopics, Allow: cfg.GASPAllow,
 			Budget: budget, Metrics: m, Log: log},
 	}

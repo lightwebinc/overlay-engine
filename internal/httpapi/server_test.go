@@ -16,6 +16,9 @@ import (
 	"github.com/bsv-blockchain/go-sdk/overlay/lookup"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/lightwebinc/overlay-bridge/pkg/spv"
+
+	"github.com/lightwebinc/overlay-engine/internal/bridgetrust"
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
 )
@@ -168,5 +171,105 @@ func TestLookupError(t *testing.T) {
 	defer srv.Close()
 	if code, _, _ := post(t, srv.URL+"/lookup", nil, []byte(`{"service":"ls_x","query":{}}`)); code != 400 {
 		t.Fatalf("%d", code)
+	}
+}
+
+// verifiedSubmit records which path a submission took.
+type verifiedSubmit struct {
+	fakeSubmit
+	verified, full int
+}
+
+func (v *verifiedSubmit) Submit(ctx context.Context, raw []byte, topics []string) (overlay.Steak, error) {
+	v.full++
+	return v.fakeSubmit.Submit(ctx, raw, topics)
+}
+
+func (v *verifiedSubmit) SubmitBridgeVerified(ctx context.Context, raw []byte, topics []string) (overlay.Steak, error) {
+	v.verified++
+	return v.fakeSubmit.Submit(ctx, raw, topics)
+}
+
+// TestSubmitBridgeMarker: only an accepted marker takes the bridge-verified
+// path; a marker from off the machine, over other bytes, sent twice or to a
+// host with trust off takes the full one, and each is counted.
+func TestSubmitBridgeMarker(t *testing.T) {
+	key := bytes.Repeat([]byte{9}, 32)
+	body := []byte{1, 0, 0xbe, 0xef}
+	vs := &verifiedSubmit{fakeSubmit: fakeSubmit{steak: overlay.Steak{"tm_a": {}}}}
+	m := metrics.New([]string{"tm_a"})
+	h := Handler(Deps{Submit: vs, Lookup: fakeLookup{}, Topics: []string{"tm_a"}, Ready: func() bool { return true },
+		Metrics: m, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Trust: bridgetrust.New(key)})
+	send := func(remote string, body []byte, markers ...string) int {
+		req := httptest.NewRequest(http.MethodPost, "/submit", bytes.NewReader(body))
+		req.RemoteAddr = remote
+		req.Header.Set("x-topics", "tm_a")
+		for _, mk := range markers {
+			req.Header.Add(bridgetrust.Header, mk)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Code
+	}
+	good := spv.Marker(key, body)
+	for _, c := range []struct {
+		name     string
+		remote   string
+		markers  []string
+		verified bool
+		result   string
+	}{
+		{"accepted", "127.0.0.1:1", []string{good}, true, "accepted"},
+		{"v6 loopback", "[::1]:1", []string{good}, true, "accepted"},
+		{"off the machine", "192.0.2.10:1", []string{good}, false, "not_loopback"},
+		{"other bytes", "127.0.0.1:1", []string{spv.Marker(key, []byte{1, 0})}, false, "bad_mac"},
+		{"twice", "127.0.0.1:1", []string{good, good}, false, "bad_mac"},
+		{"no marker", "127.0.0.1:1", nil, false, ""},
+	} {
+		v0, f0 := vs.verified, vs.full
+		var before float64
+		if c.result != "" {
+			before = testutil.ToFloat64(m.BridgeMarker.WithLabelValues(c.result))
+		}
+		if code := send(c.remote, body, c.markers...); code != 200 {
+			t.Fatalf("%s: %d", c.name, code)
+		}
+		if got := vs.verified - v0; got != map[bool]int{true: 1, false: 0}[c.verified] || vs.full-f0 != map[bool]int{true: 0, false: 1}[c.verified] {
+			t.Fatalf("%s: verified %d full %d", c.name, vs.verified-v0, vs.full-f0)
+		}
+		if c.result != "" {
+			if got := testutil.ToFloat64(m.BridgeMarker.WithLabelValues(c.result)) - before; got != 1 {
+				t.Fatalf("%s: %s counted %v", c.name, c.result, got)
+			}
+		}
+	}
+
+	// Trust off: counted as disabled, verified in full.
+	vs2 := &verifiedSubmit{fakeSubmit: fakeSubmit{steak: overlay.Steak{"tm_a": {}}}}
+	m2 := metrics.New([]string{"tm_a"})
+	h = Handler(Deps{Submit: vs2, Lookup: fakeLookup{}, Topics: []string{"tm_a"}, Ready: func() bool { return true },
+		Metrics: m2, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	req := httptest.NewRequest(http.MethodPost, "/submit", bytes.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:1"
+	req.Header.Set("x-topics", "tm_a")
+	req.Header.Set(bridgetrust.Header, good)
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if vs2.full != 1 || vs2.verified != 0 || testutil.ToFloat64(m2.BridgeMarker.WithLabelValues("disabled")) != 1 {
+		t.Fatalf("trust off: full %d verified %d", vs2.full, vs2.verified)
+	}
+
+	// A submitter without the bridge-verified path verifies in full even
+	// when the marker is accepted.
+	plain := &fakeSubmit{steak: overlay.Steak{"tm_a": {}}}
+	h = Handler(Deps{Submit: plain, Lookup: fakeLookup{}, Topics: []string{"tm_a"}, Ready: func() bool { return true },
+		Metrics: metrics.New([]string{"tm_a"}), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Trust: bridgetrust.New(key)})
+	req = httptest.NewRequest(http.MethodPost, "/submit", bytes.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:1"
+	req.Header.Set("x-topics", "tm_a")
+	req.Header.Set(bridgetrust.Header, good)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 200 || !bytes.Equal(plain.body, body) {
+		t.Fatalf("plain submitter: %d", w.Code)
 	}
 }

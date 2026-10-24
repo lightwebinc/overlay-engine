@@ -8,6 +8,12 @@
 // third_party/FORK.md) accepts a transaction this pipeline already verified
 // and verifies anything else itself, with the same verifier. There is one Go
 // verifier in the stack and it runs once per object.
+//
+// An object the bridge on this machine already verified (its SPV marker
+// accepted by the HTTP layer, internal/bridgetrust) comes in through
+// SubmitBridgeVerified: the same verification minus the scripts. Everything
+// else, GASP catch-up and ordered replay included, comes in through Submit
+// and is verified in full.
 package pipeline
 
 import (
@@ -136,12 +142,25 @@ func (p *Pipeline) lockTopics(topics []string) func() {
 
 type verifiedKey struct{}
 
-// Submit runs one object through the host. topics must already be validated
-// against the carried set.
+// Submit runs one object through the host, verified in full. topics must
+// already be validated against the carried set.
 func (p *Pipeline) Submit(ctx context.Context, raw []byte, topics []string) (overlay.Steak, error) {
+	return p.run(ctx, raw, topics, false)
+}
+
+// SubmitBridgeVerified is Submit for an object whose overlay-bridge SPV
+// marker the HTTP layer accepted (internal/bridgetrust: trust on, loopback,
+// the HMAC over these bytes checks). SPV runs every check but the scripts:
+// the bridge ran pkg/spv, this host's verifier, over the same bytes. Nothing
+// but POST /submit calls it.
+func (p *Pipeline) SubmitBridgeVerified(ctx context.Context, raw []byte, topics []string) (overlay.Steak, error) {
+	return p.run(ctx, raw, topics, true)
+}
+
+func (p *Pipeline) run(ctx context.Context, raw []byte, topics []string, skipScripts bool) (overlay.Steak, error) {
 	start := time.Now()
 	ctx, st := metrics.WithStages(ctx)
-	steak, err := p.submit(ctx, st, raw, topics)
+	steak, err := p.submit(ctx, st, raw, topics, skipScripts)
 	result := metrics.ResultOK
 	if err != nil {
 		result = string(KindOf(err))
@@ -153,7 +172,7 @@ func (p *Pipeline) Submit(ctx context.Context, raw []byte, topics []string) (ove
 	return steak, err
 }
 
-func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, topics []string) (overlay.Steak, error) {
+func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, topics []string, skipScripts bool) (overlay.Steak, error) {
 	// Parse.
 	t0 := time.Now()
 	beef, tx, txid, err := transaction.ParseBeef(raw)
@@ -171,8 +190,9 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 
 	// SPV: merkle roots and the tip are what the tracker answered; the rest
 	// is scripts, amounts and structure (pkg/spv's own parse of the bytes
-	// included, see docs/metrics.md).
-	vd := p.verify(ctx, raw)
+	// included, see docs/metrics.md). With skipScripts the interpreter is
+	// left out and everything else runs.
+	vd := p.verify(ctx, raw, skipScripts)
 	merkle := vd.tracked
 	scripts := vd.Duration - merkle
 	if scripts < 0 {
@@ -268,9 +288,9 @@ type verdict struct {
 	tracked time.Duration
 }
 
-func (p *Pipeline) verify(ctx context.Context, raw []byte) verdict {
+func (p *Pipeline) verify(ctx context.Context, raw []byte, skipScripts bool) verdict {
 	tt := &tracker.Timed{Inner: p.Tracker}
-	v := spv.Verifier{Tracker: tt, Network: p.Network, Finality: p.Finality, Timeout: p.VerifyTimeout}
+	v := spv.Verifier{Tracker: tt, Network: p.Network, Finality: p.Finality, Timeout: p.VerifyTimeout, SkipScripts: skipScripts}
 	vd := v.Verify(ctx, raw)
 	p.Metrics.Verify.WithLabelValues(string(vd.Result), string(vd.Reason)).Inc()
 	return verdict{Verdict: vd, tracked: tt.Spent()}
@@ -291,7 +311,7 @@ func (p *Pipeline) EngineVerifier(ctx context.Context, tx *transaction.Transacti
 	if err != nil {
 		return fmt.Errorf("verify: rebuild BEEF: %w", err)
 	}
-	vd := p.verify(ctx, raw)
+	vd := p.verify(ctx, raw, false)
 	if vd.Result != spv.ResultOK {
 		return fmt.Errorf("verify: %s (%s): %w", vd.Result, vd.Reason, vd.Err)
 	}
