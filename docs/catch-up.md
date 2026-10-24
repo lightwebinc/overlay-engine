@@ -110,3 +110,15 @@ Answers and refusals: [configuration.md](configuration.md), "Responses".
   shed or an outage, and `overlay_go_gasp_nodes_fetched_total` with it.
 - A lasting `failed` or `retry` on one topic: the log line `GASP: object not
   caught up this round` names the transaction and the error.
+- The cursors live in the index: a store restored from a checkpoint pulls
+  from the checkpoint's cursors, and a new store from the beginning. A
+  topic dropped with `store drop-topic` keeps its cursors, so the peers
+  refill only the output each cursor sits on; to re-level a topic by replay,
+  turn catch-up off on that host for the drop and the replay (no
+  `OVERLAY_GASP_PEERS`), and on again after.
+- Turning catch-up on anew: the first pull of a topic copies every
+  difference between the hosts, and from then on an object submitted to one
+  engine directly reaches the others within an interval.
+- Cost, measured on the lab (2026-10-24): about 1,450 objects/s caught up,
+  0.69 ms CPU an object on the pulling host, about 0.14 ms a node request on
+  the serving one; a round with nothing missing, 7 to 10 ms.

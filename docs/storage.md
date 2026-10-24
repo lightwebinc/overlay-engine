@@ -130,4 +130,4 @@ anything but a `-engine` checkpoint.
 | `scan <topic> [-since N] [-limit N] [-spent]` | Unspent (or spent) rows in score order; `-all` every row in key order |
 | `check` | Index against blobs: a row whose blob is absent or whose transaction row is absent fails the check; an unreferenced blob is reported |
 | `checkpoint <dir> [-engine URL] [-no-blobs]` | See above |
-| `drop-topic <topic> -yes` | Forgets a topic: every row of it, spent or not, and every applied record, so that objects replayed through `/submit` are decided afresh. For handing a topic from one module to another (from anytx to the application's module, before the replay that levels the module's index); blobs and transaction meta stay. Engine stopped |
+| `drop-topic <topic> -yes` | Forgets a topic: every row of it, spent or not, and every applied record, so that objects replayed through `/submit` are decided afresh. For handing a topic from one module to another (from anytx to the application's module, before the replay that levels the module's index); blobs, transaction meta and the topic's GASP cursors stay (catch-up.md, "Operating it"). Engine stopped |
