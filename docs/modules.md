@@ -48,6 +48,10 @@ Rules a module keeps:
   admission is the answer. An error fails the whole submission and counts in
   `overlay_go_topic_failures_total`.
 - Metrics use the module's own prefix on `Host.Registerer`, never `overlay_go_`.
+- Background work (a terms route, a retention or drop tick) starts with
+  `Host.Go`: its context ends when the host closes, and the host waits for
+  it (at most 10 s) before it closes the store, so no tick reaches a closed
+  index.
 - The engine runs its ordinary path over `pkg/store` (ruling R-h), so every
   admitted output reaches `OutputAdmittedByTopic` as Atomic BEEF, and a
   `Restorer` is handed the unspent rows before the engine serves (the outbox
@@ -59,7 +63,17 @@ Rules a module keeps:
   service is notified as for any admission. An application whose topics
   must never be synchronized unordered (a chain joined by replay) is listed
   in `internal/catchup` `replayOnly` by topic prefix, with its spec rule;
-  catch-up then neither pulls nor serves its topics.
+  GASP then neither pulls nor serves its topics.
+- Such an application repairs them by ordered replay instead (ruling R-o,
+  [catch-up.md](catch-up.md), "Ordered replay"): its lookup service is a
+  `bcommon/module.Replayer` (Go only, no TypeScript twin), which
+  `module.Mount` finds on the module that manages a replay-only topic
+  (`Mounted.Replayers`). Each round it is called with the peer's lookup
+  service (`Ask`, POST `/lookup`) and the host's own record of what the
+  topic applied (`Applied`), and answers objects to submit, in order, each
+  token in the BEEF of the token and its parent, bounded per call and
+  resumed by a cursor; `bcommon/replay` is the walk it is built on. bsecret
+  and bstore implement it; borg and bchat implement it with their ports.
 - A manager that decides on the wire form reads the submission's bytes as
   they arrived from `bcommon/module.Submission(ctx)`; the pipeline puts them
   there, because the engine hands a manager a parsed BEEF merged with what

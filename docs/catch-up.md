@@ -1,14 +1,22 @@
-# Catch-up (GASP)
+# Catch-up (GASP and ordered replay)
 
 A host misses an object in two ways while the other hosts keep it: the
 bridge sheds a delivery when its engine queue is full (overlay-bridge
 `-engine-queue`; the host misses that object), and a power loss inside the
 store's WAL sync window loses the last admissions (`OVERLAY_STORE_WAL_SYNC_MS`,
-ruling R-j). Catch-up pulls what this host lacks from its peers with GASP
-(BRC-88's sync in the shape the shipped engines speak), so **an object
-missing here is back within one `OVERLAY_GASP_INTERVAL_SECONDS`** (60 s by
-default; sooner after a shed burst with `OVERLAY_GASP_SHED_URL`), on every
-topic it may carry. Propagation stays on the plane: catch-up only repairs.
+ruling R-j). Catch-up brings back what this host lacks from its peers, so
+**an object missing here is back within one `OVERLAY_GASP_INTERVAL_SECONDS`**
+(60 s by default; sooner after a shed burst with `OVERLAY_GASP_SHED_URL`),
+on every topic it carries, in one of two ways by topic:
+
+| Topics | How | Section |
+| --- | --- | --- |
+| every carried topic but those below (blogs, bfinger, bbox, the lab load topics) | GASP pulls (BRC-88's sync in the shape the shipped engines speak) | "A pull" |
+| `tm_bsecret_*`, `tm_bstore_*` | ordered replay by the application's module, through its own lookup questions (ruling R-o) | "Ordered replay" |
+| `tm_bstoreblob_*` | nothing to repair (no host admits a piece) | |
+| `tm_borg_*`, `tm_bchat_*` | not yet: anytx manages them until their ports add a replayer; the applications' own replay | "What catch-up never carries" |
+
+Propagation stays on the plane: catch-up only repairs.
 
 Code: `internal/catchup`. Variables: [configuration.md](configuration.md).
 Metrics: [metrics.md](metrics.md), "Catch-up".
@@ -55,24 +63,88 @@ one pull at a time.
 One object cannot hold a topic's cursor for ever, and an outage of the chain
 tracker does not skip anything for an hour.
 
-## What catch-up never carries
+## What GASP never carries
 
 The chain applications forbid an unordered synchronization of unspent
 outputs for their topics ("it never carries a chain's spent tokens, and it
 drops what a topic manager refuses without retrying it"): a host joins their
-chains by the application's own replay, each token with its parent. Catch-up
-neither pulls nor serves these topics, whichever module manages them (an
-application not yet ported is anytx's here and its rule still holds):
+chains by replay, each token with its parent. GASP neither pulls nor serves
+these topics, whichever module manages them (an application not yet ported
+is anytx's here and its rule still holds); ordered replay repairs them where
+the module is a replayer:
 
 | Topics | Rule | Repair |
 | --- | --- | --- |
-| `tm_bsecret_*` | bsecret spec section 11.6 | `bsecret fill` |
-| `tm_bstore_*`, `tm_bstoreblob_*` | bstore spec section 12.6 | `bstore fill` |
-| `tm_borg_*` | borg spec section 11.6 | borg's replay |
-| `tm_bchat_*` | bchat spec section 11.6 | bchat's replay |
+| `tm_bsecret_*` | bsecret spec section 11.6 | ordered replay (bsecret's module), and `bsecret fill` |
+| `tm_bstore_*`, `tm_bstoreblob_*` | bstore spec section 12.6 | ordered replay (bstore's module; a blob topic holds nothing), and `bstore fill` |
+| `tm_borg_*` | borg spec section 11.6 | borg's replay; ordered replay once borg's port implements it |
+| `tm_bchat_*` | bchat spec section 11.6 | bchat's replay; ordered replay once bchat's port implements it |
 
-On those topics an object the bridge sheds, or the WAL window loses, stays
-missing on that host until the application's replay brings it.
+## Ordered replay
+
+For a replay-only topic whose module is a `bcommon/module.Replayer` (ruling
+R-o), each round, after the GASP pulls, and for each peer, the syncer walks
+the topic with the module:
+
+1. **Ask.** It calls the module's `Replay` with the topic, the peer's lookup
+   service (`Ask`: `POST <peer>/lookup`, `{service, query}`, the answer in
+   the shape both hosts write; a 4xx answer is the peer's refusal), the
+   topic's applied record (`Applied`), the walk's cursor and the call's
+   bounds (`OVERLAY_REPLAY_QUESTIONS`, `OVERLAY_REPLAY_OBJECTS`). The
+   module asks only its application's free classes and compares what the
+   peer answers with what its own index holds.
+2. **Answer.** The module answers the objects to submit, in order: each
+   token in the BEEF of the token and its parent, which it assembles (a
+   host stores a mined token alone with its proof), with minimal paths and
+   held to its application's admission rules, never before its parent; a
+   chain's first token with its chain tree from the node view the module is
+   configured with (no host keeps a chain tree); every other object (a
+   carrier with its funding tree, a mined record, a sweep) as the peer
+   answered it, once the tokens it hangs off are admitted. What the module
+   cannot answer now it counts as a gap, with a note for the log.
+3. **Submit**, one at a time in that order, through the pipeline as an
+   object off the lane: pkg/spv, the fee floor, the topic lock, the topic
+   managers (handed the assembled bytes), storage, the lookup services'
+   notifications. An object whose `After` (its parent token, answered in the
+   same call) was not admitted is not submitted (`waiting`). Outcomes are
+   GASP's (`admitted`, `duplicate`, `refused`, `retry`, `failed`) and
+   `waiting`; an object that fails in five walks is not submitted again for
+   an hour (`skipped`).
+4. **Again** with the answer's cursor, until the walk is done or the round
+   has asked `OVERLAY_REPLAY_ROUND_QUESTIONS` of the peer; an unfinished
+   walk goes on from its cursor next round. A walk's cursor is in memory: a
+   restart starts a new walk, at the first round after the host is ready.
+
+A round of a topic from a peer is `ok` when the walk ended and every object
+got a verdict. Since the module compares the peer's answers with its own
+index on every walk, an object that got no verdict is offered again by the
+next walk; nothing is lost by a round that ends `incomplete`.
+
+What each module asks: bstore `docs/host.md` and bsecret `docs/host.md`,
+"Ordered replay on a Go host". In short, bstore walks five phases (tokens
+of every chain it holds or serves; entries its served chains' tokens name;
+served chains' unanchored entries; advertisements and hold outputs of held
+entries; front statements and outcomes of held advertisers, and sweeps of
+held carriers) and bsecret six (the peer's vaults of known organizations;
+tokens; listed carriers; every listed version the host lacks; pending
+versions; sweeps of held carriers). Neither lengthens a retention floor:
+a record is replayed only while it is dated inside its floor, a dropped
+object whose admission stays recorded is never offered back, and nothing is
+offered on a funding outpoint this host retracted.
+
+What ordered replay does not repair: what no free class leads to (a token
+the peer holds unrooted, a sweep of carriers this host never held, a chain
+or vault this host knows nothing of and does not serve, a superseded
+carrier kept as evidence), a chain's first token when the node view no
+longer serves its fully spent chain tree (the owner's `fill` does), and the
+spend of an output that was admitted after its spender (a token replayed
+under a successor the plane already delivered stays unspent in the index,
+as it does on the TypeScript host).
+
+Cost: a walk with nothing missing asks a few questions per chain and one
+per held record of the keyed phases (on the lab, about a hundred per
+bucket and peer); the round budget bounds a large topic, whose walk then
+spans rounds.
 
 ## Limits
 
@@ -101,13 +173,20 @@ Answers and refusals: [configuration.md](configuration.md), "Responses".
 
 - Configured: `overlay_go_gasp_peers` > 0 and a `GASP catch-up: pulling from
   peers` line at start; `GASP topics` names how many topics are carried and
-  how many are replay-only.
+  how many are replay-only, and `replay topics` how many of those a module
+  replays (`overlay_go_replay_topics`); a replay-only topic with no replayer
+  is logged at start.
 - Healthy: `overlay_go_gasp_sync_lag_seconds{topic,peer}` stays under two
   intervals. It is the bound on how long a missing object stays missing; the
   alert `OverlayEngineCatchUpFailing` fires when a peer's pull has not ended
   ok for 15 minutes.
 - Working: `overlay_go_gasp_objects_total{result="admitted"}` rises after a
-  shed or an outage, and `overlay_go_gasp_nodes_fetched_total` with it.
+  shed or an outage, and `overlay_go_gasp_nodes_fetched_total` with it; on
+  the chain applications' topics `overlay_go_replay_objects_total` does,
+  by kind. `overlay_go_replay_lag_seconds` is the replay's bound as
+  `overlay_go_gasp_sync_lag_seconds` is GASP's; `overlay_go_replay_gaps`
+  above 0 names a topic whose missing objects the module cannot answer (the
+  log line `replay: not answered now` says which and why).
 - A lasting `failed` or `retry` on one topic: the log line `GASP: object not
   caught up this round` names the transaction and the error.
 - The cursors live in the index: a store restored from a checkpoint pulls

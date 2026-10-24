@@ -41,6 +41,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/overlay"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/bsv-blockchain/go-sdk/util"
+	bmodule "github.com/lightwebinc/bcommon/module"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
@@ -51,6 +52,9 @@ import (
 const (
 	DefaultPageLimit = engine.DefaultGASPSyncLimit // outputs per list request
 	DefaultMaxNodes  = 1000                        // transactions fetched for one object
+	// DefaultReplayRoundQuestions bounds the questions one topic's replay
+	// asks one peer in a round (OVERLAY_REPLAY_ROUND_QUESTIONS).
+	DefaultReplayRoundQuestions = 1024
 	// skipAfter is the attempts an object may spend before the cursor
 	// passes it: a failure costs failCost, a round with no verdict one.
 	// So an object that fails five rounds in a row, or gets no verdict for
@@ -91,6 +95,15 @@ type Options struct {
 	// PageLimit and MaxNodes default to DefaultPageLimit and DefaultMaxNodes.
 	PageLimit uint32
 	MaxNodes  int
+	// Replay are the replay-only topics a module repairs by ordered replay
+	// (replay.go), each with the module's replayer; ReplayQuestions and
+	// ReplayObjects bound one call (the bcommon defaults when zero), and
+	// ReplayRoundQuestions one topic from one peer in a round
+	// (DefaultReplayRoundQuestions when zero).
+	Replay               map[string]bmodule.Replayer
+	ReplayQuestions      int
+	ReplayObjects        int
+	ReplayRoundQuestions int
 }
 
 type pair struct{ topic, peer string }
@@ -119,6 +132,11 @@ type Syncer struct {
 	// the cursor sits on is listed again by every pull; remembering it
 	// spares replaying it each time. Lost on a restart: one replay then.
 	settled map[pair]map[transaction.Outpoint]float64
+	// walks are the replay walks, per topic and peer; skipUntil the
+	// replayed objects not submitted again until then.
+	walks      map[pair]*walkState
+	skipUntil  map[attemptKey]time.Time
+	replayDesc *prometheus.Desc
 }
 
 // NewSyncer builds a syncer.
@@ -135,13 +153,26 @@ func NewSyncer(o Options) *Syncer {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
+	if o.ReplayQuestions <= 0 {
+		o.ReplayQuestions = bmodule.DefaultReplayQuestions
+	}
+	if o.ReplayObjects <= 0 {
+		o.ReplayObjects = bmodule.DefaultReplayObjects
+	}
+	if o.ReplayRoundQuestions <= 0 {
+		o.ReplayRoundQuestions = DefaultReplayRoundQuestions
+	}
 	return &Syncer{
 		o: o, wake: make(chan struct{}, 1),
 		lagDesc: prometheus.NewDesc(metrics.Namespace+"_gasp_sync_lag_seconds",
 			"Seconds since the last GASP pull of the topic from the peer that ended ok (since the syncer started, before the first): the bound on how long an object this host is missing stays missing.",
 			[]string{"topic", "peer"}, nil),
+		replayDesc: prometheus.NewDesc(metrics.Namespace+"_replay_lag_seconds",
+			"Seconds since the last ordered replay of the topic from the peer that ended ok (since the syncer started, before the first): the bound on how long an object of a chain application this host is missing stays missing.",
+			[]string{"topic", "peer"}, nil),
 		started: time.Now(), lastOK: map[pair]time.Time{}, attempts: map[attemptKey]int{},
 		settled: map[pair]map[transaction.Outpoint]float64{},
+		walks:   map[pair]*walkState{}, skipUntil: map[attemptKey]time.Time{},
 	}
 }
 
@@ -173,9 +204,13 @@ func (s *Syncer) settle(p pair, add map[transaction.Outpoint]float64, cursor flo
 }
 
 // Describe implements prometheus.Collector.
-func (s *Syncer) Describe(ch chan<- *prometheus.Desc) { ch <- s.lagDesc }
+func (s *Syncer) Describe(ch chan<- *prometheus.Desc) {
+	ch <- s.lagDesc
+	ch <- s.replayDesc
+}
 
-// Collect implements prometheus.Collector: one lag per topic and peer.
+// Collect implements prometheus.Collector: one lag per topic and peer, of
+// the GASP pulls and of the replay walks.
 func (s *Syncer) Collect(ch chan<- prometheus.Metric) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -187,6 +222,15 @@ func (s *Syncer) Collect(ch chan<- prometheus.Metric) {
 				since = ok
 			}
 			ch <- prometheus.MustNewConstMetric(s.lagDesc, prometheus.GaugeValue, now.Sub(since).Seconds(), t, p)
+		}
+	}
+	for t := range s.o.Replay {
+		for _, p := range s.o.Peers {
+			since := s.started
+			if w := s.walks[pair{t, p}]; w != nil && !w.lastOK.IsZero() {
+				since = w.lastOK
+			}
+			ch <- prometheus.MustNewConstMetric(s.replayDesc, prometheus.GaugeValue, now.Sub(since).Seconds(), t, p)
 		}
 	}
 }
@@ -204,7 +248,7 @@ func (s *Syncer) Trigger() {
 // every interval and after each Trigger, until ctx ends. With no peer or no
 // topic it returns at once.
 func (s *Syncer) Run(ctx context.Context) {
-	if len(s.o.Peers) == 0 || len(s.o.Topics) == 0 {
+	if len(s.o.Peers) == 0 || (len(s.o.Topics) == 0 && len(s.o.Replay) == 0) {
 		return
 	}
 	s.mu.Lock()
@@ -261,7 +305,9 @@ func (t *Tally) add(o Tally) {
 
 func newTally() Tally { return Tally{Results: map[string]int{}, Objects: map[string]int{}} }
 
-// Round pulls every topic GASP carries from every peer, one pull at a time.
+// Round pulls every topic GASP carries from every peer, one pull at a time,
+// then replays every topic a module repairs by replay from every peer
+// (replay.go). It answers the GASP pulls' tally.
 func (s *Syncer) Round(ctx context.Context) Tally {
 	start := time.Now()
 	total := newTally()
@@ -273,12 +319,39 @@ func (s *Syncer) Round(ctx context.Context) Tally {
 			total.add(s.Pull(ctx, topic, peer))
 		}
 	}
-	level := slog.LevelDebug
-	if total.Missing > 0 || total.Pulls != total.Results["ok"] {
-		level = slog.LevelInfo
+	if len(s.o.Topics) > 0 {
+		level := slog.LevelDebug
+		if total.Missing > 0 || total.Pulls != total.Results["ok"] {
+			level = slog.LevelInfo
+		}
+		s.o.Log.Log(ctx, level, "GASP round", "pulls", total.Pulls, "results", total.Results, "missing", total.Missing,
+			"objects", total.Objects, "nodes", total.Nodes, "took", time.Since(start).Round(time.Millisecond))
 	}
-	s.o.Log.Log(ctx, level, "GASP round", "pulls", total.Pulls, "results", total.Results, "missing", total.Missing,
-		"objects", total.Objects, "nodes", total.Nodes, "took", time.Since(start).Round(time.Millisecond))
+	s.ReplayRound(ctx)
+	return total
+}
+
+// ReplayRound replays every topic a module repairs by replay from every
+// peer, one walk at a time, and answers the tally.
+func (s *Syncer) ReplayRound(ctx context.Context) Tally {
+	start := time.Now()
+	total := newTally()
+	for _, topic := range s.replayTopics() {
+		for _, peer := range s.o.Peers {
+			if ctx.Err() != nil {
+				return total
+			}
+			total.add(s.Replay(ctx, topic, peer))
+		}
+	}
+	if total.Pulls > 0 {
+		level := slog.LevelDebug
+		if total.Missing > 0 || total.Pulls != total.Results["ok"] {
+			level = slog.LevelInfo
+		}
+		s.o.Log.Log(ctx, level, "replay round", "walks", total.Pulls, "results", total.Results, "objects", total.Objects,
+			"took", time.Since(start).Round(time.Millisecond))
+	}
 	return total
 }
 
@@ -378,6 +451,9 @@ const (
 	retry     outcome = "retry"
 	failed    outcome = "failed"
 	skipped   outcome = "skipped"
+	// waiting: a replayed object not submitted, because one it needs first
+	// (its After) was not admitted in the same answer.
+	waiting outcome = "waiting"
 )
 
 // decided is an outcome the cursor may pass. An object a cancelled round

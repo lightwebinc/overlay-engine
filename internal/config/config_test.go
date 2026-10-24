@@ -132,6 +132,9 @@ func TestGASP(t *testing.T) {
 	if len(c.GASPPeers) != 0 || c.GASPInterval != time.Minute || c.GASPConcurrency != 4 || c.GASPServePerSec != 2000 || c.GASPShedURL != "" {
 		t.Fatalf("defaults: %+v", c)
 	}
+	if !c.Replay || c.ReplayQuestions != 256 || c.ReplayObjects != 256 || c.ReplayRoundQuestions != 1024 {
+		t.Fatalf("replay defaults: %+v", c)
+	}
 	if len(c.GASPAllow) != 2 || !c.GASPAllow[0].Contains(netip.MustParseAddr("127.0.0.1")) || !c.GASPAllow[1].Contains(netip.IPv6Loopback()) {
 		t.Fatalf("default allow: %v", c.GASPAllow)
 	}
@@ -149,8 +152,15 @@ func TestGASP(t *testing.T) {
 	m["OVERLAY_GASP_INTERVAL_SECONDS"] = "30"
 	m["OVERLAY_GASP_CONCURRENCY"] = "8"
 	m["OVERLAY_GASP_SHED_URL"] = "http://127.0.0.1:9179/metrics"
+	m["OVERLAY_REPLAY"] = "off"
+	m["OVERLAY_REPLAY_QUESTIONS"] = "32"
+	m["OVERLAY_REPLAY_OBJECTS"] = "16"
+	m["OVERLAY_REPLAY_ROUND_QUESTIONS"] = "100"
 	if c, err = load(env(m)); err != nil {
 		t.Fatal(err)
+	}
+	if c.Replay || c.ReplayQuestions != 32 || c.ReplayObjects != 16 || c.ReplayRoundQuestions != 100 {
+		t.Fatalf("replay: %+v", c)
 	}
 	if strings.Join(c.GASPPeers, ",") != "http://192.0.2.23:8280,http://peer.lab:8280" || c.GASPInterval != 30*time.Second || c.GASPConcurrency != 8 {
 		t.Fatalf("peers: %+v", c)
@@ -183,6 +193,10 @@ func TestGASP(t *testing.T) {
 		"bad allow":          {"OVERLAY_GASP_ALLOW": "lab-3"},
 		"bad shed url":       {"OVERLAY_GASP_SHED_URL": "127.0.0.1:9179"},
 		"no serve rate":      {"OVERLAY_GASP_SERVE_PER_SEC": "0"},
+		"replay maybe":       {"OVERLAY_REPLAY": "maybe"},
+		"no replay question": {"OVERLAY_REPLAY_QUESTIONS": "0"},
+		"no replay object":   {"OVERLAY_REPLAY_OBJECTS": "0"},
+		"no replay budget":   {"OVERLAY_REPLAY_ROUND_QUESTIONS": "0"},
 	} {
 		m := base()
 		for k, v := range over {

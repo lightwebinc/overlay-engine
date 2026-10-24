@@ -13,11 +13,13 @@ import (
 	"net/http"
 	"path/filepath"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
+	bmodule "github.com/lightwebinc/bcommon/module"
 	"github.com/lightwebinc/bcommon/termsroute"
 
 	"github.com/lightwebinc/overlay-engine/internal/catchup"
@@ -47,6 +49,7 @@ type Host struct {
 	Syncer *catchup.Syncer
 
 	cfg        *config.Config
+	bg         *module.Background
 	reconciler *reconcile.Reconciler
 	ready      atomic.Bool
 	log        *slog.Logger
@@ -78,8 +81,16 @@ func New(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	return h, nil
 }
 
-func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *store.Store, log *slog.Logger) (*Host, error) {
-	mounted, err := module.Mount(cfg.Modules, module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log}, m)
+func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *store.Store, log *slog.Logger) (_ *Host, err error) {
+	// A host that fails to build stops what its modules started before
+	// the caller closes the storage.
+	bg := module.NewBackground()
+	defer func() {
+		if err != nil {
+			bg.Stop(10 * time.Second)
+		}
+	}()
+	mounted, err := module.Mount(cfg.Modules, module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log, Background: bg}, m)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
 	}
@@ -89,7 +100,7 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	m.PresetModules(cfg.Modules)
 	// A lookup service that keeps its own index rebuilds it from the
 	// unspent rows before the engine serves (the TypeScript host's restore).
-	restored, err := mounted.Restore(context.Background(), module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log})
+	restored, err := mounted.Restore(context.Background(), module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log, Background: bg})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
 	}
@@ -132,7 +143,7 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	case eng.Advertiser != nil || eng.Broadcaster != nil:
 		return nil, fmt.Errorf("%w: an advertiser or broadcaster is configured; this host never propagates", ErrAssert)
 	}
-	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, log: log}
+	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, log: log, bg: bg}
 	h.reconciler = &reconcile.Reconciler{Headers: trk, Storage: st, Topics: cfg.Topics, Depth: cfg.ReconcileDepth,
 		Every: cfg.ReconcileEvery, Metrics: m, Log: log}
 
@@ -154,10 +165,33 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	}
 	m.PresetGASP(cfg.GASPPeers, gaspTopics)
 	log.Info("GASP topics", "carried", len(gaspTopics), "replay_only", len(replay), "allow", cfg.GASPAllow)
+	// Ordered replay (R-o): each replay-only topic whose module is a
+	// replayer is repaired by it, from the same peers on the same schedule.
+	replayers := map[string]bmodule.Replayer{}
+	var replayed []string
+	for t := range replay {
+		r := mounted.Replayers[t]
+		switch {
+		case !cfg.Replay:
+			log.Info("ordered replay is off (OVERLAY_REPLAY): repaired only by the application's own fill", "topic", t)
+		case r == nil:
+			log.Info("no replayer in the module that manages this topic: repaired only by the application's own fill", "topic", t, "module", mounted.Owner[t])
+		default:
+			replayers[t] = r
+			replayed = append(replayed, t)
+		}
+	}
+	sort.Strings(replayed)
+	if len(cfg.GASPPeers) > 0 {
+		m.PresetReplay(cfg.GASPPeers, replayed)
+	}
+	log.Info("replay topics", "replayed", len(replayed), "questions_per_call", cfg.ReplayQuestions, "objects_per_call", cfg.ReplayObjects,
+		"questions_per_round", cfg.ReplayRoundQuestions)
 	h.Syncer = catchup.NewSyncer(catchup.Options{
 		Peers: cfg.GASPPeers, Topics: gaspTopics, Interval: cfg.GASPInterval, Concurrency: cfg.GASPConcurrency,
 		Store: st, Held: st.Transaction, Submit: pipe, Client: catchup.NewClient(30 * time.Second),
 		Ready: h.ready.Load, Metrics: m, Log: log,
+		Replay: replayers, ReplayQuestions: cfg.ReplayQuestions, ReplayObjects: cfg.ReplayObjects, ReplayRoundQuestions: cfg.ReplayRoundQuestions,
 	})
 	m.Reg.MustRegister(h.Syncer)
 	deps := httpapi.Deps{
@@ -243,8 +277,14 @@ func (h *Host) Reconcile(ctx context.Context) error { return h.reconciler.Once(c
 // Ready reports the last readiness probe.
 func (h *Host) Ready() bool { return h.ready.Load() }
 
-// Close releases storage.
-func (h *Host) Close(context.Context) error { return h.Store.Close() }
+// Close stops the modules' background work, waiting for it (at most 10 s)
+// so that none of it reaches the storage after, and releases storage.
+func (h *Host) Close(context.Context) error {
+	if !h.bg.Stop(10 * time.Second) {
+		h.log.Warn("a module's background work did not stop within 10 s; closing storage")
+	}
+	return h.Store.Close()
+}
 
 // depVersion reports a linked module's version, with "+fork" for a replace.
 func depVersion(path string) string {

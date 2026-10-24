@@ -98,6 +98,15 @@ type Config struct {
 	// GASPShedURL is the bridge's /metrics. When set, a sync round also runs
 	// right after a burst of sheds ends.
 	GASPShedURL string
+	// Replay is ordered replay for the topics GASP never carries (R-o),
+	// from the same peers on the same schedule (OVERLAY_REPLAY, on by
+	// default); ReplayQuestions and ReplayObjects bound one call of a
+	// module's replayer, ReplayRoundQuestions one topic from one peer in a
+	// round.
+	Replay               bool
+	ReplayQuestions      int
+	ReplayObjects        int
+	ReplayRoundQuestions int
 }
 
 // resolve finds a peer host's addresses, for the default allow-list.
@@ -267,6 +276,17 @@ func (c *Config) loadGASP(opt func(name, def string) string) error {
 	n, err = uintIn(opt("OVERLAY_GASP_SERVE_PER_SEC", "2000"), "OVERLAY_GASP_SERVE_PER_SEC", 1, 1_000_000)
 	errs = append(errs, err)
 	c.GASPServePerSec = int(n) //nolint:gosec // bounded above
+	c.Replay, err = boolean(opt("OVERLAY_REPLAY", "true"), "OVERLAY_REPLAY")
+	errs = append(errs, err)
+	n, err = uintIn(opt("OVERLAY_REPLAY_QUESTIONS", "256"), "OVERLAY_REPLAY_QUESTIONS", 1, 100_000)
+	errs = append(errs, err)
+	c.ReplayQuestions = int(n) //nolint:gosec // bounded above
+	n, err = uintIn(opt("OVERLAY_REPLAY_OBJECTS", "256"), "OVERLAY_REPLAY_OBJECTS", 1, 100_000)
+	errs = append(errs, err)
+	c.ReplayObjects = int(n) //nolint:gosec // bounded above
+	n, err = uintIn(opt("OVERLAY_REPLAY_ROUND_QUESTIONS", "1024"), "OVERLAY_REPLAY_ROUND_QUESTIONS", 1, 10_000_000)
+	errs = append(errs, err)
+	c.ReplayRoundQuestions = int(n) //nolint:gosec // bounded above
 	if raw := opt("OVERLAY_GASP_SHED_URL", ""); raw != "" {
 		u, perr := url.Parse(raw)
 		if perr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

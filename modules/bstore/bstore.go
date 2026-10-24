@@ -35,10 +35,10 @@ func New(h module.Host) (module.Module, error) {
 	if err != nil {
 		return module.Module{}, err
 	}
-	go func() {
-		if err := m.Start(context.Background()); err != nil && h.Log != nil {
+	h.Go(func(ctx context.Context) {
+		if err := m.Start(ctx); err != nil && h.Log != nil {
 			h.Log.Error("bstore terms route stopped", "err", err)
 		}
-	}()
+	})
 	return m.Module, nil
 }

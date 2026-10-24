@@ -36,6 +36,10 @@ value stops the host with exit status 2 before the port opens.
 | `OVERLAY_GASP_CONCURRENCY` | `4` | Missing objects fetched at once per pull (1 to 64); they are admitted one at a time, in the peer's order. |
 | `OVERLAY_GASP_ALLOW` | loopback and the peers' addresses | Who may call the GASP peer routes: comma list of addresses or prefixes (`192.0.2.22`, `192.0.2.0/24`). A list given replaces the default, loopback included. |
 | `OVERLAY_GASP_SERVE_PER_SEC` | `2000` | Requests a second each allowed caller may make of the peer routes, bursts of twice that; all callers together get twice the rate. Past it: 429 with `Retry-After`. |
+| `OVERLAY_REPLAY` | `true` | Ordered replay of the topics GASP never carries ([catch-up.md](catch-up.md), "Ordered replay"): with peers, each such topic whose module is a replayer is walked from every peer in every round. `false` leaves them to the applications' own fill. |
+| `OVERLAY_REPLAY_QUESTIONS` | `256` | Questions one call of a module's replayer may ask the peer (1 to 100000). |
+| `OVERLAY_REPLAY_OBJECTS` | `256` | Objects one call may answer (1 to 100000). |
+| `OVERLAY_REPLAY_ROUND_QUESTIONS` | `1024` | Questions one topic's replay may ask one peer in a round (1 to 10000000); a walk past it goes on from its cursor next round, and the round counts `incomplete`. |
 | `OVERLAY_GASP_SHED_URL` | unset | The bridge's `/metrics` (`http://127.0.0.1:9179/metrics`). When set, a round also runs right after the bridge stops shedding deliveries (`overlay_bridge_feed_total{outcome="shed"}` rose, then held for one 10 s read). |
 
 ## Responses

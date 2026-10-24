@@ -110,6 +110,16 @@ type Metrics struct {
 	GASPServed  *prometheus.CounterVec
 	GASPSync    prometheus.Histogram
 	GASPPeers   prometheus.Gauge
+
+	// Ordered replay (internal/catchup, ruling R-o): the topics GASP never
+	// carries, repaired by their module's replayer from the same peers.
+	// PresetReplay creates the series once the peers and topics are known.
+	ReplayRounds    *prometheus.CounterVec
+	ReplayObjects   *prometheus.CounterVec
+	ReplayQuestions *prometheus.CounterVec
+	ReplayGaps      *prometheus.GaugeVec
+	ReplayRound     prometheus.Histogram
+	ReplayTopics    prometheus.Gauge
 }
 
 // GASP results: the result label values of overlay_go_gasp_syncs_total,
@@ -119,6 +129,14 @@ var (
 	GASPObjectResults = []string{"admitted", "duplicate", "refused", "retry", "failed", "skipped"}
 	GASPRoutes        = []string{"sync", "node"}
 	GASPServedResults = []string{"ok", "malformed", "unknown-topic", "replay-only", "not-found", "forbidden", "limited", "error"}
+)
+
+// Replay results: the result label values of overlay_go_replay_rounds_total,
+// overlay_go_replay_objects_total and overlay_go_replay_questions_total.
+var (
+	ReplayRoundResults    = []string{"ok", "incomplete", "peer-error", "error"}
+	ReplayObjectResults   = []string{"admitted", "duplicate", "refused", "retry", "failed", "waiting", "skipped"}
+	ReplayQuestionResults = []string{"ok", "refused"}
 )
 
 // Store operation names, the op label of overlay_go_store_op_seconds.
@@ -199,12 +217,26 @@ func New(topics []string) *Metrics {
 	m.GASPPeers = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "gasp_peers",
 		Help: "Peers this host pulls from (OVERLAY_GASP_PEERS); 0 is no catch-up."})
 
+	m.ReplayRounds = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "replay_rounds_total",
+		Help: "Ordered replay of one topic from one peer in a catch-up round, by peer and result: ok (the walk ended and every object it answered got a verdict), incomplete (the round's question budget ran out first, or an object got no verdict; the walk goes on next round), peer-error (the peer did not answer a question), error (the replayer failed)."}, []string{"peer", "result"})
+	m.ReplayObjects = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "replay_objects_total",
+		Help: "Objects a module's replayer answered from a peer, by topic, kind (token, entry, carrier, sweep ...) and what became of each: admitted (at least one output admitted), duplicate (the topic had applied it meanwhile), refused (a verdict: SPV, the fee floor, the BEEF or the topic manager), retry (no verdict now), failed (an error that may not clear: the manager raised), waiting (not submitted: an object it needs first was not admitted), skipped (failed in five walks; no longer submitted)."}, []string{"topic", "kind", "result"})
+	m.ReplayQuestions = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "replay_questions_total",
+		Help: "Lookup questions a replayer asked of a peer (POST /lookup, the application's own free classes), by peer and result: ok, refused (the peer answered an error)."}, []string{"peer", "result"})
+	m.ReplayGaps = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: Namespace, Name: "replay_gaps",
+		Help: "What the last finished replay walk of a topic from a peer found the peer holding and this host lacking that the replayer could not answer: a chain's first token whose parent no chain view gave, a token whose parent the peer did not answer, one offered and not admitted. Repaired by a later walk or the application's own fill."}, []string{"topic", "peer"})
+	m.ReplayRound = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "replay_round_seconds",
+		Help: "Time of one topic's replay from one peer in a round, every question and submission included.", Buckets: prometheus.ExponentialBuckets(0.001, 4, 12)})
+	m.ReplayTopics = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "replay_topics",
+		Help: "Carried topics GASP never carries whose module repairs them by ordered replay (R-o); 0 with replay off (OVERLAY_REPLAY) or no peers."})
+
 	for _, c := range []prometheus.Collector{m.Submits, m.TopicSubmits, m.Admissions, m.TopicFailures, m.Lookups, m.Verify,
 		m.Stage, m.Admission, m.ObjectTransactions, m.ObjectInputs, m.ObjectDepth, m.Ready, m.ReconcileTip,
 		m.Reconciles, m.BuildInfo, m.Duplicates,
 		m.StoreInfo, m.StoreOps, m.StoreWALSyncs, m.StoreWALSync, m.RetentionRuns, m.RetentionRun, m.RetentionUnlinked,
 		m.RetentionBytes, m.RetentionCandidates, m.Checkpoints,
-		m.GASPSyncs, m.GASPObjects, m.GASPNodes, m.GASPServed, m.GASPSync, m.GASPPeers} {
+		m.GASPSyncs, m.GASPObjects, m.GASPNodes, m.GASPServed, m.GASPSync, m.GASPPeers,
+		m.ReplayRounds, m.ReplayObjects, m.ReplayQuestions, m.ReplayGaps, m.ReplayRound, m.ReplayTopics} {
 		f(c)
 	}
 	for _, route := range GASPRoutes {
@@ -276,6 +308,28 @@ func (m *Metrics) PresetGASP(peers, topics []string) {
 	for _, t := range topics {
 		for _, r := range GASPObjectResults {
 			m.GASPObjects.WithLabelValues(t, r)
+		}
+	}
+}
+
+// PresetReplay creates the replay series of every peer and every topic a
+// module repairs by replay.
+func (m *Metrics) PresetReplay(peers, topics []string) {
+	m.ReplayTopics.Set(float64(len(topics)))
+	for _, p := range peers {
+		for _, r := range ReplayRoundResults {
+			m.ReplayRounds.WithLabelValues(p, r)
+		}
+		for _, r := range ReplayQuestionResults {
+			m.ReplayQuestions.WithLabelValues(p, r)
+		}
+		for _, t := range topics {
+			m.ReplayGaps.WithLabelValues(t, p)
+		}
+	}
+	for _, t := range topics {
+		for _, r := range ReplayObjectResults {
+			m.ReplayObjects.WithLabelValues(t, "token", r)
 		}
 	}
 }

@@ -103,3 +103,19 @@ at zero from start.
 | `overlay_go_gasp_sync_seconds` | | Histogram: one pull, every page and replay included |
 | `overlay_go_gasp_served_total` | `route` = sync, node; `result` = ok, malformed, unknown-topic, replay-only, not-found, forbidden, limited, error | The peer routes answered: `forbidden` a caller outside `OVERLAY_GASP_ALLOW`, `limited` its request budget spent |
 | `overlay_go_gasp_peers` | | Peers configured; 0 is no catch-up |
+
+### Ordered replay
+
+[catch-up.md](catch-up.md), "Ordered replay". Series per peer and per topic
+a module repairs by replay exist from start (preset) when peers are
+configured.
+
+| Series | Labels | Meaning |
+| --- | --- | --- |
+| `overlay_go_replay_rounds_total` | `peer`, `result` = ok, incomplete, peer-error, error | One topic's replay from one peer in a round: `ok` the walk ended and every object it answered got a verdict; `incomplete` the round's question budget ran out first, or an object got no verdict (the walk goes on next round); `peer-error` the peer did not answer a question; `error` the replayer failed |
+| `overlay_go_replay_objects_total` | `topic`, `kind` (the module's: token, entry, carrier, ad, hold, front, outcome, sweep), `result` = admitted, duplicate, refused, retry, failed, waiting, skipped | Objects a replayer answered, submitted through the admission path (they also count in `overlay_go_submits_total` and the stage histograms): `waiting` not submitted because an object it needs first (its parent token) was not admitted; `skipped` failed in five walks, not submitted again for an hour |
+| `overlay_go_replay_questions_total` | `peer`, `result` = ok, refused | Questions asked of a peer's lookup service (the application's own free classes); `refused` the peer answered an error |
+| `overlay_go_replay_gaps` | `topic`, `peer` | What the last finished walk found the peer holding and this host lacking that the replayer could not answer (a chain's first token whose parent, the chain tree, no node view gave; a token whose parent the peer did not answer; one offered and not admitted) |
+| `overlay_go_replay_lag_seconds` | `topic`, `peer` | Seconds since the last replay of the topic from the peer that ended `ok` (since start before the first) |
+| `overlay_go_replay_round_seconds` | | Histogram: one topic's replay from one peer in a round, every question and submission included |
+| `overlay_go_replay_topics` | | Topics repaired by replay; 0 with `OVERLAY_REPLAY=false` or no replayer |

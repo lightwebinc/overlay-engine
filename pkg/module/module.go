@@ -47,6 +47,59 @@ type Host struct {
 	// own prefix (bstore_, bbox_ ...), never overlay_go_.
 	Registerer prometheus.Registerer
 	Log        *slog.Logger
+	// Background is the life of the module's background work (a terms
+	// route, a retention tick): its context ends when the host closes, and
+	// the host waits for what Go started before it closes its storage. Nil
+	// in a test that builds a Host by hand; Go then runs fn under a context
+	// that never ends.
+	Background *Background
+}
+
+// Background is the life of the modules' background work on one host.
+type Background struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// NewBackground starts a background life.
+func NewBackground() *Background {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Background{ctx: ctx, cancel: cancel}
+}
+
+// Go runs fn in a goroutine under the host's background context.
+func (h Host) Go(fn func(ctx context.Context)) {
+	b := h.Background
+	if b == nil {
+		go fn(context.Background())
+		return
+	}
+	b.wg.Add(1)
+	go func() {
+		defer b.wg.Done()
+		fn(b.ctx)
+	}()
+}
+
+// Stop ends the background context and waits, at most wait, for every
+// function Go started to return. It reports whether they all did.
+func (b *Background) Stop(wait time.Duration) bool {
+	if b == nil {
+		return true
+	}
+	b.cancel()
+	done := make(chan struct{})
+	go func() {
+		b.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(wait):
+		return false
+	}
 }
 
 // Contract is the bcommon module.Host this runtime host presents to a module
@@ -106,6 +159,11 @@ type Mounted struct {
 	// Restorers are the mounted lookup services that rebuild an index at
 	// startup, by name. Restore runs them.
 	Restorers map[string]bmodule.Restorer
+	// Replayers are, by topic, the replayer of the module that manages the
+	// topic: its lookup service that is a bcommon module.Replayer (the
+	// first by name, if it has two). Catch-up asks it for the topics GASP
+	// never carries (ruling R-o).
+	Replayers map[string]bmodule.Replayer
 }
 
 // Mount builds the named modules in order and merges them. It refuses rather
@@ -122,7 +180,7 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 	}
 	out := &Mounted{
 		TopicManagers: map[string]engine.TopicManager{}, LookupServices: map[string]engine.LookupService{},
-		Owner: map[string]string{}, Restorers: map[string]bmodule.Restorer{},
+		Owner: map[string]string{}, Restorers: map[string]bmodule.Restorer{}, Replayers: map[string]bmodule.Replayer{},
 	}
 	for _, name := range names {
 		mu.Lock()
@@ -147,6 +205,22 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 			}
 			out.TopicManagers[topic] = instrument(topic, TopicManager(tm), m, h.Log)
 			out.Owner[topic] = name
+		}
+		var replayer bmodule.Replayer
+		lsNames := make([]string, 0, len(mod.Lookups))
+		for ls := range mod.Lookups {
+			lsNames = append(lsNames, ls)
+		}
+		sort.Strings(lsNames)
+		for _, ls := range lsNames {
+			if r, ok := mod.Lookups[ls].(bmodule.Replayer); ok && replayer == nil {
+				replayer = r
+			}
+		}
+		if replayer != nil {
+			for topic := range mod.Topics {
+				out.Replayers[topic] = replayer
+			}
 		}
 		for ls, svc := range mod.Lookups {
 			if prev, dup := out.Owner[ls]; dup {
