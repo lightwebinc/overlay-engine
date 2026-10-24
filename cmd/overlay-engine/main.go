@@ -33,6 +33,7 @@ import (
 	_ "github.com/lightwebinc/overlay-engine/modules/blogs"
 	_ "github.com/lightwebinc/overlay-engine/modules/bsecret"
 	_ "github.com/lightwebinc/overlay-engine/modules/bstore"
+	_ "github.com/lightwebinc/overlay-engine/modules/finger"
 )
 
 // Version is stamped at build time (-X main.Version=...).

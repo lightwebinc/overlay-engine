@@ -14,9 +14,10 @@ Status: **P3** of the Go engine migration (1bsv-ops
 (index/blob split, MongoDB retired), application modules on the bcommon
 contract: the reference module `anytx`, bsecret's Go module
 (`modules/bsecret`, from `github.com/lightwebinc/bsecret/module`) and
-bstore's (`modules/bstore`, from `github.com/lightwebinc/bstore/module`) and
-blogs' (`modules/blogs`, from `github.com/lightwebinc/blogs/module`),
-mounted together with `OVERLAY_MODULES=anytx,blogs,bsecret,bstore`
+bstore's (`modules/bstore`, from `github.com/lightwebinc/bstore/module`),
+blogs' (`modules/blogs`, from `github.com/lightwebinc/blogs/module`) and
+bfinger's (`modules/finger`, from `github.com/lightwebinc/bfinger/module`),
+mounted together with `OVERLAY_MODULES=anytx,blogs,bsecret,bstore,finger`
 ([docs/modules.md](docs/modules.md)).
 
 ```sh
