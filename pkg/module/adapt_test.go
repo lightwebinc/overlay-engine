@@ -13,6 +13,8 @@ import (
 	bmodule "github.com/lightwebinc/bcommon/module"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	enginetest "github.com/lightwebinc/overlay-engine/internal/testutil"
 )
 
 // stubManager is the smallest contract manager: no InputIdentifier.
@@ -131,6 +133,17 @@ func TestLookupAdapterReshapesAdmissionByMode(t *testing.T) {
 	if err := LookupService(svc).OutputAdmittedByTopic(context.Background(), &engine.OutputAdmittedByTopic{Topic: "tm_x", AtomicBEEF: []byte("not beef")}); err == nil {
 		t.Fatal("non-BEEF admitted")
 	}
+	// A whole-transaction service gets the subject from the header alone;
+	// bytes without the Atomic BEEF header are refused there too.
+	whole := &stubLookup{admit: bmodule.AdmitWholeTx}
+	for _, bad := range [][]byte{nil, []byte("not beef"), atomic[:35], append([]byte{0x02, 0x01, 0x01, 0x01}, atomic[4:]...)} {
+		if err := LookupService(whole).OutputAdmittedByTopic(context.Background(), &engine.OutputAdmittedByTopic{Topic: "tm_x", AtomicBEEF: bad}); err == nil {
+			t.Fatalf("whole-tx admission of %x accepted", bad)
+		}
+	}
+	if len(whole.admitted) != 0 {
+		t.Fatalf("%d refused admissions reached the service", len(whole.admitted))
+	}
 }
 
 func TestLookupAdapterReshapesSpendByMode(t *testing.T) {
@@ -242,4 +255,35 @@ func mustCounter(t *testing.T, reg *prometheus.Registry, name, k, v string) prom
 	}
 	t.Fatalf("%s{%s=%s} not gathered", name, k, v)
 	return nil
+}
+
+// The lookup adapter's cost per service per admitted output, before (a
+// full Atomic BEEF parse) and after (the header alone), on the step-load
+// corpus' simple shape: a P2PKH spend of a mined parent.
+func BenchmarkAdmissionSubject(b *testing.B) {
+	f := enginetest.NewFixture(b, 9)
+	beef, _, txid, err := transaction.ParseBeef(enginetest.BEEF(b, f.Spend(b, 0)))
+	if err != nil {
+		b.Fatal(err)
+	}
+	atomic, err := beef.AtomicBytes(txid)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Run("parse", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if _, _, err := transaction.NewBeefFromAtomicBytes(atomic); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("header", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if _, err := atomicSubject(atomic); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }

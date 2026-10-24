@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -69,30 +70,52 @@ func (a *lookupAdapter) OutputAdmittedByTopic(ctx context.Context, p *engine.Out
 	if p == nil {
 		return errors.New("module: nil admission payload")
 	}
-	beef, txid, err := transaction.NewBeefFromAtomicBytes(p.AtomicBEEF)
-	if err != nil {
-		return fmt.Errorf("module: admission for %s is not Atomic BEEF: %w", p.Topic, err)
-	}
 	out := &bmodule.OutputAdmittedByTopic{
 		Mode:           a.svc.AdmissionMode(),
-		Outpoint:       transaction.Outpoint{Txid: *txid, Index: p.OutputIndex},
 		Topic:          p.Topic,
 		OffChainValues: p.OffChainValues,
 	}
 	switch out.Mode {
 	case bmodule.AdmitLockingScript:
+		beef, txid, err := transaction.NewBeefFromAtomicBytes(p.AtomicBEEF)
+		if err != nil {
+			return fmt.Errorf("module: admission for %s is not Atomic BEEF: %w", p.Topic, err)
+		}
 		tx := beef.FindTransactionByHash(txid)
 		if tx == nil || int(p.OutputIndex) >= len(tx.Outputs) {
 			return fmt.Errorf("module: admission %s.%d names an output the BEEF does not carry", txid, p.OutputIndex)
 		}
 		o := tx.Outputs[p.OutputIndex]
+		out.Outpoint = transaction.Outpoint{Txid: *txid, Index: p.OutputIndex}
 		out.Satoshis = o.Satoshis
 		out.LockingScript = o.LockingScript
 	default:
+		// The whole transaction goes to the service as the engine built it;
+		// only the outpoint is needed here, and the subject's txid is the
+		// Atomic BEEF's header (BRC-95). The engine tells every mounted
+		// service of every output, so parsing the object here would parse it
+		// once per service per output, and the service parses it anyway.
+		txid, err := atomicSubject(p.AtomicBEEF)
+		if err != nil {
+			return fmt.Errorf("module: admission for %s is not Atomic BEEF: %w", p.Topic, err)
+		}
 		out.Mode = bmodule.AdmitWholeTx
+		out.Outpoint = transaction.Outpoint{Txid: txid, Index: p.OutputIndex}
 		out.AtomicBEEF = p.AtomicBEEF
 	}
 	return a.svc.OutputAdmittedByTopic(ctx, out)
+}
+
+// atomicSubject reads the subject txid of an Atomic BEEF (BRC-95: the
+// 0x01010101 prefix, then the subject's 32-byte hash) without parsing the
+// transactions behind it.
+func atomicSubject(b []byte) (chainhash.Hash, error) {
+	var h chainhash.Hash
+	if len(b) < 4+chainhash.HashSize || binary.LittleEndian.Uint32(b[:4]) != transaction.ATOMIC_BEEF {
+		return h, errors.New("no Atomic BEEF header")
+	}
+	copy(h[:], b[4:4+chainhash.HashSize])
+	return h, nil
 }
 
 func (a *lookupAdapter) OutputSpent(ctx context.Context, p *engine.OutputSpent) error {
