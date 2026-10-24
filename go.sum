@@ -71,10 +71,10 @@ github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1 h1:NkFVI3tzs
 github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1/go.mod h1:lnKqbwa465hCQzLmrfPmoZDud2gw6cCLgamCjgKRLrM=
 github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2 h1:yo9mF1IbazBV8iOzxoFvgN+Lm6gxSM62OBuu/kAofG0=
 github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2/go.mod h1:W/In4B8jFen6v7PaUHMrsecDXrI0t2RWBB9MTNHpdrA=
-github.com/lightwebinc/bsecret v0.6.2-0.20261023011358-97d41a3045fb h1:V9c67PyrGaRbdNd9K+hICu8EBO2sQ5Go5CY/8Rzx9tM=
-github.com/lightwebinc/bsecret v0.6.2-0.20261023011358-97d41a3045fb/go.mod h1:qqFq6lTTOa0k9lw+N5vpOS19drOBsLCDpPmi7wRNKE4=
-github.com/lightwebinc/bstore v0.10.4-0.20261023152717-72e4c7e47b2e h1:XCj6ue1p6gTFoLpnYVvUDdqObOxz+XoqnD+70W3wZEU=
-github.com/lightwebinc/bstore v0.10.4-0.20261023152717-72e4c7e47b2e/go.mod h1:ldmXkvxoaiSxaYZS+igKJV24RTwHa56BsgLhzH8SKqY=
+github.com/lightwebinc/bsecret v0.6.2-0.20261024012857-ae9ec8177937 h1:FYCv4hh20ukeEBOlGx24Rt2gAYsyn9YuDHD39CZW8I4=
+github.com/lightwebinc/bsecret v0.6.2-0.20261024012857-ae9ec8177937/go.mod h1:qqFq6lTTOa0k9lw+N5vpOS19drOBsLCDpPmi7wRNKE4=
+github.com/lightwebinc/bstore v0.10.4-0.20261024012800-1bd500d53371 h1:7991lPG0cZsIQ/VXpjVv125OZaKHuJCVXnUPdHMGh5o=
+github.com/lightwebinc/bstore v0.10.4-0.20261024012800-1bd500d53371/go.mod h1:ldmXkvxoaiSxaYZS+igKJV24RTwHa56BsgLhzH8SKqY=
 github.com/lightwebinc/overlay-bridge v0.4.1 h1:QT55cAV7qX4diUjAAGNJpQTeFJsOCJFDLuGFpfh8ZoM=
 github.com/lightwebinc/overlay-bridge v0.4.1/go.mod h1:CYPy6H3Cnj/+ksaoNyYdEnEKgqNrTxTAXF51eDSbFnA=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=

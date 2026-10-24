@@ -60,6 +60,15 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
   checkpoint; the same bound.
 - Blobs: `OVERLAY_STORE_BLOB_FSYNC=true` fsyncs each file before its rename
   (the same 1.5 ms); off by default under the same reasoning.
+- Module state: bstore's and bsecret's rows journals (in `BSTORE_STATE_DIR`,
+  `BSECRET_STATE_DIR`) keep the same bound. Each line is written before the
+  admission completes and the lines of a window are fsynced together by a
+  timer, off the lookup service's lock (`BSTORE_JOURNAL_SYNC_MS`,
+  `BSECRET_JOURNAL_SYNC_MS`, default 100 ms; 0 syncs each line under the
+  lock, one fsync per mined bstore object). The engine starts a module's
+  background work on a context that never ends, so at exit the last
+  window's lines are left in the page cache: written, not lost to a process
+  exit, only to a power loss.
 
 ## Retention
 

@@ -9,8 +9,8 @@ require (
 	github.com/lightwebinc/bcommon v0.30.0
 	github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1
 	github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2
-	github.com/lightwebinc/bsecret v0.6.2-0.20261023011358-97d41a3045fb
-	github.com/lightwebinc/bstore v0.10.4-0.20261023152717-72e4c7e47b2e
+	github.com/lightwebinc/bsecret v0.6.2-0.20261024012857-ae9ec8177937
+	github.com/lightwebinc/bstore v0.10.4-0.20261024012800-1bd500d53371
 	github.com/lightwebinc/overlay-bridge v0.4.1
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.61.0
