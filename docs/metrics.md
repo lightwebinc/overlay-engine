@@ -16,7 +16,7 @@ store write per topic, is summed into one sample).
 | `scripts` | The rest of pkg/spv: scripts, amounts, structure, and its own parse of the bytes (structure and parse alone under an accepted bridge marker) |
 | `fee` | Fee of the subject against `OVERLAY_MIN_FEE_SAT_PER_KB` |
 | `lock` | Waiting for the submission's topic locks (one admission at a time per topic) |
-| `admit` | Topic managers' `IdentifyAdmissibleOutputs`, all topics |
+| `admit` | Topic managers' `IdentifyAdmissibleOutputs`, all topics, and a `Prechecker` manager's `Precheck` before the lock (modules.md) |
 | `payload` | The BEEF blob write (temp file + rename) |
 | `commit` | The index writes: rows, spends, consumed-by, applied markers |
 | `notify` | Lookup services told of admitted and spent outputs (the engine tells every mounted service of every output; a service's own indexing, a journal write for example, runs here) |

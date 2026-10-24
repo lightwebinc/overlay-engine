@@ -164,6 +164,21 @@ type Mounted struct {
 	// first by name, if it has two). Catch-up asks it for the topics GASP
 	// never carries (ruling R-o).
 	Replayers map[string]bmodule.Replayer
+	// Prechecks are, by topic, the managers that are Prechecker.
+	Prechecks map[string]Prechecker
+}
+
+// Prechecker is a contract topic manager whose verdict reads nothing the
+// topic holds but the previous coins (bstore's records manager): the host
+// calls Precheck with the submission's context (bcommon
+// module.WithSubmission) before it takes the topic's lock, and hands the
+// context Precheck returns down to IdentifyAdmissibleOutputs under the lock,
+// where the manager finishes the verdict it left there. Precheck must count,
+// log and store nothing: the host may never show the manager the
+// transaction (a duplicate, an earlier refusal). A manager implements it
+// without importing this package; the method is the contract.
+type Prechecker interface {
+	Precheck(ctx context.Context) context.Context
 }
 
 // Mount builds the named modules in order and merges them. It refuses rather
@@ -181,6 +196,7 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 	out := &Mounted{
 		TopicManagers: map[string]engine.TopicManager{}, LookupServices: map[string]engine.LookupService{},
 		Owner: map[string]string{}, Restorers: map[string]bmodule.Restorer{}, Replayers: map[string]bmodule.Replayer{},
+		Prechecks: map[string]Prechecker{},
 	}
 	for _, name := range names {
 		mu.Lock()
@@ -205,6 +221,9 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 			}
 			out.TopicManagers[topic] = instrument(topic, TopicManager(tm), m, h.Log)
 			out.Owner[topic] = name
+			if pc, ok := tm.(Prechecker); ok {
+				out.Prechecks[topic] = pc
+			}
 		}
 		var replayer bmodule.Replayer
 		lsNames := make([]string, 0, len(mod.Lookups))

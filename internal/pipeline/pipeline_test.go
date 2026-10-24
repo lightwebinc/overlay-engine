@@ -1,20 +1,25 @@
 package pipeline
 
 import (
+	"bytes"
+	"context"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	bmodule "github.com/lightwebinc/bcommon/module"
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
 	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	"github.com/lightwebinc/overlay-engine/internal/tracker"
+	"github.com/lightwebinc/overlay-engine/pkg/module"
 )
 
 // newPipeline has an engine with NO topic managers: an object that passes
@@ -261,4 +266,54 @@ func TestHold(t *testing.T) {
 	}
 	p.gate.RUnlock()
 	<-got
+}
+
+// prechecker records how the pipeline calls a topic manager's precheck.
+type prechecker struct {
+	p      *Pipeline
+	calls  int
+	raw    []byte
+	locked bool
+}
+
+func (c *prechecker) Precheck(ctx context.Context) context.Context {
+	c.calls++
+	c.raw, _ = bmodule.Submission(ctx)
+	if v, ok := c.p.topicLocks.Load("tm_a"); ok {
+		mu := v.(*sync.Mutex)
+		if !mu.TryLock() {
+			c.locked = true
+		} else {
+			mu.Unlock()
+		}
+	}
+	return ctx
+}
+
+// A topic's precheck runs once per submission that SPV passed, with the
+// submission's bytes and before the topic's lock, and is timed as admit.
+func TestPrecheckBeforeTheLock(t *testing.T) {
+	f := testutil.NewFixture(t, 9)
+	p, m := newPipeline(t, f)
+	pc := &prechecker{p: p}
+	p.Prechecks = map[string]module.Prechecker{"tm_a": pc}
+	p.topicLocks.Store("tm_a", &sync.Mutex{})
+	raw := testutil.BEEF(t, f.Spend(t, 0))
+	if _, err := p.Submit(t.Context(), raw, []string{"tm_a"}); KindOf(err) != KindMalformed { // unknown-topic, from the engine
+		t.Fatalf("err %v", err)
+	}
+	if pc.calls != 1 || !bytes.Equal(pc.raw, raw) || pc.locked {
+		t.Fatalf("precheck: %d calls, its bytes the submission's %v, under the lock %v", pc.calls, bytes.Equal(pc.raw, raw), pc.locked)
+	}
+	if n := stageCount(t, m, "admit"); n != 1 {
+		t.Fatalf("admit observed %d times, want 1", n)
+	}
+	bad := f.Spend(t, 1)
+	bad.Inputs[0].UnlockingScript = f.Spend(t, 2).Inputs[0].UnlockingScript
+	if _, err := p.Submit(t.Context(), testutil.BEEF(t, bad), []string{"tm_a"}); KindOf(err) != KindRefused {
+		t.Fatalf("bad script: %v", err)
+	}
+	if pc.calls != 1 {
+		t.Fatalf("a refused object was prechecked")
+	}
 }

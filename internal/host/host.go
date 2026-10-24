@@ -133,7 +133,7 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	pipe := &pipeline.Pipeline{
 		Engine: eng, Tracker: trk, Network: cfg.Network, Finality: cfg.Finality,
 		VerifyTimeout: cfg.VerifyTimeout, MinFeeSatPerKB: cfg.MinFeeSatPerKB,
-		Metrics: m, Log: log, Modules: mounted.Owner,
+		Metrics: m, Log: log, Modules: mounted.Owner, Prechecks: mounted.Prechecks,
 	}
 	eng.Verifier = pipe.EngineVerifier
 

@@ -87,6 +87,15 @@ Rules a module keeps:
   they arrived from `bcommon/module.Submission(ctx)`; the pipeline puts them
   there, because the engine hands a manager a parsed BEEF merged with what
   the host already holds.
+- A manager whose verdict reads nothing the topic holds but the previous
+  coins may also have `Precheck(ctx) context.Context` (`pkg/module`
+  `Prechecker`, found by `module.Mount` without the module importing this
+  package): the pipeline calls it with the submission's context after SPV
+  and before it takes the topic's lock, and the context it returns reaches
+  `IdentifyAdmissibleOutputs` under the lock, where the manager finishes the
+  verdict with the previous coins. The rules' work leaves the lock's hold.
+  It must count, log and store nothing (a duplicate is prechecked but never
+  shown to the manager). bstore's records manager has it.
 - A service that hydrates its own answer and must carry an output's context
   (bsecret's inclusion paths) answers an output-list whose `Result` is a
   `[]bcommon/module.HydratedOutput`; the HTTP surface renders `context` from

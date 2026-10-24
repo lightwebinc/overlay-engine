@@ -35,6 +35,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/tracker"
+	"github.com/lightwebinc/overlay-engine/pkg/module"
 	"github.com/lightwebinc/overlay-engine/pkg/store"
 )
 
@@ -92,6 +93,9 @@ type Pipeline struct {
 	// label of a submission's stage and admission timings. A topic missing
 	// here reads as metrics.ModuleNone.
 	Modules map[string]string
+	// Prechecks are the topics' managers that decide before the topic's
+	// lock (pkg/module Prechecker).
+	Prechecks map[string]module.Prechecker
 
 	topicLocks sync.Map // topic -> *sync.Mutex
 	// gate is held shared by every admission from its topic locks to the
@@ -245,6 +249,17 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 	// submission's bytes as they arrived (bcommon module.WithSubmission);
 	// the engine hands it a parsed BEEF merged with what the host holds.
 	ectx = bmodule.WithSubmission(ectx, raw)
+	// A manager whose verdict reads nothing the topic holds decides here,
+	// outside the lock, and finishes under it (the admit stage counts both).
+	if len(p.Prechecks) > 0 {
+		t0 = time.Now()
+		for _, t := range topics {
+			if pc := p.Prechecks[t]; pc != nil {
+				ectx = pc.Precheck(ectx)
+			}
+		}
+		st.Add(metrics.StageAdmit, time.Since(t0))
+	}
 	// One admission at a time per topic: the engine's ordinary path reads
 	// the inputs' rows, marks them spent and inserts the new rows as
 	// separate store calls, so two admissions on one topic must not
