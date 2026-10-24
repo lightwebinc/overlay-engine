@@ -35,6 +35,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/tracker"
+	"github.com/lightwebinc/overlay-engine/pkg/store"
 )
 
 // Kind classifies a failed submission; the HTTP layer maps it to a status.
@@ -256,15 +257,21 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 	defer unlock()
 	// Which topics already hold this transaction: the engine answers a
 	// duplicate with empty arrays (as the TypeScript host does), which is
-	// counted as a duplicate, never as an admission.
+	// counted as a duplicate, never as an admission. The engine asks the
+	// same question next, under the same lock: each answer is left for it
+	// (pkg/store memo.go), so the index is read once per topic.
+	ectx = store.WithAppliedMemo(ectx)
 	applied := map[string]bool{}
 	for _, t := range topics {
 		if p.Engine.Storage == nil {
 			break
 		}
-		if ok, aerr := p.Engine.Storage.DoesAppliedTransactionExist(ectx, &overlay.AppliedTransaction{Txid: txid, Topic: t}); aerr == nil && ok {
-			applied[t] = true
+		ok, aerr := p.Engine.Storage.DoesAppliedTransactionExist(ectx, &overlay.AppliedTransaction{Txid: txid, Topic: t})
+		if aerr != nil {
+			continue
 		}
+		applied[t] = ok
+		store.RememberApplied(ectx, *txid, t, ok)
 	}
 	// Modules are handed Atomic BEEF (pkg/module's contract); a submission
 	// in plain BEEF is re-framed around its subject once, here.

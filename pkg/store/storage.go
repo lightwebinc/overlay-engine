@@ -454,6 +454,11 @@ func (s *Store) DoesAppliedTransactionExist(ctx context.Context, tx *overlay.App
 	if tx == nil || tx.Txid == nil {
 		return false, nil
 	}
+	// The host's own answer under the topic's lock, left for the engine's
+	// question that follows under the same lock (memo.go).
+	if applied, ok := memoFrom(ctx).take(*tx.Txid, tx.Topic); ok {
+		return applied, nil
+	}
 	t0 := time.Now()
 	ok, err := s.Index.HasApplied(ctx, *tx.Txid, tx.Topic)
 	s.m.op("applied_exists", time.Since(t0))

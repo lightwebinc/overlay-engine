@@ -31,6 +31,8 @@ exist at zero from start.
 the host. The difference between it and the stage sum is engine work between
 stages: reading the inputs' rows and BEEF (`overlay_go_store_op_seconds`
 `get`, `blob_get`, `applied_exists`) and merging them into the object.
+`applied_exists` is one index read per topic per submission: the host's
+duplicate count and the engine's own question share a per-submission memo.
 
 ## R2: per-object work
 
