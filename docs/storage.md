@@ -70,6 +70,56 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
   window's lines are left in the page cache: written, not lost to a process
   exit, only to a power loss.
 
+## Packed blobs (design, not built)
+
+One file per transaction is now the largest storage cost on the admission
+path and on disk. Measured (lane L11, 2026-10-24, overlay-engine v0.10.0,
+lab-3 scratch engine and lab-2..4): the `payload` stage, `fileBlobs.Put`
+(create a temporary file, write, chmod, rename into a two-level shard
+directory), is 0.10 to 0.13 ms of the 0.38 to 0.46 ms an anytx object costs
+the engine once the scripts are the bridge's, a quarter of it; on disk the
+lab hosts hold 1.0 to 1.3 million blob files in 4.1 to 5.4 GB, about 4 KB a
+blob for 1.1 to 2.3 KB of bytes (a block per file plus the 65,536 shard
+directories). Retention is off in the lab, so blobs of transactions whose
+rows were dropped (step-load residue, dropped topics) stay for good.
+
+The design that removes both, behind the same `Blobs` interface and a new
+URL scheme (`pack:///dir`), so a host switches by configuration and the
+file store stays the default until it has run on the lab:
+
+- **Segments.** Blobs are appended to the active segment file
+  (`dir/segments/<seq>.seg`, rotated at 256 MiB), each record a small header
+  (magic, txid, length, CRC32C) and the Atomic BEEF bytes. One write per blob
+  under the segment's mutex, no file create, no rename, no directory entry.
+  Sealed segments are immutable.
+- **Locations.** txid to (segment, offset, length) in a Pebble instance of
+  the pack's own (`dir/locs`), written with the same timer-synced WAL as the
+  index; the pack's WAL is synced before the index's on each tick, so the
+  blob-before-row order holds across a power loss as it does today. Reads are
+  one Pebble get and one `pread` on a cached descriptor.
+- **Recovery.** On open, the active segment is scanned from its last synced
+  length; a record whose CRC fails truncates it there, and locations past the
+  end are dropped (the object is missing, recovered from the plane or a peer,
+  as a torn file is today).
+- **Delete and gc.** `Delete` removes the location; the bytes become dead.
+  A background pass (and `store gc` on a stopped engine) totals the live
+  bytes per sealed segment from the locations, rewrites the live records of
+  a segment below 50% live into the active segment, moves their locations,
+  syncs, then unlinks the old segment. The same pass removes blobs no
+  transaction row claims (unreferenced) and, with `-dropped`, blobs of
+  transactions whose every row the engine or `drop-topic` removed (the
+  step-load leftovers; retention covers them only with
+  `OVERLAY_STORE_RETENTION_BLOCKS` set).
+- **Snapshot.** A checkpoint of `locs`, hard links to the sealed segments and
+  a copy of the active one up to its synced length.
+- **Migration.** `store pack-blobs <from> <to>` on a stopped engine copies a
+  file store into a pack; the host is then pointed at `pack://`.
+
+Expected: `payload` from 0.10 to 0.13 ms to an append and a Pebble set (tens of
+microseconds), and 2 to 3 times less disk. Effort: the pack, its recovery and
+gc with tests, and the migration command; no change to the index or the
+engine.
+
 ## Retention
 
 `OVERLAY_STORE_RETENTION_BLOCKS=N` (default 0, off) runs a pass every
