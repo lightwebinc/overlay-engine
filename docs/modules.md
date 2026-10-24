@@ -95,14 +95,15 @@ Rules a module keeps:
 | Name | Topics | Lookup | Source |
 | --- | --- | --- | --- |
 | `anytx` | every carried topic, or `OVERLAY_ANYTX_TOPICS` | `ls_anytx` | `modules/anytx` (reference, parity oracle) |
+| `bbox` | `tm_bbox_<office>` for each office in `BBOX_OFFICES` | `ls_bbox`, and its terms route on `BBOX_LISTEN` (8290 on a Go host), where `history` is sold | `github.com/lightwebinc/bbox/module`, registered by `modules/bbox`; configured by the same `BBOX_` variables as the TypeScript module (bbox `docs/host.md`), with `BBOX_STATE_DIR` (the outpoint rows, kept for the host's life, and the payment ledger) on the host's local disk, and `BBOX_JOURNAL_SYNC_MS`, its rows journal's group commit window (default 100 ms). GASP carries its topics (no replay-only row in bbox's frozen spec) |
 | `blogs` | `tm_log_<stream>` for each stream in `BLOGS_STREAMS` | `ls_log` (no priced class, so no terms route) | `github.com/lightwebinc/blogs/module`, registered by `modules/blogs`; configured by the same `BLOGS_` variables as the TypeScript module (blogs `docs/host.md`), with `BLOGS_STATE_DIR` (retention only) on the host's local disk |
 | `bsecret` | `tm_bsecret_<crypt>` for each crypt in `BSECRET_CRYPTS` | `ls_bsecret`, and its terms route on `BSECRET_LISTEN` | `github.com/lightwebinc/bsecret/module`, registered by `modules/bsecret`; configured by the same `BSECRET_` variables as the TypeScript module (bsecret `docs/host.md`), with `BSECRET_STATE_DIR` on the host's local disk, and `BSECRET_JOURNAL_SYNC_MS`, its rows journal's group commit window (default 100 ms) |
 | `bstore` | `tm_bstore_<bucket>` for each bucket in `BSTORE_BUCKETS`, and `tm_bstoreblob_<bucket>` where `OVERLAY_TOPICS` names one (refuses everything) | `ls_bstore`, and its terms route on `BSTORE_LISTEN` (8294 on a Go host) | `github.com/lightwebinc/bstore/module`, registered by `modules/bstore`; configured by the same `BSTORE_` variables as the TypeScript module (bstore `docs/host.md`), with `BSTORE_STATE_DIR` on the host's local disk, and `BSTORE_JOURNAL_SYNC_MS`, its rows journal's group commit window (default 100 ms) |
 | `finger` | `tm_finger` | `ls_finger` (no priced class, so no terms route) | `github.com/lightwebinc/bfinger/module`, registered by `modules/finger`; no configuration (a host that mounts it must carry `tm_finger`); its index is in memory, rebuilt from the store at start |
 
-`OVERLAY_MODULES=anytx,blogs,bsecret,bstore,finger` with `OVERLAY_ANYTX_TOPICS`
-naming every carried topic but the `tm_log_`, `tm_bsecret_`, `tm_bstore_`
-and `tm_bstoreblob_` ones and `tm_finger` mounts all five. A topic anytx managed before
+`OVERLAY_MODULES=anytx,bbox,blogs,bsecret,bstore,finger` with `OVERLAY_ANYTX_TOPICS`
+naming every carried topic but the `tm_bbox_`, `tm_log_`, `tm_bsecret_`, `tm_bstore_`
+and `tm_bstoreblob_` ones and `tm_finger` mounts all six. A topic anytx managed before
 (its rows are anytx's admissions) is handed to an application module with
 `overlay-engine store drop-topic` while the engine is stopped, then levelled
 by replay through `/submit` ([storage.md](storage.md)). anytx admits every
