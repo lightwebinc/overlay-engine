@@ -190,8 +190,8 @@ func TestCheckpointInstant(t *testing.T) {
 			if res.PauseMS <= 0 || res.States["app"].Files != 2 || !res.States["gone"].Absent || res.Engine != "test" {
 				t.Fatalf("checkpoint %d: %+v", i, res)
 			}
-			if _, err := os.Stat(filepath.Join(res.Dir, stagingDir)); !os.IsNotExist(err) {
-				t.Fatalf("staging left in %s", res.Dir)
+			if _, err := os.Stat(filepath.Join(dir, StagingDir)); !os.IsNotExist(err) {
+				t.Fatalf("staging left beside the index: %v", err)
 			}
 			m, err := ReadManifest(res.Dir)
 			if err != nil || m == nil || m.States["app"].Bytes != res.States["app"].Bytes {

@@ -227,7 +227,7 @@ A checkpoint is one directory:
 | --- | --- |
 | `index/` | the index: a Pebble checkpoint (tables hard-linked, the log copied, synced), or SQLite's `VACUUM INTO index.db` |
 | `states/<name>/` | each module state directory (bbox's outpoint rows, bstore's and bsecret's rows journals and payment ledgers, blogs' retention state) |
-| `blobs/` | hard links to the blobs (blobs are immutable once written; a rewrite replaces the file, never its content) |
+| `blobs/` | hard links to the blobs (blobs are immutable once written; a rewrite replaces the file, never its content), or copies on another mount |
 | `checkpoint.json` | the manifest, written last: engine version, states and where each came from, blob files, the pause |
 
 **The index and the module state are one instant.** A module's state
@@ -243,7 +243,14 @@ because a module's state files are only ever appended to or replaced whole
 by a rename (bcommon's journals and ledgers and every module's state file
 are), so an inode's first bytes never change. The index flushes its memory
 to its files first, so the copy in the pause is links, a short log and a
-few fsyncs.
+few fsyncs. The pause's links are made in `.checkpoint-staging` beside the
+index (on the index's own mount: a link never crosses a mount, and a
+systemd unit's `ReadWritePaths` mounts each of its paths apart, so the lab
+role's backup directory is another mount than the store), then moved into
+the checkpoint after the pause, or copied when the backup directory is
+another mount. For the same reason the blob snapshot is a copy there, not
+links: about as many bytes as the blob store, each day (a backup directory
+inside the data directory's mount would make it links).
 No blob is deleted from the start of a checkpoint to its end (retention,
 the anytx prune and gc wait), so its blob snapshot holds every blob its
 index names. One checkpoint at a time.

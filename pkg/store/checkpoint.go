@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"syscall"
 	"time"
 )
 
@@ -33,16 +34,21 @@ import (
 // ledgers, the bbox, bstore, bsecret and blogs modules): the first bytes of
 // an inode never change. The pause is the index copy (the index flushes its
 // memory first, so the copy is links and a short log) and a link per state
-// file. The blob snapshot follows, outside the pause; no blob is deleted
-// until the checkpoint ends (fence), so it holds every blob the index copy
-// refers to.
+// file. Both are made in a staging directory beside the index (on its
+// mount: a link never crosses one, and a service's own bind mounts make the
+// backup directory another), then moved or copied into the checkpoint once
+// the pause is over. The blob snapshot follows, outside the pause; no blob
+// is deleted until the checkpoint ends (fence), so it holds every blob the
+// index copy refers to.
 
 // Checkpoint names.
 const (
 	ManifestFile  = "checkpoint.json"
 	StatesDir     = "states"
-	stagingDir    = ".staging"
 	manifestOneV1 = 1
+	// StagingDir is made beside the index directory (the SQLite file's
+	// directory) for the pause's links, and removed after each checkpoint.
+	StagingDir = ".checkpoint-staging"
 )
 
 // CheckpointOptions say what a checkpoint holds beside the index.
@@ -125,6 +131,20 @@ func (s *Store) checkpoint(ctx context.Context, dir string, o CheckpointOptions)
 			_ = os.RemoveAll(dir)
 		}
 	}()
+	// The pause's links are made beside the index; one checkpoint at a
+	// time, so whatever is there is a dead one's.
+	_, ipath, err := parseURL(s.indexURL)
+	if err != nil {
+		return res, err
+	}
+	stage := filepath.Join(filepath.Dir(ipath), StagingDir)
+	if err := os.RemoveAll(stage); err != nil {
+		return res, err
+	}
+	if err := os.Mkdir(stage, 0o750); err != nil {
+		return res, err
+	}
+	defer os.RemoveAll(stage)
 	// No blob is deleted from here to the end.
 	s.lk.fence.Lock()
 	defer s.lk.fence.Unlock()
@@ -140,10 +160,10 @@ func (s *Store) checkpoint(ctx context.Context, dir string, o CheckpointOptions)
 		release = o.Hold()
 	}
 	s.lk.writes.Lock()
-	err = s.Index.Checkpoint(ctx, filepath.Join(dir, "index"))
+	err = s.Index.Checkpoint(ctx, filepath.Join(stage, "index"))
 	var caps []captured
 	if err == nil {
-		caps, err = captureStates(o.States, filepath.Join(dir, stagingDir), filepath.Join(dir, StatesDir))
+		caps, err = captureStates(o.States, filepath.Join(stage, "states"), filepath.Join(dir, StatesDir))
 	}
 	s.lk.writes.Unlock()
 	if release != nil {
@@ -157,7 +177,7 @@ func (s *Store) checkpoint(ctx context.Context, dir string, o CheckpointOptions)
 	if res.States, err = finishStates(caps, o.States); err != nil {
 		return res, err
 	}
-	if err := os.RemoveAll(filepath.Join(dir, stagingDir)); err != nil {
+	if err := moveTree(filepath.Join(stage, "index"), filepath.Join(dir, "index")); err != nil {
 		return res, err
 	}
 	if o.Blobs {
@@ -308,6 +328,17 @@ func finishStates(caps []captured, states map[string]string) (map[string]StateCo
 		out[c.name] = sc
 	}
 	return out, nil
+}
+
+// moveTree renames src to dst, or copies it there when they are on two
+// mounts (the staged index into a backup directory a service mounts apart).
+func moveTree(src, dst string) error {
+	err := os.Rename(src, dst)
+	var le *os.LinkError
+	if err == nil || !errors.As(err, &le) || !errors.Is(le.Err, syscall.EXDEV) {
+		return err
+	}
+	return copyTree(src, dst, nil)
 }
 
 // copyPrefix copies the first n bytes of src (all of it when n < 0) into
