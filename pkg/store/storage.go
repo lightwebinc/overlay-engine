@@ -292,6 +292,18 @@ func (s *Store) beef(ctx context.Context, txid chainhash.Hash) (*transaction.Bee
 	return beef, nil
 }
 
+// Transaction returns a held transaction with the ancestry and proofs its
+// blob carries, or nil, nil when no blob is held (never admitted, or
+// unlinked by retention). One blob serves every topic. GASP catch-up reads it
+// so that an ancestor this host already holds is never fetched from a peer.
+func (s *Store) Transaction(ctx context.Context, txid chainhash.Hash) (*transaction.Transaction, error) {
+	beef, err := s.beef(ctx, txid)
+	if err != nil || beef == nil {
+		return nil, err
+	}
+	return beef.FindAtomicTransactionByHash(&txid), nil
+}
+
 // FindOutput returns one output, or nil, nil when absent.
 func (s *Store) FindOutput(ctx context.Context, outpoint *transaction.Outpoint, topic *string, spent *bool, includeBEEF bool) (*engine.Output, error) {
 	if outpoint == nil {

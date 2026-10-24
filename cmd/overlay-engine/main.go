@@ -90,6 +90,12 @@ func run(log *slog.Logger) error {
 		"wal_sync", cfg.WALSync, "retention_blocks", cfg.RetentionBlocks)
 	h.Start(ctx)
 	log.Info("root reconciliation from the header lane", "depth", cfg.ReconcileDepth, "every", cfg.ReconcileEvery)
+	if len(cfg.GASPPeers) > 0 {
+		log.Info("GASP catch-up: pulling from peers", "peers", cfg.GASPPeers, "every", cfg.GASPInterval,
+			"concurrency", cfg.GASPConcurrency, "shed_watch", cfg.GASPShedURL)
+	} else {
+		log.Info("GASP catch-up off: no OVERLAY_GASP_PEERS (the peer routes are still served to OVERLAY_GASP_ALLOW)")
+	}
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort(cfg.Listen, strconv.Itoa(cfg.Port)),

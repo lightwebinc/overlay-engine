@@ -6,9 +6,11 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -79,6 +81,30 @@ type Config struct {
 	// PprofListen serves net/http/pprof (with block and mutex profiling at
 	// low rates) on this loopback host:port; empty is off.
 	PprofListen string
+
+	// GASP catch-up (internal/catchup). GASPPeers are the hosts this one
+	// pulls from, as origins (http://host:port); none leaves the sync loop
+	// off, and the peer routes are still served to GASPAllow.
+	GASPPeers       []string
+	GASPInterval    time.Duration
+	GASPConcurrency int
+	// GASPAllow is who may call the peer routes: OVERLAY_GASP_ALLOW, or
+	// loopback and the peers' addresses when it is unset.
+	GASPAllow []netip.Prefix
+	// GASPServePerSec is the requests a second each allowed address may
+	// make of the peer routes (a burst of twice that); all of them together
+	// get twice the rate.
+	GASPServePerSec int
+	// GASPShedURL is the bridge's /metrics. When set, a sync round also runs
+	// right after a burst of sheds ends.
+	GASPShedURL string
+}
+
+// resolve finds a peer host's addresses, for the default allow-list.
+var resolve = func(host string) ([]netip.Addr, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 }
 
 // Load reads the environment.
@@ -191,6 +217,8 @@ func load(get func(string) string) (*Config, error) {
 		errs = append(errs, loopback(c.PprofListen, "OVERLAY_PPROF_LISTEN"))
 	}
 
+	errs = append(errs, c.loadGASP(opt))
+
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -215,6 +243,92 @@ func loopback(raw, name string) error {
 		return errf("%s %q: the host must be a loopback address (127.0.0.1, ::1 or localhost)", name, raw)
 	}
 	return nil
+}
+
+// loadGASP reads the catch-up variables (docs/configuration.md, Catch-up).
+func (c *Config) loadGASP(opt func(name, def string) string) error {
+	var errs []error
+	peers, err := list(opt("OVERLAY_GASP_PEERS", ""), "OVERLAY_GASP_PEERS")
+	errs = append(errs, err)
+	for _, p := range peers {
+		o, err := origin(p, "OVERLAY_GASP_PEERS")
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		c.GASPPeers = append(c.GASPPeers, o)
+	}
+	secs, err := uintIn(opt("OVERLAY_GASP_INTERVAL_SECONDS", "60"), "OVERLAY_GASP_INTERVAL_SECONDS", 5, 86400)
+	errs = append(errs, err)
+	c.GASPInterval = time.Duration(secs) * time.Second
+	n, err := uintIn(opt("OVERLAY_GASP_CONCURRENCY", "4"), "OVERLAY_GASP_CONCURRENCY", 1, 64)
+	errs = append(errs, err)
+	c.GASPConcurrency = int(n) //nolint:gosec // bounded above
+	n, err = uintIn(opt("OVERLAY_GASP_SERVE_PER_SEC", "2000"), "OVERLAY_GASP_SERVE_PER_SEC", 1, 1_000_000)
+	errs = append(errs, err)
+	c.GASPServePerSec = int(n) //nolint:gosec // bounded above
+	if raw := opt("OVERLAY_GASP_SHED_URL", ""); raw != "" {
+		u, perr := url.Parse(raw)
+		if perr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, errf("OVERLAY_GASP_SHED_URL %q is not an http(s) URL of the bridge's /metrics", raw))
+		}
+		c.GASPShedURL = raw
+	}
+	allow, err := list(opt("OVERLAY_GASP_ALLOW", ""), "OVERLAY_GASP_ALLOW")
+	errs = append(errs, err)
+	if len(allow) > 0 {
+		for _, a := range allow {
+			p, err := prefix(a)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			c.GASPAllow = append(c.GASPAllow, p)
+		}
+		return errors.Join(errs...)
+	}
+	// Unset: loopback, and every address a peer's host has.
+	c.GASPAllow = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}
+	for _, o := range c.GASPPeers {
+		u, _ := url.Parse(o)
+		host := u.Hostname()
+		if a, err := netip.ParseAddr(host); err == nil {
+			c.GASPAllow = append(c.GASPAllow, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+			continue
+		}
+		addrs, err := resolve(host)
+		if err != nil || len(addrs) == 0 {
+			errs = append(errs, errf("OVERLAY_GASP_PEERS names %s, which does not resolve: name the peer by address or set OVERLAY_GASP_ALLOW", host))
+			continue
+		}
+		for _, a := range addrs {
+			c.GASPAllow = append(c.GASPAllow, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// origin checks a peer origin, http(s)://host[:port] with no path, and
+// returns it without a trailing slash: the GASP client appends the route.
+func origin(raw, name string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", errf("%s entry %q is not an origin (http://host:port, no path)", name, raw)
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+// prefix reads an address or a CIDR prefix of OVERLAY_GASP_ALLOW.
+func prefix(raw string) (netip.Prefix, error) {
+	if p, err := netip.ParsePrefix(raw); err == nil {
+		return p.Masked(), nil
+	}
+	if a, err := netip.ParseAddr(raw); err == nil {
+		a = a.Unmap()
+		return netip.PrefixFrom(a, a.BitLen()), nil
+	}
+	return netip.Prefix{}, errf("OVERLAY_GASP_ALLOW entry %q is not an address or a prefix", raw)
 }
 
 // storeURL checks a scheme:///absolute/path store URL.

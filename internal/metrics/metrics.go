@@ -101,7 +101,25 @@ type Metrics struct {
 	RetentionBytes      prometheus.Counter
 	RetentionCandidates prometheus.Gauge
 	Checkpoints         *prometheus.CounterVec
+
+	// GASP catch-up (internal/catchup). PresetGASP creates the per-peer and
+	// per-topic series once the peers and the topics GASP carries are known.
+	GASPSyncs   *prometheus.CounterVec
+	GASPObjects *prometheus.CounterVec
+	GASPNodes   *prometheus.CounterVec
+	GASPServed  *prometheus.CounterVec
+	GASPSync    prometheus.Histogram
+	GASPPeers   prometheus.Gauge
 }
+
+// GASP results: the result label values of overlay_go_gasp_syncs_total,
+// overlay_go_gasp_objects_total and overlay_go_gasp_served_total.
+var (
+	GASPSyncResults   = []string{"ok", "incomplete", "peer-error", "error"}
+	GASPObjectResults = []string{"admitted", "duplicate", "refused", "retry", "failed", "skipped"}
+	GASPRoutes        = []string{"sync", "node"}
+	GASPServedResults = []string{"ok", "malformed", "unknown-topic", "replay-only", "not-found", "forbidden", "limited", "error"}
+)
 
 // Store operation names, the op label of overlay_go_store_op_seconds.
 var storeOps = []string{"blob_put", "blob_get", "insert", "get", "by_txid", "scan", "delete", "spend", "consumed_by",
@@ -168,12 +186,31 @@ func New(topics []string) *Metrics {
 	m.Checkpoints = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_checkpoints_total",
 		Help: "Index checkpoints (backups) written, by result (ok, error)."}, []string{"result"})
 
+	m.GASPSyncs = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "gasp_syncs_total",
+		Help: "GASP pulls of one topic from one peer, by peer and result: ok (every output the peer listed since the cursor is held or decided, the cursor moved to the last), incomplete (an object got no verdict now; the cursor holds before it and the next round retries), peer-error (the peer's list could not be read), error (this host's cursor could not be read or written)."}, []string{"peer", "result"})
+	m.GASPObjects = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "gasp_objects_total",
+		Help: "Missing transactions a GASP pull replayed through the admission path, by topic and result: admitted (at least one output admitted), duplicate (the topic already applied it), refused (a verdict: SPV, the fee floor, the BEEF, or the topic manager admitted nothing), retry (no verdict now: chain tracker, storage or the peer; not counted toward a skip), failed (an error that may not clear: the manager raised, the peer answered 4xx or a node that does not match), skipped (failed in consecutive rounds until the cursor passed it)."}, []string{"topic", "result"})
+	m.GASPNodes = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "gasp_nodes_fetched_total",
+		Help: "GASP nodes (transactions) fetched from a peer with /requestForeignGASPNode: missing transactions and the unproven ancestors this host did not already hold."}, []string{"peer"})
+	m.GASPServed = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "gasp_served_total",
+		Help: "GASP peer routes answered, by route (sync = /requestSyncResponse, node = /requestForeignGASPNode) and result (ok, malformed, unknown-topic, replay-only, not-found, forbidden: caller not in OVERLAY_GASP_ALLOW, limited: request budget, error)."}, []string{"route", "result"})
+	m.GASPSync = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "gasp_sync_seconds",
+		Help: "Time of one GASP pull of one topic from one peer, every page and replay included.", Buckets: prometheus.ExponentialBuckets(0.001, 4, 12)})
+	m.GASPPeers = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "gasp_peers",
+		Help: "Peers this host pulls from (OVERLAY_GASP_PEERS); 0 is no catch-up."})
+
 	for _, c := range []prometheus.Collector{m.Submits, m.TopicSubmits, m.Admissions, m.TopicFailures, m.Lookups, m.Verify,
 		m.Stage, m.Admission, m.ObjectTransactions, m.ObjectInputs, m.ObjectDepth, m.Ready, m.ReconcileTip,
 		m.Reconciles, m.BuildInfo, m.Duplicates,
 		m.StoreInfo, m.StoreOps, m.StoreWALSyncs, m.StoreWALSync, m.RetentionRuns, m.RetentionRun, m.RetentionUnlinked,
-		m.RetentionBytes, m.RetentionCandidates, m.Checkpoints} {
+		m.RetentionBytes, m.RetentionCandidates, m.Checkpoints,
+		m.GASPSyncs, m.GASPObjects, m.GASPNodes, m.GASPServed, m.GASPSync, m.GASPPeers} {
 		f(c)
+	}
+	for _, route := range GASPRoutes {
+		for _, r := range GASPServedResults {
+			m.GASPServed.WithLabelValues(route, r)
+		}
 	}
 	for _, op := range storeOps {
 		m.StoreOps.WithLabelValues(op)
@@ -222,6 +259,23 @@ func (m *Metrics) PresetModules(modules []string) {
 		}
 		for _, r := range submitResults {
 			m.Admission.WithLabelValues(r, mod)
+		}
+	}
+}
+
+// PresetGASP creates the catch-up series of every peer and every topic GASP
+// carries at zero, so an alert or a rate reads them before the first event.
+func (m *Metrics) PresetGASP(peers, topics []string) {
+	m.GASPPeers.Set(float64(len(peers)))
+	for _, p := range peers {
+		m.GASPNodes.WithLabelValues(p)
+		for _, r := range GASPSyncResults {
+			m.GASPSyncs.WithLabelValues(p, r)
+		}
+	}
+	for _, t := range topics {
+		for _, r := range GASPObjectResults {
+			m.GASPObjects.WithLabelValues(t, r)
 		}
 	}
 }

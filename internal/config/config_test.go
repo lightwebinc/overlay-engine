@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -120,4 +122,84 @@ func TestPprofListen(t *testing.T) {
 			t.Errorf("%s: %q %v", addr, c.PprofListen, err)
 		}
 	}
+}
+
+func TestGASP(t *testing.T) {
+	c, err := load(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.GASPPeers) != 0 || c.GASPInterval != time.Minute || c.GASPConcurrency != 4 || c.GASPServePerSec != 2000 || c.GASPShedURL != "" {
+		t.Fatalf("defaults: %+v", c)
+	}
+	if len(c.GASPAllow) != 2 || !c.GASPAllow[0].Contains(netip.MustParseAddr("127.0.0.1")) || !c.GASPAllow[1].Contains(netip.IPv6Loopback()) {
+		t.Fatalf("default allow: %v", c.GASPAllow)
+	}
+
+	orig := resolve
+	t.Cleanup(func() { resolve = orig })
+	resolve = func(host string) ([]netip.Addr, error) {
+		if host == "peer.lab" {
+			return []netip.Addr{netip.MustParseAddr("192.0.2.30")}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	m := base()
+	m["OVERLAY_GASP_PEERS"] = "http://192.0.2.23:8280/, http://peer.lab:8280"
+	m["OVERLAY_GASP_INTERVAL_SECONDS"] = "30"
+	m["OVERLAY_GASP_CONCURRENCY"] = "8"
+	m["OVERLAY_GASP_SHED_URL"] = "http://127.0.0.1:9179/metrics"
+	if c, err = load(env(m)); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(c.GASPPeers, ",") != "http://192.0.2.23:8280,http://peer.lab:8280" || c.GASPInterval != 30*time.Second || c.GASPConcurrency != 8 {
+		t.Fatalf("peers: %+v", c)
+	}
+	for _, a := range []string{"127.0.0.1", "192.0.2.23", "192.0.2.30"} {
+		if !allowed(c.GASPAllow, a) {
+			t.Errorf("%s not allowed: %v", a, c.GASPAllow)
+		}
+	}
+	if allowed(c.GASPAllow, "192.0.2.24") {
+		t.Errorf("a stranger allowed: %v", c.GASPAllow)
+	}
+
+	// An explicit list replaces the default, loopback included.
+	m["OVERLAY_GASP_ALLOW"] = "192.0.2.0/28, 2001:db8::7"
+	if c, err = load(env(m)); err != nil {
+		t.Fatal(err)
+	}
+	if !allowed(c.GASPAllow, "192.0.2.9") || !allowed(c.GASPAllow, "2001:db8::7") || allowed(c.GASPAllow, "127.0.0.1") || allowed(c.GASPAllow, "192.0.2.23") {
+		t.Fatalf("explicit allow: %v", c.GASPAllow)
+	}
+
+	for name, over := range map[string]map[string]string{
+		"peer with a path":   {"OVERLAY_GASP_PEERS": "http://192.0.2.23:8280/api/v1"},
+		"peer not http":      {"OVERLAY_GASP_PEERS": "tcp://192.0.2.23:8280"},
+		"peer repeated":      {"OVERLAY_GASP_PEERS": "http://192.0.2.23:8280,http://192.0.2.23:8280"},
+		"peer unresolvable":  {"OVERLAY_GASP_PEERS": "http://nowhere.lab:8280"},
+		"interval too short": {"OVERLAY_GASP_INTERVAL_SECONDS": "1"},
+		"no concurrency":     {"OVERLAY_GASP_CONCURRENCY": "0"},
+		"bad allow":          {"OVERLAY_GASP_ALLOW": "lab-3"},
+		"bad shed url":       {"OVERLAY_GASP_SHED_URL": "127.0.0.1:9179"},
+		"no serve rate":      {"OVERLAY_GASP_SERVE_PER_SEC": "0"},
+	} {
+		m := base()
+		for k, v := range over {
+			m[k] = v
+		}
+		if _, err := load(env(m)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func allowed(ps []netip.Prefix, addr string) bool {
+	a := netip.MustParseAddr(addr)
+	for _, p := range ps {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }

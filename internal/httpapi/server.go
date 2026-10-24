@@ -9,8 +9,11 @@
 //
 //	POST /admin/checkpoint  store backup, loopback callers only (see docs/storage.md)
 //
-// Both are mounted at the ROOT, as the released Express server does. GASP
-// peer routes and the TypeScript host's other /admin routes are not served.
+//	POST /requestSyncResponse, POST /requestForeignGASPNode
+//	               the GASP peer routes (internal/catchup), to the configured peers
+//
+// All are mounted at the ROOT, as the released Express server does. The
+// TypeScript host's other /admin routes are not served.
 package httpapi
 
 import (
@@ -64,6 +67,9 @@ type Deps struct {
 	// Nil leaves POST /admin/checkpoint unserved. The route answers loopback
 	// callers only: the backup timer on the host, never a remote client.
 	Checkpoint func(ctx context.Context, name string) (string, error)
+	// GASP mounts the GASP peer routes (internal/catchup Server); nil leaves
+	// them unserved.
+	GASP interface{ Register(mux *http.ServeMux) }
 }
 
 // Handler builds the mux.
@@ -86,6 +92,9 @@ func Handler(d Deps) http.Handler {
 	mux.HandleFunc("POST /lookup", func(w http.ResponseWriter, r *http.Request) { lookupRoute(d, w, r) })
 	if d.Checkpoint != nil {
 		mux.HandleFunc("POST /admin/checkpoint", func(w http.ResponseWriter, r *http.Request) { checkpointRoute(d, w, r) })
+	}
+	if d.GASP != nil {
+		d.GASP.Register(mux)
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})

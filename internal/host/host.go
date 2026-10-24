@@ -1,7 +1,8 @@
 // Package host wires the whole Go overlay host: storage, chain tracker,
 // modules, the engine, the pipeline, readiness, root reconciliation,
-// retention and the HTTP surface. The binary and the integration test both
-// build it here, so the test exercises exactly what runs.
+// retention, GASP catch-up and the HTTP surface. The binary and the
+// integration test both build it here, so the test exercises exactly what
+// runs.
 package host
 
 import (
@@ -17,7 +18,9 @@ import (
 	"time"
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
+	"github.com/lightwebinc/bcommon/termsroute"
 
+	"github.com/lightwebinc/overlay-engine/internal/catchup"
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/httpapi"
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
@@ -39,6 +42,9 @@ type Host struct {
 	Pipeline *pipeline.Pipeline
 	Metrics  *metrics.Metrics
 	Tracker  *tracker.Bridge
+	// Syncer is the GASP catch-up (internal/catchup); it pulls only with
+	// peers configured.
+	Syncer *catchup.Syncer
 
 	cfg        *config.Config
 	reconciler *reconcile.Reconciler
@@ -129,8 +135,35 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, log: log}
 	h.reconciler = &reconcile.Reconciler{Headers: trk, Storage: st, Topics: cfg.Topics, Depth: cfg.ReconcileDepth,
 		Every: cfg.ReconcileEvery, Metrics: m, Log: log}
+
+	// GASP catch-up: every carried topic but the replay-only ones, pulled
+	// from the configured peers and served to the allowed callers.
+	gaspTopics, replay := catchup.Topics(cfg.Topics)
+	for t, rule := range replay {
+		log.Info("GASP never carries this topic: caught up by its application's replay", "topic", t, "rule", rule)
+	}
+	perSec := cfg.GASPServePerSec
+	if perSec <= 0 {
+		perSec = 2000 // OVERLAY_GASP_SERVE_PER_SEC's default
+	}
+	budget, err := termsroute.NewHandshakeBudget(termsroute.BudgetConfig{
+		PerSec: float64(2 * perSec), Burst: 4 * perSec, PerAddressPerSec: float64(perSec), AddressBurst: 2 * perSec,
+	}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: GASP request budget: %w", ErrAssert, err)
+	}
+	m.PresetGASP(cfg.GASPPeers, gaspTopics)
+	log.Info("GASP topics", "carried", len(gaspTopics), "replay_only", len(replay), "allow", cfg.GASPAllow)
+	h.Syncer = catchup.NewSyncer(catchup.Options{
+		Peers: cfg.GASPPeers, Topics: gaspTopics, Interval: cfg.GASPInterval, Concurrency: cfg.GASPConcurrency,
+		Store: st, Held: st.Transaction, Submit: pipe, Client: catchup.NewClient(30 * time.Second),
+		Ready: h.ready.Load, Metrics: m, Log: log,
+	})
+	m.Reg.MustRegister(h.Syncer)
 	deps := httpapi.Deps{
 		Submit: pipe, Lookup: eng, Topics: cfg.Topics, Ready: h.ready.Load, Metrics: m, Log: log,
+		GASP: &catchup.Server{Engine: eng, Store: st, Carried: cfg.Topics, Topics: gaspTopics, Allow: cfg.GASPAllow,
+			Budget: budget, Metrics: m, Log: log},
 	}
 	if cfg.BackupDir != "" {
 		deps.Checkpoint = h.Checkpoint
@@ -157,8 +190,8 @@ func (h *Host) Checkpoint(ctx context.Context, name string) (string, error) {
 	return dir, nil
 }
 
-// Start runs readiness probing, root reconciliation and retention until
-// ctx ends.
+// Start runs readiness probing, root reconciliation, retention and GASP
+// catch-up until ctx ends.
 func (h *Host) Start(ctx context.Context) {
 	h.Probe(ctx)
 	go func() {
@@ -175,6 +208,13 @@ func (h *Host) Start(ctx context.Context) {
 	}()
 	go h.reconciler.Run(ctx)
 	go h.Store.RunRetention(ctx, h.Tracker, h.cfg.RetentionBlocks, h.cfg.RetentionEvery, h.log)
+	if len(h.cfg.GASPPeers) > 0 {
+		go h.Syncer.Run(ctx)
+		if h.cfg.GASPShedURL != "" {
+			w := &catchup.ShedWatch{URL: h.cfg.GASPShedURL, Every: 10 * time.Second, Log: h.log}
+			go w.Run(ctx, h.Syncer.Trigger)
+		}
+	}
 }
 
 // Probe re-checks readiness: storage and the chain tracker both answer.
