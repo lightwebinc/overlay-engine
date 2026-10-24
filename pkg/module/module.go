@@ -159,6 +159,10 @@ type Mounted struct {
 	// Restorers are the mounted lookup services that rebuild an index at
 	// startup, by name. Restore runs them.
 	Restorers map[string]bmodule.Restorer
+	// RestoreTopics are, by restorer name, the topics its module manages:
+	// the rows Restore hands it. None (a module that manages no topic) is
+	// every carried topic.
+	RestoreTopics map[string][]string
 	// Replayers are, by topic, the replayer of the module that manages the
 	// topic: its lookup service that is a bcommon module.Replayer (the
 	// first by name, if it has two). Catch-up asks it for the topics GASP
@@ -195,8 +199,8 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 	}
 	out := &Mounted{
 		TopicManagers: map[string]engine.TopicManager{}, LookupServices: map[string]engine.LookupService{},
-		Owner: map[string]string{}, Restorers: map[string]bmodule.Restorer{}, Replayers: map[string]bmodule.Replayer{},
-		Prechecks: map[string]Prechecker{},
+		Owner: map[string]string{}, Restorers: map[string]bmodule.Restorer{}, RestoreTopics: map[string][]string{},
+		Replayers: map[string]bmodule.Replayer{}, Prechecks: map[string]Prechecker{},
 	}
 	for _, name := range names {
 		mu.Lock()
@@ -252,6 +256,12 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 			out.Owner[ls] = name
 			if r, ok := svc.(bmodule.Restorer); ok {
 				out.Restorers[ls] = r
+				own := make([]string, 0, len(mod.Topics))
+				for topic := range mod.Topics {
+					own = append(own, topic)
+				}
+				sort.Strings(own)
+				out.RestoreTopics[ls] = own
 			}
 		}
 	}
@@ -264,15 +274,32 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 }
 
 // Restore hands every mounted Restorer the host's unspent rows on the
-// carried topics, with the storage seam the contract allows, and returns the
-// count each indexed. It runs before the engine serves, as the TypeScript
-// host's restore does. A service that fails is the host failing to start.
+// topics its module manages (RestoreTopics), with the storage seam the
+// contract allows, and returns the count each indexed. It runs before the
+// engine serves, as the TypeScript host's restore does; a topic no restorer
+// reads (anytx's load topics) is never read. Every module filters the rows
+// it is handed by its own topics and reads anything else through the seam,
+// so handing it only its own changes nothing but the time a start takes.
+// A service that fails is the host failing to start.
 func (mt *Mounted) Restore(ctx context.Context, h Host) (map[string]int, error) {
 	if len(mt.Restorers) == 0 {
 		return nil, nil
 	}
-	var rows []bmodule.Output
+	read := map[string]bool{}
+	for name := range mt.Restorers {
+		own := mt.RestoreTopics[name]
+		if len(own) == 0 {
+			own = h.Topics
+		}
+		for _, t := range own {
+			read[t] = true
+		}
+	}
+	byTopic := map[string][]bmodule.Output{}
 	for _, topic := range h.Topics {
+		if !read[topic] {
+			continue
+		}
 		var since float64
 		for {
 			outs, err := h.Storage.FindUTXOsForTopic(ctx, topic, since, restorePage, true)
@@ -284,10 +311,10 @@ func (mt *Mounted) Restore(ctx context.Context, h Host) (map[string]int, error) 
 				if err != nil {
 					return nil, fmt.Errorf("restore: %s %s: %w", topic, o.Outpoint.String(), err)
 				}
-				rows = append(rows, *row)
-				if o.Score > since {
-					since = o.Score
-				}
+				byTopic[topic] = append(byTopic[topic], *row)
+				// The next page starts past this row: a page is from its
+				// score inclusive, and scores are whole microseconds.
+				since = max(since, o.Score+1)
 			}
 			if len(outs) < restorePage {
 				break
@@ -297,6 +324,16 @@ func (mt *Mounted) Restore(ctx context.Context, h Host) (map[string]int, error) 
 	counts := make(map[string]int, len(mt.Restorers))
 	seam := &restoreStorage{st: h.Storage}
 	for name, r := range mt.Restorers {
+		own := map[string]bool{}
+		for _, t := range mt.RestoreTopics[name] {
+			own[t] = true
+		}
+		var rows []bmodule.Output
+		for _, topic := range h.Topics { // the carried order, as before
+			if len(own) == 0 || own[topic] {
+				rows = append(rows, byTopic[topic]...)
+			}
+		}
 		n, err := r.Restore(ctx, rows, seam)
 		if err != nil {
 			return nil, fmt.Errorf("restore %s: %w", name, err)

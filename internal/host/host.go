@@ -108,12 +108,16 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	m.PresetModules(cfg.Modules)
 	// A lookup service that keeps its own index rebuilds it from the
 	// unspent rows before the engine serves (the TypeScript host's restore).
+	t0 := time.Now()
 	restored, err := mounted.Restore(context.Background(), module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log, Background: bg})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
 	}
 	for name, n := range restored {
-		log.Info("restored", "lookup", name, "outputs", n)
+		log.Info("restored", "lookup", name, "outputs", n, "topics", len(mounted.RestoreTopics[name]))
+	}
+	if len(restored) > 0 {
+		log.Info("module restore done", "lookups", len(restored), "took", time.Since(t0).Round(time.Millisecond))
 	}
 	sync := make(map[string]engine.SyncConfiguration, len(cfg.Topics))
 	for _, t := range cfg.Topics {

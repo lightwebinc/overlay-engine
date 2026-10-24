@@ -33,7 +33,10 @@ a `bmodule.Host` instead and registers through `module.Adapt`. Optional
 members of the TypeScript contract are optional interfaces here, asserted
 by the adapter: `InputIdentifier` (needed inputs), `SpendListener`,
 `RetentionListener` and `Restorer` (an index rebuilt at startup from the
-host's unspent rows, run by `Mounted.Restore` before the engine serves). A
+host's unspent rows on the topics its module manages, run by
+`Mounted.Restore` before the engine serves; a topic no restorer reads, such
+as anytx's load topics, is never read at start, and a module that manages
+no topic is handed every carried topic's rows). A
 lookup service's `AdmissionMode` and `SpendNotificationMode` say which shape
 the adapter hands it; the engine itself always hands Atomic BEEF.
 
@@ -63,8 +66,10 @@ Rules a module keeps:
   would need a hook of its own first.
 - The engine runs its ordinary path over `pkg/store` (ruling R-h), so every
   admitted output reaches `OutputAdmittedByTopic` as Atomic BEEF, and a
-  `Restorer` is handed the unspent rows before the engine serves (the outbox
-  note of go-engine-migration.md §13 belonged to the MongoDB skeleton).
+  `Restorer` is handed the unspent rows of its module's topics before the
+  engine serves (the outbox note of go-engine-migration.md §13 belonged to
+  the MongoDB skeleton). Anything else it needs at restore (a spent funding
+  output, another topic's row) it reads through the seam's `FindOutput`.
 - An object catch-up brings from a peer ([catch-up.md](catch-up.md)) takes
   the same path: the manager sees it as a submission (the bytes in
   `Submission(ctx)` are the transaction with the ancestry SPV needs, as
