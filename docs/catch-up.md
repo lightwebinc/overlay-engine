@@ -59,6 +59,7 @@ one pull at a time.
 | `retry` | no verdict now: the chain tracker, storage or the peer did not answer | holds; next round |
 | `failed` | an error that may not clear: the manager raised, the peer answered 4xx or a node that is not the transaction asked for | holds; next round |
 | `skipped` | failed five rounds in a row, or no verdict for sixty | passes (logged) |
+| `expired` | older than the topic's anytx retention keeps (`OVERLAY_ANYTX_KEEP_HOURS`, the peer's score against the cut): never fetched, since the retention would prune it again (storage.md, "Retention of anytx topics") | passes |
 
 One object cannot hold a topic's cursor for ever, and an outage of the chain
 tracker does not skip anything for an hour.
@@ -191,7 +192,9 @@ Answers and refusals: [configuration.md](configuration.md), "Responses".
 - A lasting `failed` or `retry` on one topic: the log line `GASP: object not
   caught up this round` names the transaction and the error.
 - The cursors live in the index: a store restored from a checkpoint pulls
-  from the checkpoint's cursors, and a new store from the beginning. A
+  from the checkpoint's cursors (storage.md, "Backup and restore"), and a
+  new store from the beginning; on a topic the anytx retention prunes,
+  never further back than it keeps. A
   topic dropped with `store drop-topic` keeps its cursors, so the peers
   refill only the output each cursor sits on; to re-level a topic by replay,
   turn catch-up off on that host for the drop and the replay (no

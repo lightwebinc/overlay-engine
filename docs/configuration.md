@@ -22,6 +22,10 @@ value stops the host with exit status 2 before the port opens.
 | `OVERLAY_STORE_RETENTION_BLOCKS` | `0` (off) | Unlink the BEEF of transactions spent and proven this many blocks below the tip. |
 | `OVERLAY_STORE_RETENTION_INTERVAL_SECONDS` | `3600` | Retention pass interval. |
 | `OVERLAY_STORE_BACKUP_DIR` | unset | Absolute directory `POST /admin/checkpoint` (loopback only) writes checkpoints under; unset leaves the route unserved. |
+| `OVERLAY_STATE_DIRS` | each mounted module's `<MODULE>_STATE_DIR` | The module state directories a checkpoint copies at the instant of the index and `store restore` puts back with it ([storage.md](storage.md), "Backup and restore"): `name=/abs/dir,...`, or `none`. They must not overlap each other, the store or the backup directory. |
+| `OVERLAY_ANYTX_KEEP_TOPICS` | `tm_lab_*` | Globs naming the topics the anytx retention prunes; only topics anytx manages ([storage.md](storage.md), "Retention of anytx topics"). |
+| `OVERLAY_ANYTX_KEEP_HOURS` | `24` | How long such a topic keeps a row after its admission (0 to 87600); 0 turns the retention off. Catch-up never pulls a peer's output older than that on those topics. |
+| `OVERLAY_ANYTX_PRUNE_INTERVAL_SECONDS` | `3600` | Retention pass interval (60 to 86400), the first pass one interval after start. |
 | `OVERLAY_CHAIN_TRACKER_URL` | required | overlay-bridge header API origin, for example `http://127.0.0.1:9178`. |
 | `OVERLAY_CHAIN_NETWORK` | `main` | `main`, `test` or `all` (every script rule active from block 0: a regtest-style chain such as the lab's). |
 | `OVERLAY_GENESIS_HASH` | main/test genesis | Required for `all`. Scopes the store: an index created for another genesis refuses to open. |
@@ -56,14 +60,20 @@ value stops the host with exit status 2 before the port opens.
 | | 500 | Anything else from the engine or storage |
 | `POST /lookup` | 200 | `{type: "output-list", outputs: [{beef: [bytes], outputIndex}]}` (BEEF as a JSON byte array, as the TypeScript engine sends it) or `{type: "freeform", result}` |
 | | 400 / 413 | Malformed question, unknown service, lookup error / question over 64 KiB |
-| `POST /admin/checkpoint` | 200 | `{"name": "<one path component>"}` from loopback: `{"dir": ...}` written under `OVERLAY_STORE_BACKUP_DIR` |
+| `POST /admin/checkpoint` | 200 | `{"name": "<one path component>", "blobs": true}` from loopback (`blobs` defaults to true): the manifest with its `dir`, written under `OVERLAY_STORE_BACKUP_DIR` (`pause_ms`: admissions held) |
 | | 403 / 400 / 500 | Not loopback / bad name / the checkpoint failed |
+| `POST /admin/gc` | 200 | `{"dry_run": bool, "rowless": bool}` from loopback: what `store gc` found and removed, per class |
+| `POST /admin/prune` | 200 | `{"dry_run": bool, "keep_hours": n}` from loopback: a pass of the anytx retention now (`keep_hours` above 0 replaces the configured keep for this pass) |
+| | 400 | The retention is off (no topic, or `OVERLAY_ANYTX_KEEP_HOURS` 0), or a bad `keep_hours` |
+| `GET /admin/stats` | 200 | From loopback: the store's counts per topic, transactions, blobs held, applied records; `?files=1` walks the blob files too |
+| `/admin/gc`, `/admin/prune`, `/admin/stats` | 403 / 409 / 500 | Not loopback / a maintenance pass (block retention, the anytx retention, gc) is running: ask again when it ends / it failed (`{"error", "result"}`: what it did before the error) |
 | `POST /requestSyncResponse` | 200 | GASP list ([catch-up.md](catch-up.md)): header `x-bsv-topic`, body `{version, since, limit}` (limit 0 or over 10000 is 10000); answers `{UTXOList: [{txid, outputIndex, score}], since}`, the topic's unspent outputs with `score >= since`, in score order |
 | `POST /requestForeignGASPNode` | 200 | GASP node: body `{graphID: "<txid>.<vout>", txid, outputIndex, metadata}`, `x-bsv-topic` optional (the TypeScript client sends none: the first topic holding `graphID` answers); answers `{graphID, rawTx, outputIndex, proof?}`, `rawTx` and `proof` (BRC-74) as hex |
 | | 400 | Malformed body, a topic not carried, a replay-only topic, an output not held |
 | | 403 / 413 / 429 + `Retry-After` / 500 | Caller not in `OVERLAY_GASP_ALLOW` / body over 64 KiB / request budget spent / storage failed |
 
 Differences from the TypeScript host: engine and storage failures are 500 or
-503 rather than 400; the GASP routes also answer 403 and 429; the other
-`/admin/*` routes are not served (catch-up runs on its own schedule, so there
-is no `/admin/startGASPSync`).
+503 rather than 400; the GASP routes also answer 403 and 429; the
+TypeScript host's `/admin/*` routes are not served (catch-up runs on its own
+schedule, so there is no `/admin/startGASPSync`); this host's own `/admin`
+routes above answer loopback callers only.

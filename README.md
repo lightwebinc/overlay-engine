@@ -32,7 +32,7 @@ make integration      # the whole host end to end, file-backed store, no daemon
 ```
 
 - [docs/configuration.md](docs/configuration.md): environment, ports, responses
-- [docs/storage.md](docs/storage.md): the store, durability, retention, backup, the CLI
+- [docs/storage.md](docs/storage.md): the store, durability, retention (by block depth, and of anytx topics), checkpoints with the modules' state and restore, gc, the CLI
 - [docs/catch-up.md](docs/catch-up.md): GASP catch-up between hosts, what it carries and never carries
 - [docs/metrics.md](docs/metrics.md): `overlay_go_*`, R1 to R3, storage, catch-up
 - [docs/modules.md](docs/modules.md): writing a topic manager / lookup module

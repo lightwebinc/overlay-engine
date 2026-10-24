@@ -52,6 +52,15 @@ Rules a module keeps:
   `Host.Go`: its context ends when the host closes, and the host waits for
   it (at most 10 s) before it closes the store, so no tick reaches a closed
   index.
+- State a module keeps beside the store lives in one directory, named by
+  `<MODULE>_STATE_DIR` (or listed in `OVERLAY_STATE_DIRS`), whose files are
+  only ever appended to or replaced whole by a rename (a journal, a ledger,
+  a state file written to a temporary name and renamed): a checkpoint takes
+  each file's length at the instant of the index and copies that many
+  bytes, which is exact only for such files, and `store restore` puts the
+  directory back with the index (storage.md, "Backup and restore"). Every
+  module mounted today keeps the rule; a module that rewrote a file in place
+  would need a hook of its own first.
 - The engine runs its ordinary path over `pkg/store` (ruling R-h), so every
   admitted output reaches `OutputAdmittedByTopic` as Atomic BEEF, and a
   `Restorer` is handed the unspent rows before the engine serves (the outbox

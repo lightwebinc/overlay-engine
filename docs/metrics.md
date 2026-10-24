@@ -71,11 +71,19 @@ the counters):
 | `overlay_go_store_info` | `index`, `blobs` | Always 1; the backends opened (`pebble` or `sqlite`, `file`) |
 | `overlay_go_store_op_seconds` | `op` | Histogram per store operation: `blob_put`, `blob_get`, `insert`, `get`, `by_txid`, `scan`, `delete`, `spend`, `consumed_by`, `update_beef`, `block_height`, `applied`, `applied_exists`, `reconcile`, `checkpoint` |
 | `overlay_go_store_wal_syncs_total`, `overlay_go_store_wal_sync_seconds` | | Write-ahead log syncs: one per timer tick that followed a write (`OVERLAY_STORE_WAL_SYNC_MS`), or one per batch at 0 |
-| `overlay_go_store_retention_runs_total` | `result` = ok, error | Retention passes |
+| `overlay_go_store_retention_runs_total` | `result` = ok, error | Block retention passes |
 | `overlay_go_store_retention_run_seconds` | | Time of one pass |
 | `overlay_go_store_retention_blobs_unlinked_total`, `overlay_go_store_retention_bytes_unlinked_total` | | Blobs and bytes unlinked: the transaction spent and proven at least N blocks below the tip; index rows stay |
 | `overlay_go_store_retention_candidates` | | Transactions whose outputs are all spent and whose blob is still held after the last pass (not yet deep enough, or retention off) |
-| `overlay_go_store_checkpoints_total` | `result` = ok, error | Checkpoints written through `/admin/checkpoint` or the CLI on a live store |
+| `overlay_go_store_checkpoints_total` | `result` = ok, error | Checkpoints (the index, the module state directories, the blobs) written through `/admin/checkpoint` or the CLI |
+| `overlay_go_store_checkpoint_pause_seconds` | | Histogram: how long a checkpoint held admissions and every other index write (in-flight admissions leaving the engine, the index copy, a link per state file) |
+| `overlay_go_store_prune_runs_total` | `result` = ok, error | Passes of the anytx retention (`OVERLAY_ANYTX_KEEP_HOURS`), timed and asked |
+| `overlay_go_store_prune_run_seconds` | | Time of one pass, its rests between batches included |
+| `overlay_go_store_pruned_outputs_total`, `overlay_go_store_pruned_applied_total` | `topic` | Output rows and applied records the retention removed |
+| `overlay_go_store_pruned_transactions_total`, `overlay_go_store_pruned_blob_bytes_total` | | Transactions forgotten (nothing left referring to them: meta and blob removed) and the blob bytes |
+| `overlay_go_store_prune_oldest_seconds` | `topic` | Age of the oldest row a pruned topic holds after the last pass (0: none); stays under the keep while the retention keeps up |
+| `overlay_go_store_gc_runs_total` | `mode` = dry-run, delete; `result` = ok, error | `store gc` runs |
+| `overlay_go_store_gc_removed_total`, `overlay_go_store_gc_bytes_total` | `class` = dropped, rowless, unreferenced, meta, temp | What gc removed (storage.md, "store gc") |
 
 ## Profiling
 
@@ -98,7 +106,7 @@ at zero from start.
 | Family | Labels | Meaning |
 | --- | --- | --- |
 | `overlay_go_gasp_syncs_total` | `peer`, `result` = ok, incomplete, peer-error, error | Pulls of one topic from one peer: `ok` every listed output held or decided and the cursor at the end; `incomplete` an object got no verdict, the cursor holds before it; `peer-error` the list could not be read; `error` this host's cursor could not be read or written |
-| `overlay_go_gasp_objects_total` | `topic`, `result` = admitted, duplicate, refused, retry, failed, skipped | Missing transactions replayed through the admission path (catch-up.md, "A pull"). They also count in `overlay_go_submits_total`, `overlay_go_admissions_total` and the stage histograms, like any submission |
+| `overlay_go_gasp_objects_total` | `topic`, `result` = admitted, duplicate, refused, retry, failed, skipped, expired | Missing transactions replayed through the admission path (catch-up.md, "A pull"). They also count in `overlay_go_submits_total`, `overlay_go_admissions_total` and the stage histograms, like any submission; `expired` ones (older than the topic's anytx retention keeps) are never fetched |
 | `overlay_go_gasp_nodes_fetched_total` | `peer` | Nodes (transactions) fetched from a peer: missing transactions and the unproven ancestors this host did not hold |
 | `overlay_go_gasp_sync_lag_seconds` | `topic`, `peer` | Seconds since the last pull of the topic from the peer that ended `ok` (since start before the first): the bound on how long a missing object stays missing |
 | `overlay_go_gasp_sync_seconds` | | Histogram: one pull, every page and replay included |

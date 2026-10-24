@@ -29,8 +29,9 @@ orderings: `(topic, spent, score)` for `FindUTXOsForTopic`, `txid`,
 Per transaction: whether the blob is held and its size, whether every row is
 spent, and, once the engine has removed its rows, the height they were proven
 at and the chain height at removal (both for retention). Plus the applied
-markers `(txid, topic)`, GASP interactions, and a scope record (network and
-genesis hash). **An index created for another genesis refuses to open**: a
+markers `(txid, topic)` with the time each was written (from v0.12.0; the
+anytx retention reads it), GASP interactions, and a scope record (network
+and genesis hash). **An index created for another genesis refuses to open**: a
 lab genesis reset means a fresh store, never a mixed one.
 
 Blobs: `<root>/ab/cd/<txid>.beef`, the txid in display hex, Atomic BEEF of
@@ -68,7 +69,8 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
   lock, one fsync per mined bstore object). The engine starts a module's
   background work on a context that never ends, so at exit the last
   window's lines are left in the page cache: written, not lost to a process
-  exit, only to a power loss.
+  exit, only to a power loss. A checkpoint copies these directories at the
+  instant it copies the index ("Backup and restore").
 
 ## Packed blobs (design, not built)
 
@@ -102,14 +104,11 @@ file store stays the default until it has run on the lab:
   end are dropped (the object is missing, recovered from the plane or a peer,
   as a torn file is today).
 - **Delete and gc.** `Delete` removes the location; the bytes become dead.
-  A background pass (and `store gc` on a stopped engine) totals the live
-  bytes per sealed segment from the locations, rewrites the live records of
-  a segment below 50% live into the active segment, moves their locations,
-  syncs, then unlinks the old segment. The same pass removes blobs no
-  transaction row claims (unreferenced) and, with `-dropped`, blobs of
-  transactions whose every row the engine or `drop-topic` removed (the
-  step-load leftovers; retention covers them only with
-  `OVERLAY_STORE_RETENTION_BLOCKS` set).
+  A background pass totals the live bytes per sealed segment from the
+  locations, rewrites the live records of a segment below 50% live into the
+  active segment, moves their locations, syncs, then unlinks the old
+  segment. Deciding which blobs are dead is `store gc`'s, built for the file
+  store (section "store gc"); the pack adds only the compaction.
 - **Snapshot.** A checkpoint of `locs`, hard links to the sealed segments and
   a copy of the active one up to its synced length.
 - **Migration.** `store pack-blobs <from> <to>` on a stopped engine copies a
@@ -120,7 +119,7 @@ microseconds), and 2 to 3 times less disk. Effort: the pack, its recovery and
 gc with tests, and the migration command; no change to the index or the
 engine.
 
-## Retention
+## Block retention
 
 `OVERLAY_STORE_RETENTION_BLOCKS=N` (default 0, off) runs a pass every
 `OVERLAY_STORE_RETENTION_INTERVAL_SECONDS` that unlinks the blob of every
@@ -132,10 +131,84 @@ transaction that is spent and proven at least N blocks below the tip:
   unless the manager retains it): the removed rows were validated at such a
   height, or were removed when the chain was already at such a height.
 
-Index rows are never removed by retention. An output whose blob is gone is
-still found, still reports spent and its proof state, and answers a lookup
-with BEEF without bytes, as upstream does for an absent blob. Metrics:
+Index rows are never removed by it. An output whose blob is gone is still
+found, still reports spent and its proof state, and answers a lookup with
+BEEF without bytes, as upstream does for an absent blob. Each candidate is
+decided again under its transaction's lock before its blob goes (an
+admission may have given it a fresh unspent row since the listing). Metrics:
 `overlay_go_store_retention_*` (docs/metrics.md).
+
+## Retention of anytx topics
+
+Topics the reference module `anytx` manages (the lab's load topics
+`tm_lab_*`) have no application to drop what nobody needs any more, so the
+engine does what the TypeScript host's lab prune does (`overlay-lab-prune`,
+24 hours): what such a topic admitted longer ago than it keeps goes.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `OVERLAY_ANYTX_KEEP_TOPICS` | `tm_lab_*` | Globs (`*`, `?`, `[...]`) naming the topics. Only topics anytx manages are pruned: a topic another module manages is logged at start and left to that module's own retention (bstore's, blogs', bbox's, bsecret's). |
+| `OVERLAY_ANYTX_KEEP_HOURS` | `24` | How long a row is kept after its admission (its score). 0 turns the retention off. |
+| `OVERLAY_ANYTX_PRUNE_INTERVAL_SECONDS` | `3600` | A pass every interval, the first one interval after start. |
+
+A pass, per topic: every output row admitted before the cut (spent or
+not), oldest first; the topic's applied record of each transaction none of
+whose rows is left in the topic; and, once no row and no applied record of
+a transaction is left in any topic, its meta and its blob. A transaction
+another topic still holds or applied keeps its blob. Then the topic's
+applied records older than the cut whose rows went before (the engine
+removed them as spent, or none was admitted); a record written before
+v0.12.0 has no time and counts as older than any. A transaction offered
+again after its records went is decided afresh, as on the TypeScript host.
+
+Online, in batches of 512 rows: each transaction's rows, records and meta
+in one index batch under its lock (the admission path waits at most for
+that batch), the index synced before the batch's blobs are unlinked (a power
+loss never leaves a row without its blob), each blob checked again under its
+lock (an admission that wrote it again keeps it); between batches the pass
+rests as long as the batch took.
+
+Catch-up never pulls back what the retention dropped: a peer's output older
+than the cut (its score, microseconds) is passed as `expired` and never
+fetched (catch-up.md). A peer lists only outputs past this host's cursor
+for it, so a row pruned here is offered again only by a peer whose cursor
+is older than the keep.
+
+Run a pass now, or see what it would remove, with `store prune` (below);
+`-keep-hours N` keeps N hours for that pass only (an operator's cleanup of a
+load test's residue; run it on every host).
+
+Metrics: `overlay_go_store_prune_*` and `overlay_go_store_pruned_*`
+(docs/metrics.md).
+
+## store gc
+
+Blobs and metas no row refers to any more: what `drop-topic`, a module's
+drops or a crash between a blob and its rows leave. `store gc` runs online
+(`-engine http://127.0.0.1:8280`, the engine's `POST /admin/gc`) or on a
+stopped engine's store, in batches, and reads before it removes:
+
+| Class | What | Removed |
+| --- | --- | --- |
+| `dropped` | a transaction no row and no applied record of any topic refers to | its meta and its blob |
+| `rowless` | a transaction no row refers to that an applied record still names (the engine removed its spent rows, or no topic admitted any output of it) | counted; with `-rowless` its blob (the applied records and the meta stay, so a duplicate is still answered as one); otherwise block retention's |
+| `unreferenced` | a blob file no meta claims | the file |
+| `meta` | a blobless meta nothing refers to (block retention took the blob) | the meta |
+| `temp` | a temporary file of a write whose process died, older than an hour | the file |
+| `protected` | a rowless transaction a held row names as ancillary | kept |
+
+`-dry-run` counts each class and its bytes and removes nothing. A run
+prints the same table with what it removed.
+
+Online is safe beside admissions and catch-up: each removal is decided
+again under the transaction's lock, which an admission holds from its blob
+to its rows; the index batch that removes a meta checks again that nothing
+refers to the transaction; the index is synced before the batch's files go,
+and each file is checked again under its lock. No blob goes while a
+checkpoint runs. Between batches gc rests as long as the batch took. Online
+was chosen over offline because the checks it needs are the ones the
+retention passes already take, and a stopped engine is an outage of its
+host. `drop-topic` leaves its blobs to gc.
 
 ## Reorg bookkeeping
 
@@ -148,36 +221,78 @@ the MongoDB store, these states now change.
 
 ## Backup and restore
 
-A checkpoint is a consistent copy of the index (Pebble checkpoint with the
-WAL flushed; SQLite `VACUUM INTO`) under `<dir>/index`, plus a hard-linked
-snapshot of the blobs under `<dir>/blobs` (blobs are immutable once written;
-a rewrite replaces the file, never its content, so links are safe).
+A checkpoint is one directory:
 
-- Running engine: `overlay-engine store checkpoint -engine http://127.0.0.1:8280 <name>`
+| Path | What |
+| --- | --- |
+| `index/` | the index: a Pebble checkpoint (tables hard-linked, the log copied, synced), or SQLite's `VACUUM INTO index.db` |
+| `states/<name>/` | each module state directory (bbox's outpoint rows, bstore's and bsecret's rows journals and payment ledgers, blogs' retention state) |
+| `blobs/` | hard links to the blobs (blobs are immutable once written; a rewrite replaces the file, never its content) |
+| `checkpoint.json` | the manifest, written last: engine version, states and where each came from, blob files, the pause |
+
+**The index and the module state are one instant.** A module's state
+belongs with the index it was written against (bbox keeps outpoint rows the
+store does not, for the host's life; a restore that paired an old index with
+today's rows would answer from both). So the checkpoint holds admissions at
+the engine's door (those inside leave first; parsing and verification go on,
+an object waits in the `lock` stage) and every other index write (a module's
+background drops, reconciliation, catch-up cursors), copies the index,
+hard-links each state file and takes its length, and releases. Each state
+file's content up to that length is then copied out of the link: exact,
+because a module's state files are only ever appended to or replaced whole
+by a rename (bcommon's journals and ledgers and every module's state file
+are), so an inode's first bytes never change. The index flushes its memory
+to its files first, so the copy in the pause is links, a short log and a
+few fsyncs.
+No blob is deleted from the start of a checkpoint to its end (retention,
+the anytx prune and gc wait), so its blob snapshot holds every blob its
+index names. One checkpoint at a time.
+
+The state directories are `OVERLAY_STATE_DIRS` (`name=/abs/dir,...`, or
+`none`) or, unset, the `<MODULE>_STATE_DIR` of each mounted module that sets
+one (`BBOX_STATE_DIR` for `bbox` ...); finger and anytx keep none. They must
+not overlap each other, the store or the backup directory.
+
+- Running engine: `overlay-engine store checkpoint -engine http://127.0.0.1:8280 <name> [-no-blobs]`
   asks the engine (`POST /admin/checkpoint`, loopback callers only) to write
-  `OVERLAY_STORE_BACKUP_DIR/<name>`. The lab role runs this from a daily timer
-  and keeps the last seven.
-- Stopped engine: `overlay-engine store checkpoint <dir>` opens the store
-  directly (`-no-blobs` for the index alone).
-- Restore: stop the engine, point `OVERLAY_STORE_INDEX` at `<dir>/index`
-  (`<dir>/index/index.db` for SQLite) and `OVERLAY_STORE_BLOBS` at
-  `<dir>/blobs`, or copy them into place, and start: the first catch-up pull
-  brings what the peers admitted after the backup (the cursors are restored
-  with it, so the pull starts where the backup's did), except on the
-  replay-only topics.
+  `OVERLAY_STORE_BACKUP_DIR/<name>` and prints the pause. The lab role runs
+  this from a daily timer and keeps the last seven.
+- Stopped engine: `overlay-engine store checkpoint <dir> [-no-blobs]` opens
+  the store directly (the state directories from the environment).
+- **Restore** (engine stopped): `overlay-engine store restore <dir> -yes`,
+  with the engine's environment (`set -a; . /etc/overlay-engine.env`), as
+  the engine's user or root (root gives the files the checkpoint's owner).
+  It moves the index and each state directory in place aside
+  (`<path>.pre-restore-<UTC stamp>`), copies the checkpoint's in (Pebble
+  tables hard-linked), and links back every blob of the checkpoint the blob
+  store lacks (blobs written since stay; gc removes those no row refers
+  to). A module's payment ledger (`payments.jsonl`, `unsettleable.jsonl`)
+  records money received, not overlay state: the live one is kept when it
+  continues the checkpoint's, so a restore never forgets a payment; one
+  that does not is left in the moved-aside directory with a warning. Start
+  the engine: catch-up brings what the peers admitted since (the cursors are
+  the checkpoint's), ordered replay the chain applications' topics. Remove
+  the moved-aside copies once it serves. A checkpoint written before
+  v0.12.0 has no manifest and no state: restore puts back the index and the
+  blobs and says so.
 
 ## The store CLI
 
 `overlay-engine store` reads `OVERLAY_STORE_INDEX` and `OVERLAY_STORE_BLOBS`
 from the environment (`set -a; . /etc/overlay-engine.env`) or `-index` and
-`-blobs`. A running engine holds the Pebble index locked; stop it first for
-anything but a `-engine` checkpoint.
+`-blobs`, and the module state directories as the engine does. A running
+engine holds the Pebble index locked: stop it first, or ask it with
+`-engine http://127.0.0.1:8280` (its `/admin` routes, loopback callers only)
+for `stats`, `checkpoint`, `gc` and `prune`.
 
 | Command | What |
 | --- | --- |
-| `stats` | Backend, scope, rows and unspent per topic, transactions and blobs held, retention candidates, applied markers, blob files and bytes |
+| `stats [-files] [-engine URL]` | Backend, scope, rows and unspent per topic, transactions and blobs held, retention candidates, applied records; the blob files and their bytes (direct, or online with `-files`) |
 | `get <txid.vout> [-beef]` | The row in every topic, the transaction's meta, the BEEF as hex |
 | `scan <topic> [-since N] [-limit N] [-spent]` | Unspent (or spent) rows in score order; `-all` every row in key order |
 | `check` | Index against blobs: a row whose blob is absent or whose transaction row is absent fails the check; an unreferenced blob is reported |
-| `checkpoint <dir> [-engine URL] [-no-blobs]` | See above |
-| `drop-topic <topic> -yes` | Forgets a topic: every row of it, spent or not, and every applied record, so that objects replayed through `/submit` are decided afresh. For handing a topic from one module to another (from anytx to the application's module, before the replay that levels the module's index); blobs, transaction meta and the topic's GASP cursors stay (catch-up.md, "Operating it"). Engine stopped |
+| `checkpoint <dir> [-no-blobs]`, `checkpoint <name> -engine URL [-no-blobs]` | See "Backup and restore" |
+| `restore <dir> -yes` | See "Backup and restore". Engine stopped |
+| `gc [-dry-run] [-rowless] [-engine URL]` | See "store gc" |
+| `prune [-dry-run] [-keep-hours N] [-engine URL]` | A pass of the anytx retention now (direct: anytx's topics from `OVERLAY_ANYTX_TOPICS`, or `OVERLAY_TOPICS` when anytx is the only module) |
+| `drop-topic <topic> -yes` | Forgets a topic: every row of it, spent or not, and every applied record, so that objects replayed through `/submit` are decided afresh. For handing a topic from one module to another (from anytx to the application's module, before the replay that levels the module's index); the topic's GASP cursors stay (catch-up.md, "Operating it"), and its blobs and metas until `store gc`. Engine stopped |
