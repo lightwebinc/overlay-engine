@@ -235,7 +235,7 @@ A checkpoint is one directory:
 | --- | --- |
 | `index/` | the index: a Pebble checkpoint (tables hard-linked, the log copied, synced), or SQLite's `VACUUM INTO index.db` |
 | `states/<name>/` | each module state directory (bbox's outpoint rows, bstore's and bsecret's rows journals and payment ledgers, blogs' retention state) |
-| `blobs/` | hard links to the blobs (blobs are immutable once written; a rewrite replaces the file, never its content), or copies on another mount |
+| `blobs/` | hard links to the blobs (blobs are immutable once written; a rewrite replaces the file, never its content), or copies on another mount; only the shard directories that hold a blob (a directory cannot be linked, and a store's 65,536 empty ones would cost 268 MB in every checkpoint) |
 | `checkpoint.json` | the manifest, written last: engine version, states and where each came from, blob files, the pause |
 
 **The index and the module state are one instant.** A module's state
@@ -261,12 +261,13 @@ none longer, and the client's p99 stayed 1.5 ms. After a 540,000-object step-loa
 with the index's compactions running: 77 ms on lab-2 a minute after it, 67
 ms on lab-3 seven minutes after (the pause's fsyncs share the disk). The pause's links are made in `.checkpoint-staging` beside the
 index (on the index's own mount: a link never crosses a mount, and a
-systemd unit's `ReadWritePaths` mounts each of its paths apart, so the lab
-role's backup directory is another mount than the store), then moved into
-the checkpoint after the pause, or copied when the backup directory is
-another mount. For the same reason the blob snapshot is a copy there, not
-links: about as many bytes as the blob store, each day (a backup directory
-inside the data directory's mount would make it links).
+systemd unit's `ReadWritePaths` mounts each of its paths apart), then moved
+into the checkpoint after the pause, or copied when the backup directory is
+another mount. For the same reason a blob snapshot into another mount is a
+copy, about as many bytes as the blob store, each day: keep the backup
+directory inside the store's mount (the lab role keeps it under the data
+directory, `/scratch/overlay-engine/backups`, since 2026-10-24) and the
+tables and blobs are hard links.
 No blob is deleted from the start of a checkpoint to its end (retention,
 the anytx prune and gc wait), so its blob snapshot holds every blob its
 index names. One checkpoint at a time.

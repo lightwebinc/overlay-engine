@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -159,6 +160,33 @@ func TestFileBlobs(t *testing.T) {
 	n := 0
 	if err := b.Walk(ctx, func(_ chainhash.Hash, _ int64) error { n++; return nil }); err != nil || n != 1 {
 		t.Fatalf("walk: %d %v", n, err)
+	}
+	// A snapshot holds the blob, linked, and only the shard directories
+	// that hold one; a temporary file is left out.
+	for i := 0; i < 50; i++ {
+		_ = os.MkdirAll(filepath.Join(dir, fmt.Sprintf("%02x", i), "00"), 0o750) // empty shards
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), tmpPrefix+"x"), []byte("half"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(t.TempDir(), "snap")
+	if n, err := b.Snapshot(ctx, snap); err != nil || n != 1 {
+		t.Fatalf("snapshot: %d %v", n, err)
+	}
+	dirs, files := 0, 0
+	_ = filepath.WalkDir(snap, func(_ string, d fs.DirEntry, _ error) error {
+		if d.IsDir() {
+			dirs++
+		} else {
+			files++
+		}
+		return nil
+	})
+	if dirs != 3 || files != 1 {
+		t.Fatalf("snapshot holds %d directories and %d files, want 3 and 1", dirs, files)
+	}
+	if st, err := os.Stat(filepath.Join(snap, h.String()[:2], h.String()[2:4], h.String()+blobExt)); err != nil || st.Sys().(*syscall.Stat_t).Nlink < 2 {
+		t.Fatalf("the blob is not linked: %v", err)
 	}
 	if err := b.Delete(ctx, h); err != nil {
 		t.Fatal(err)

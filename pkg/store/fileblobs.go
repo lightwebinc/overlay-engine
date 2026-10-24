@@ -140,11 +140,17 @@ func (f *fileBlobs) Walk(ctx context.Context, fn func(txid chainhash.Hash, size 
 
 // Snapshot hard-links every blob into dir (blobs are immutable once written;
 // a rewrite replaces the file, never its content), copying where a link is
-// refused (another filesystem), and answers how many it took.
+// refused (another filesystem), and answers how many it took. It makes only
+// the shard directories that hold a blob: a directory cannot be linked, and
+// the 65,536 empty ones of a store would cost 4 KB each in every snapshot.
 func (f *fileBlobs) Snapshot(ctx context.Context, dir string) (int, error) {
 	if err := ensureAbsent(dir); err != nil {
 		return 0, err
 	}
+	if err := os.Mkdir(dir, 0o750); err != nil {
+		return 0, err
+	}
+	made := map[string]bool{dir: true}
 	n := 0
 	err := filepath.WalkDir(f.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -153,16 +159,19 @@ func (f *fileBlobs) Snapshot(ctx context.Context, dir string) (int, error) {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), blobExt) || strings.HasPrefix(d.Name(), tmpPrefix) {
+			return nil
+		}
 		rel, rerr := filepath.Rel(f.root, path)
 		if rerr != nil {
 			return rerr
 		}
 		dst := filepath.Join(dir, rel)
-		if d.IsDir() {
-			return os.MkdirAll(dst, 0o750)
-		}
-		if !strings.HasSuffix(d.Name(), blobExt) || strings.HasPrefix(d.Name(), ".tmp-") {
-			return nil
+		if parent := filepath.Dir(dst); !made[parent] {
+			if err := os.MkdirAll(parent, 0o750); err != nil {
+				return err
+			}
+			made[parent] = true
 		}
 		lerr := os.Link(path, dst)
 		if lerr != nil && !errors.Is(lerr, fs.ErrNotExist) {
