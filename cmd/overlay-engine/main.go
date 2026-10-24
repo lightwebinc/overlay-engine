@@ -34,6 +34,7 @@ import (
 	_ "github.com/lightwebinc/overlay-engine/modules/anytx"
 	_ "github.com/lightwebinc/overlay-engine/modules/bbox"
 	_ "github.com/lightwebinc/overlay-engine/modules/blogs"
+	_ "github.com/lightwebinc/overlay-engine/modules/borg"
 	_ "github.com/lightwebinc/overlay-engine/modules/bsecret"
 	_ "github.com/lightwebinc/overlay-engine/modules/bstore"
 	_ "github.com/lightwebinc/overlay-engine/modules/finger"

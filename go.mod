@@ -7,9 +7,10 @@ require (
 	github.com/bsv-blockchain/go-sdk v1.7.3
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.6.5-0.20261024064455-a5e56223b661
-	github.com/lightwebinc/bcommon v0.32.0
+	github.com/lightwebinc/bcommon v0.32.1
 	github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1
 	github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2
+	github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad
 	github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef
 	github.com/lightwebinc/bstore v0.10.4-0.20261024160729-8e06f4cce482
 	github.com/lightwebinc/overlay-bridge v0.8.0

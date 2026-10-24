@@ -71,12 +71,14 @@ github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/lightwebinc/bbox v0.6.5-0.20261024064455-a5e56223b661 h1:GYxLiTc6h+T7muOV2wn2VGUTkQZWmF0SsivKJ/5r/AQ=
 github.com/lightwebinc/bbox v0.6.5-0.20261024064455-a5e56223b661/go.mod h1:3oDYGbyPR3n7MAqrt6ugEHmGS2Zpc/qhePm9NZB5Rbc=
-github.com/lightwebinc/bcommon v0.32.0 h1:EdfiW23sFhcDPKJDepHJCy6X99rhHcZ/dgJpt4gVFXI=
-github.com/lightwebinc/bcommon v0.32.0/go.mod h1:zKxutPEFyCCjjyT9jn89M2FTFQkl5PAKx3zrFEzsYI4=
+github.com/lightwebinc/bcommon v0.32.1 h1:LWado2XqFG7x+ZW83qTzznHIo377B0igy601eUxEUvg=
+github.com/lightwebinc/bcommon v0.32.1/go.mod h1:zKxutPEFyCCjjyT9jn89M2FTFQkl5PAKx3zrFEzsYI4=
 github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1 h1:NkFVI3tzsTUfJbZSIZqskGPhNsKB8QdtjQ3XyFajw3k=
 github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1/go.mod h1:lnKqbwa465hCQzLmrfPmoZDud2gw6cCLgamCjgKRLrM=
 github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2 h1:yo9mF1IbazBV8iOzxoFvgN+Lm6gxSM62OBuu/kAofG0=
 github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2/go.mod h1:W/In4B8jFen6v7PaUHMrsecDXrI0t2RWBB9MTNHpdrA=
+github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad h1:Nrjf5Xu3LG1qwXkNy5Ghgq8+DDjo/hbOOeoRC8xenUc=
+github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad/go.mod h1:phrD6LSN+qWxfTxRXcmnDb1Pe3+i06mTpaic7QYVB0Q=
 github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef h1:H7KUxP5DtsBT9yf0LBQQGDwNoV0JgPL4JHAX57bIEWs=
 github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef/go.mod h1:IP8Sfq4SPowfhi/fpkeAHblFmNLDaeNiM5pYzgE9r/U=
 github.com/lightwebinc/bstore v0.10.4-0.20261024160729-8e06f4cce482 h1:VVTFYDglnG/3V8pah+Do1Yvxgd9BoczH2u0arhqO9tg=
