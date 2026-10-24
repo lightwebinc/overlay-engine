@@ -241,9 +241,9 @@ hard-links each state file and takes its length, and releases. Each state
 file's content up to that length is then copied out of the link: exact,
 because a module's state files are only ever appended to or replaced whole
 by a rename (bcommon's journals and ledgers and every module's state file
-are), so an inode's first bytes never change. The index flushes its memory
-to its files first, so the copy in the pause is links, a short log and a
-few fsyncs. The pause's links are made in `.checkpoint-staging` beside the
+are), so an inode's first bytes never change. Pebble flushes its memory
+to its files first, so its copy in the pause is links, a short log and a
+few fsyncs (SQLite's `VACUUM INTO` copies the whole index in the pause). The pause's links are made in `.checkpoint-staging` beside the
 index (on the index's own mount: a link never crosses a mount, and a
 systemd unit's `ReadWritePaths` mounts each of its paths apart, so the lab
 role's backup directory is another mount than the store), then moved into
