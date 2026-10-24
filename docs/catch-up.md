@@ -142,9 +142,10 @@ under a successor the plane already delivered stays unspent in the index,
 as it does on the TypeScript host).
 
 Cost: a walk with nothing missing asks a few questions per chain and one
-per held record of the keyed phases (on the lab, about a hundred per
-bucket and peer); the round budget bounds a large topic, whose walk then
-spans rounds.
+per held record of the keyed phases; the round budget bounds a large topic,
+whose walk then spans rounds. On the lab (v0.9.1, six topics: two bsecret
+crypts, four bstore buckets) a round asks each peer 177 questions, about 30
+a topic, and a topic's walk from a peer takes about 18 ms.
 
 ## Limits
 
