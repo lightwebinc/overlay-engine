@@ -308,6 +308,7 @@ func (s *Syncer) Pull(ctx context.Context, topic, peer string) Tally {
 		return tally
 	}
 	remote := engine.NewOverlayGASPRemote(peer, topic, s.o.Client, s.o.Concurrency)
+	proven := newProvenCache()
 	for {
 		resp, err := remote.GetInitialResponse(ctx, &gasp.InitialRequest{Version: 1, Since: cursor, Limit: s.o.PageLimit})
 		if err != nil {
@@ -319,7 +320,7 @@ func (s *Syncer) Pull(ctx context.Context, topic, peer string) Tally {
 		if len(list) == 0 {
 			return tally
 		}
-		next, complete, err := s.page(ctx, remote, topic, peer, cursor, list, &tally)
+		next, complete, err := s.page(ctx, remote, proven, topic, peer, cursor, list, &tally)
 		if err != nil {
 			result = "error"
 			s.o.Log.Warn("GASP: page failed", "topic", topic, "peer", peer, "err", err)
@@ -411,7 +412,7 @@ type missingTx struct {
 // one it spends that the same page brings: admitted after its spender, the
 // spent output would stay unspent here. A transaction that spends an
 // output of one that got no verdict waits for the next round.
-func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, topic, peer string, cursor float64, list []*gasp.Output, tally *Tally) (float64, bool, error) {
+func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, proven *provenCache, topic, peer string, cursor float64, list []*gasp.Output, tally *Tally) (float64, bool, error) {
 	outpoints := make([]*transaction.Outpoint, len(list))
 	for i, o := range list {
 		outpoints[i] = o.Outpoint()
@@ -456,7 +457,7 @@ func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, top
 		wg.Add(1)
 		go func(m *missingTx) {
 			defer func() { <-sem; wg.Done() }()
-			s.fetch(ctx, remote, topic, peer, m)
+			s.fetch(ctx, remote, proven, topic, peer, m)
 		}(m)
 	}
 	wg.Wait()
@@ -499,7 +500,7 @@ func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, top
 
 // fetch assembles one missing transaction with the ancestry SPV needs, unless
 // the topic holds it already.
-func (s *Syncer) fetch(ctx context.Context, remote *engine.OverlayGASPRemote, topic, peer string, m *missingTx) {
+func (s *Syncer) fetch(ctx context.Context, remote *engine.OverlayGASPRemote, proven *provenCache, topic, peer string, m *missingTx) {
 	// The topic may hold the transaction already (the lane delivered it
 	// since the page was read, or this host decided it before): nothing to
 	// fetch.
@@ -512,7 +513,7 @@ func (s *Syncer) fetch(ctx context.Context, remote *engine.OverlayGASPRemote, to
 		m.early = duplicate
 		return
 	}
-	g := &graph{s: s, remote: remote, peer: peer, root: m.outs[0], have: map[chainhash.Hash]*transaction.Transaction{}}
+	g := &graph{s: s, remote: remote, peer: peer, root: m.outs[0], have: map[chainhash.Hash]*transaction.Transaction{}, proven: proven}
 	tx, err := g.resolve(ctx, m.outs[0])
 	m.nodes = g.fetched
 	if err != nil {

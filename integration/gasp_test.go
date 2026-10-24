@@ -140,12 +140,15 @@ func TestGASPCatchUp(t *testing.T) {
 	if tally.Pulls != 2 || tally.Results["ok"] != 2 || tally.Objects["admitted"] != 5 || tally.Missing != 6 {
 		t.Fatalf("round: %+v", tally)
 	}
-	// s1 and its source, c and its source, k (tm_a), the chain and its three
-	// ancestors (tm_b): 9 nodes. k's parent s0 and, on tm_b, c itself are
-	// b's own by then, read from its blobs.
-	if tally.Nodes != 9 {
-		t.Fatalf("nodes fetched: %d, want 9 (held ancestors are not fetched)", tally.Nodes)
+	// s1, c and k (tm_a) and the chain with its two unproven ancestors
+	// (tm_b), plus the source, proven, which s1, c and the chain spend: once
+	// per pull from the cache, twice when s1's and c's graphs ask for it at
+	// the same moment. 8 or 9 nodes. k's parent s0 and, on tm_b, c itself
+	// are b's own by then, read from its blobs.
+	if tally.Nodes < 8 || tally.Nodes > 9 {
+		t.Fatalf("nodes fetched: %d, want 8 or 9 (held ancestors are not fetched)", tally.Nodes)
 	}
+	nodes := fmt.Sprint(tally.Nodes)
 	for _, topic := range topics {
 		if ua, ub := utxos(t, a, topic), utxos(t, b, topic); !slices.Equal(ua, ub) {
 			t.Fatalf("%s after the pull:\na %v\nb %v", topic, ua, ub)
@@ -157,10 +160,10 @@ func TestGASPCatchUp(t *testing.T) {
 	if got := metric(t, b, `overlay_go_gasp_objects_total{result="admitted",topic="tm_a"}`); got != "3" {
 		t.Fatalf("admitted on tm_a: %s", got)
 	}
-	if got := metric(t, b, `overlay_go_gasp_nodes_fetched_total{peer="`+a.srv.URL+`"}`); got != "9" {
+	if got := metric(t, b, `overlay_go_gasp_nodes_fetched_total{peer="`+a.srv.URL+`"}`); got != nodes {
 		t.Fatalf("nodes metric: %s", got)
 	}
-	if got := metric(t, a, `overlay_go_gasp_served_total{result="ok",route="node"}`); got != "9" {
+	if got := metric(t, a, `overlay_go_gasp_served_total{result="ok",route="node"}`); got != nodes {
 		t.Fatalf("a served nodes: %s", got)
 	}
 	cursor, err := b.h.Store.GetLastInteraction(t.Context(), a.srv.URL, "tm_a")

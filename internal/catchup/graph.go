@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/gasp"
@@ -59,7 +60,43 @@ type graph struct {
 	peer    string
 	root    transaction.Outpoint
 	have    map[chainhash.Hash]*transaction.Transaction
+	proven  *provenCache
 	fetched int
+}
+
+// provenCache keeps the proven nodes one pull fetched, by txid: objects that
+// spend one funding transaction (a wallet's change, a corpus) would each
+// fetch it again. It keeps the node, not the transaction: every graph parses
+// its own copy, since assembling a BEEF merges proofs of one block into the
+// first transaction's path.
+type provenCache struct {
+	mu sync.Mutex
+	m  map[chainhash.Hash]*gasp.Node
+}
+
+// maxProven bounds a pull's cache.
+const maxProven = 10_000
+
+func newProvenCache() *provenCache { return &provenCache{m: map[chainhash.Hash]*gasp.Node{}} }
+
+func (c *provenCache) get(txid chainhash.Hash) *gasp.Node {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.m[txid]
+}
+
+func (c *provenCache) put(txid chainhash.Hash, n *gasp.Node) {
+	if c == nil || len(n.Proof) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.m) < maxProven {
+		c.m[txid] = n
+	}
 }
 
 func (g *graph) resolve(ctx context.Context, op transaction.Outpoint) (*transaction.Transaction, error) {
@@ -76,19 +113,25 @@ func (g *graph) resolve(ctx context.Context, op transaction.Outpoint) (*transact
 			return tx, nil
 		}
 	}
-	if g.fetched >= g.s.o.MaxNodes {
-		return nil, permanent(fmt.Errorf("%w (%d)", ErrGraphTooLarge, g.s.o.MaxNodes))
+	node := g.proven.get(op.Txid)
+	if node == nil {
+		if g.fetched >= g.s.o.MaxNodes {
+			return nil, permanent(fmt.Errorf("%w (%d)", ErrGraphTooLarge, g.s.o.MaxNodes))
+		}
+		root := g.root
+		var err error
+		if node, err = g.remote.RequestNode(ctx, &root, &op, true); err != nil {
+			return nil, fmt.Errorf("node %s: %w", op.String(), err)
+		}
+		g.fetched++
+		g.s.o.Metrics.GASPNodes.WithLabelValues(g.peer).Inc()
 	}
-	root := g.root
-	node, err := g.remote.RequestNode(ctx, &root, &op, true)
-	if err != nil {
-		return nil, fmt.Errorf("node %s: %w", op.String(), err)
-	}
-	g.fetched++
-	g.s.o.Metrics.GASPNodes.WithLabelValues(g.peer).Inc()
 	tx, err := nodeTx(node, op)
 	if err != nil {
 		return nil, permanent(err)
+	}
+	if tx.MerklePath != nil {
+		g.proven.put(op.Txid, node)
 	}
 	g.have[op.Txid] = tx
 	if tx.MerklePath != nil {
