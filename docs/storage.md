@@ -166,7 +166,9 @@ in one index batch under its lock (the admission path waits at most for
 that batch), the index synced before the batch's blobs are unlinked (a power
 loss never leaves a row without its blob), each blob checked again under its
 lock (an admission that wrote it again keeps it); between batches the pass
-rests as long as the batch took.
+rests as long as the batch took (at most a second). On the lab (v0.12.0,
+2026-10-24) a pass over 219,294 rows of 217,794 transactions took 37 s per
+host, rests included.
 
 Catch-up never pulls back what the retention dropped: a peer's output older
 than the cut (its score, microseconds) is passed as `expired` and never
@@ -205,10 +207,16 @@ again under the transaction's lock, which an admission holds from its blob
 to its rows; the index batch that removes a meta checks again that nothing
 refers to the transaction; the index is synced before the batch's files go,
 and each file is checked again under its lock. No blob goes while a
-checkpoint runs. Between batches gc rests as long as the batch took. Online
+checkpoint runs. Between batches gc rests as long as the batch took (at
+most a second). Online
 was chosen over offline because the checks it needs are the ones the
 retention passes already take, and a stopped engine is an outage of its
-host. `drop-topic` leaves its blobs to gc.
+host. `drop-topic` leaves its blobs to gc. On the lab (v0.12.0, 2026-10-24,
+the residue of dropped load-test buckets and topics): 0.94 to 1.29 million
+`dropped` transactions per host, 1.7 to 2.5 GB of BEEF, removed in 136 to
+187 s, rests included; a dry run 19 to 30 s. With the anytx retention's
+pass after it, each host's blob files went from 5.0 to 6.5 GB on disk to
+272 MB, the 65,536 empty shard directories of the layout.
 
 ## Reorg bookkeeping
 
@@ -243,7 +251,15 @@ because a module's state files are only ever appended to or replaced whole
 by a rename (bcommon's journals and ledgers and every module's state file
 are), so an inode's first bytes never change. Pebble flushes its memory
 to its files first, so its copy in the pause is links, a short log and a
-few fsyncs (SQLite's `VACUUM INTO` copies the whole index in the pause). The pause's links are made in `.checkpoint-staging` beside the
+few fsyncs (SQLite's `VACUUM INTO` copies the whole index in the pause).
+On the lab (v0.12.0, 2026-10-24; Pebble indexes of 149 to 192 MB, three
+module state directories of two files each) the pause was 13 to 17 ms at
+idle. Under load (a scratch engine on lab-4 seeded with its 183 MB index,
+a checkpoint every 10 s): 15 to 17 ms at 500 admissions/s and 16 to 20 ms
+at 1,000/s; over 90,000 admissions 0.07% waited 10 to 25 ms at the door and
+none longer, and the client's p99 stayed 1.5 ms. After a 540,000-object step-load,
+with the index's compactions running: 77 ms on lab-2 a minute after it, 67
+ms on lab-3 seven minutes after (the pause's fsyncs share the disk). The pause's links are made in `.checkpoint-staging` beside the
 index (on the index's own mount: a link never crosses a mount, and a
 systemd unit's `ReadWritePaths` mounts each of its paths apart, so the lab
 role's backup directory is another mount than the store), then moved into
@@ -290,7 +306,11 @@ from the environment (`set -a; . /etc/overlay-engine.env`) or `-index` and
 `-blobs`, and the module state directories as the engine does. A running
 engine holds the Pebble index locked: stop it first, or ask it with
 `-engine http://127.0.0.1:8280` (its `/admin` routes, loopback callers only)
-for `stats`, `checkpoint`, `gc` and `prune`.
+for `stats`, `checkpoint`, `gc` and `prune`. Without `-engine` a command opens
+the store's files, and Pebble writes files when it opens: run it as the
+engine's user (`sudo -u overlay-engine`), or the engine may not write them
+after (`restore` alone, run as root, gives what it writes the checkpoint's
+owner).
 
 | Command | What |
 | --- | --- |
