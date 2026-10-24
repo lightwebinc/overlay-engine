@@ -11,7 +11,7 @@ require (
 	github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1
 	github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2
 	github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef
-	github.com/lightwebinc/bstore v0.10.4-0.20261024064409-4582a05e1350
+	github.com/lightwebinc/bstore v0.10.4-0.20261024160729-8e06f4cce482
 	github.com/lightwebinc/overlay-bridge v0.8.0
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.61.0

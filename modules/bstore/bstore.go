@@ -26,6 +26,10 @@ import (
 // Name is the module name in OVERLAY_MODULES.
 const Name = bstoremod.Name
 
+// bstore's records manager decides a submission before the topic's lock
+// (pkg/module Prechecker) and finishes it under the lock.
+var _ module.Prechecker = (*bstoremod.RecordsTopicManager)(nil)
+
 func init() { module.Register(Name, New) }
 
 // New builds the module from the environment and starts its terms route
