@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -54,6 +56,10 @@ type Host struct {
 	reconciler *reconcile.Reconciler
 	ready      atomic.Bool
 	log        *slog.Logger
+	version    string
+	// pruned are the topics the anytx retention prunes (anytx's own that
+	// OVERLAY_ANYTX_KEEP_TOPICS names).
+	pruned []string
 }
 
 // New builds a host. It opens storage; Close releases it.
@@ -79,6 +85,7 @@ func New(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
+	h.version = version
 	return h, nil
 }
 
@@ -145,6 +152,11 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 		return nil, fmt.Errorf("%w: an advertiser or broadcaster is configured; this host never propagates", ErrAssert)
 	}
 	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, log: log, bg: bg}
+	h.pruned = prunedTopics(cfg, mounted.Owner, log)
+	m.PresetPrune(h.pruned)
+	if len(cfg.StateDirs) > 0 {
+		log.Info("module state in checkpoints", "dirs", cfg.StateDirs)
+	}
 	h.reconciler = &reconcile.Reconciler{Headers: trk, Storage: st, Topics: cfg.Topics, Depth: cfg.ReconcileDepth,
 		Every: cfg.ReconcileEvery, Metrics: m, Log: log}
 
@@ -193,6 +205,7 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 		Store: st, Held: st.Transaction, Submit: pipe, Client: catchup.NewClient(30 * time.Second),
 		Ready: h.ready.Load, Metrics: m, Log: log,
 		Replay: replayers, ReplayQuestions: cfg.ReplayQuestions, ReplayObjects: cfg.ReplayObjects, ReplayRoundQuestions: cfg.ReplayRoundQuestions,
+		Horizon: h.horizon,
 	})
 	m.Reg.MustRegister(h.Syncer)
 	// The bridge's SPV marker (internal/bridgetrust): honored on POST
@@ -208,28 +221,97 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 			Budget: budget, Metrics: m, Log: log},
 	}
 	if cfg.BackupDir != "" {
-		deps.Checkpoint = h.Checkpoint
+		deps.Checkpoint = func(ctx context.Context, name string, blobs bool) (any, error) { return h.Checkpoint(ctx, name, blobs) }
 	}
+	deps.GC = func(ctx context.Context, dryRun, rowless bool) (any, bool, error) {
+		res, ok, err := h.Store.TryGC(ctx, store.GCOptions{DryRun: dryRun, Rowless: rowless})
+		if ok {
+			h.log.Info("store gc", "dry_run", dryRun, "rowless", rowless, "dropped", res.Dropped, "rowless_txs", res.RowlessTxs,
+				"unreferenced", res.Unreferenced, "meta", res.Metas, "temp", res.Temp, "took_ms", res.TookMS, "err", err)
+		}
+		return res, ok, err
+	}
+	deps.Prune = func(ctx context.Context, dryRun bool, keep time.Duration) (any, bool, error) {
+		if len(h.pruned) == 0 || cfg.AnytxKeep <= 0 {
+			return nil, true, errors.New("the anytx retention is off: no topic anytx manages matches OVERLAY_ANYTX_KEEP_TOPICS, or OVERLAY_ANYTX_KEEP_HOURS is 0")
+		}
+		o := h.pruneOptions(dryRun)
+		if keep > 0 {
+			o.Keep = keep
+		}
+		res, ok, err := h.Store.TryPrune(ctx, o)
+		if ok {
+			h.log.Info("anytx retention (asked)", "dry_run", dryRun, "keep", o.Keep, "topics", res.Topics, "transactions", res.Transactions,
+				"blobs", res.Blobs, "bytes", res.BlobBytes, "took_ms", res.TookMS, "err", err)
+		}
+		return res, ok, err
+	}
+	deps.Stats = func(ctx context.Context, files bool) (any, error) { return h.Store.Stats(ctx, files) }
 	h.Handler = httpapi.Handler(deps)
 	return h, nil
 }
 
-// Checkpoint writes an index checkpoint and a blob snapshot under the
-// configured backup directory as <dir>/<name>; name is one path component.
-func (h *Host) Checkpoint(ctx context.Context, name string) (string, error) {
+// prunedTopics are the carried topics the anytx retention prunes: those
+// anytx manages that a glob of OVERLAY_ANYTX_KEEP_TOPICS names. A topic it
+// names that another module manages is left to that module's retention.
+func prunedTopics(cfg *config.Config, owner map[string]string, log *slog.Logger) []string {
+	if cfg.AnytxKeep <= 0 || len(cfg.AnytxKeepTopics) == 0 {
+		return nil
+	}
+	var out []string
+	for _, t := range cfg.Topics {
+		matched := false
+		for _, g := range cfg.AnytxKeepTopics {
+			if ok, _ := path.Match(g, t); ok {
+				matched = true
+				break
+			}
+		}
+		switch {
+		case !matched:
+		case owner[t] != "anytx":
+			log.Info("anytx retention: topic left to its module's own retention", "topic", t, "module", owner[t])
+		default:
+			out = append(out, t)
+		}
+	}
+	if len(out) > 0 {
+		log.Info("anytx retention", "topics", out, "keep", cfg.AnytxKeep, "every", cfg.AnytxPruneEvery)
+	}
+	return out
+}
+
+func (h *Host) pruneOptions(dryRun bool) store.PruneOptions {
+	return store.PruneOptions{Topics: h.pruned, Keep: h.cfg.AnytxKeep, DryRun: dryRun}
+}
+
+// horizon is the oldest score worth pulling on a topic: the anytx
+// retention's cut on a pruned topic, none elsewhere.
+func (h *Host) horizon(topic string) float64 {
+	if h.cfg.AnytxKeep <= 0 || !slices.Contains(h.pruned, topic) {
+		return 0
+	}
+	return float64(time.Now().Add(-h.cfg.AnytxKeep).UnixMicro())
+}
+
+// Checkpoint writes a checkpoint under the configured backup directory as
+// <dir>/<name> (name is one path component): the index and every module
+// state directory at one instant, admissions held for it, and with blobs
+// the blob snapshot.
+func (h *Host) Checkpoint(ctx context.Context, name string, blobs bool) (store.CheckpointResult, error) {
 	if h.cfg.BackupDir == "" {
-		return "", errors.New("no backup directory configured (OVERLAY_STORE_BACKUP_DIR)")
+		return store.CheckpointResult{}, errors.New("no backup directory configured (OVERLAY_STORE_BACKUP_DIR)")
 	}
 	if name == "" || name != filepath.Base(name) || strings.HasPrefix(name, ".") {
-		return "", fmt.Errorf("checkpoint name %q must be a single path component", name)
+		return store.CheckpointResult{}, fmt.Errorf("checkpoint name %q must be a single path component", name)
 	}
 	dir := filepath.Join(h.cfg.BackupDir, name)
-	start := time.Now()
-	if err := h.Store.Checkpoint(ctx, dir, true); err != nil {
-		return "", err
+	res, err := h.Store.Checkpoint(ctx, dir, store.CheckpointOptions{Blobs: blobs, States: h.cfg.StateDirs, Hold: h.Pipeline.Hold, Version: h.version})
+	if err != nil {
+		return res, err
 	}
-	h.log.Info("checkpoint written", "dir", dir, "took", time.Since(start).Round(time.Millisecond))
-	return dir, nil
+	h.log.Info("checkpoint written", "dir", dir, "pause_ms", res.PauseMS, "took_ms", res.TookMS, "states", len(res.States), "blob_files", res.BlobFiles)
+	return res, nil
 }
 
 // Start runs readiness probing, root reconciliation, retention and GASP
@@ -250,6 +332,7 @@ func (h *Host) Start(ctx context.Context) {
 	}()
 	go h.reconciler.Run(ctx)
 	go h.Store.RunRetention(ctx, h.Tracker, h.cfg.RetentionBlocks, h.cfg.RetentionEvery, h.log)
+	go h.Store.RunPrune(ctx, h.pruneOptions(false), h.cfg.AnytxPruneEvery, h.log)
 	if len(h.cfg.GASPPeers) > 0 {
 		go h.Syncer.Run(ctx)
 		if h.cfg.GASPShedURL != "" {

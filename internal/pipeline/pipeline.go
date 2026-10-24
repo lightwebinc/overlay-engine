@@ -93,6 +93,20 @@ type Pipeline struct {
 	Modules map[string]string
 
 	topicLocks sync.Map // topic -> *sync.Mutex
+	// gate is held shared by every admission from its topic locks to the
+	// end of the engine's part, and exclusively by Hold.
+	gate sync.RWMutex
+}
+
+// Hold stops admissions at the engine's door and returns once every
+// admission inside has left it, with the release: what a checkpoint holds
+// while it copies the index and the modules' state directories, so the
+// copy never splits an admission. Parsing and verification go on; an
+// object that reaches the door waits there (the lock stage). Release once.
+func (p *Pipeline) Hold() (release func()) {
+	p.gate.Lock()
+	var once sync.Once
+	return func() { once.Do(p.gate.Unlock) }
 }
 
 // moduleOf is the module label of a submission: the one module that mounts
@@ -235,6 +249,8 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 	// separate store calls, so two admissions on one topic must not
 	// interleave. Verification above stays parallel.
 	t0 = time.Now()
+	p.gate.RLock()
+	defer p.gate.RUnlock()
 	unlock := p.lockTopics(topics)
 	st.Add(metrics.StageLock, time.Since(t0))
 	defer unlock()

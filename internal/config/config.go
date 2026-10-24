@@ -13,8 +13,10 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -62,8 +64,23 @@ type Config struct {
 	RetentionBlocks uint32
 	RetentionEvery  time.Duration
 	// BackupDir is where POST /admin/checkpoint (loopback only) writes
-	// index checkpoints; empty disables the route.
+	// checkpoints; empty disables the route.
 	BackupDir string
+	// StateDirs are the directories of state the mounted modules keep
+	// beside the store (a rows journal, a payment ledger), by name: a
+	// checkpoint copies each at the instant it copies the index, and
+	// `store restore` puts them back with it. OVERLAY_STATE_DIRS, or else
+	// the <MODULE>_STATE_DIR of each mounted module that sets one.
+	StateDirs map[string]string
+
+	// AnytxKeepTopics are globs (path.Match) naming the topics anytx
+	// manages whose rows the anytx retention removes once AnytxKeep old
+	// (zero: off); a pass runs every AnytxPruneEvery. Topics another
+	// module manages are never pruned here: their module keeps its own
+	// retention.
+	AnytxKeepTopics []string
+	AnytxKeep       time.Duration
+	AnytxPruneEvery time.Duration
 
 	// ChainTrackerURL is the overlay-bridge header API origin.
 	ChainTrackerURL string
@@ -186,6 +203,24 @@ func load(get func(string) string) (*Config, error) {
 	if c.BackupDir != "" && !filepath.IsAbs(c.BackupDir) {
 		errs = append(errs, errf("OVERLAY_STORE_BACKUP_DIR %q is not an absolute path", c.BackupDir))
 	}
+	c.StateDirs, err = StateDirs(get, c.Modules)
+	errs = append(errs, err)
+	if err == nil {
+		errs = append(errs, c.checkStateDirs())
+	}
+	c.AnytxKeepTopics, err = list(opt("OVERLAY_ANYTX_KEEP_TOPICS", "tm_lab_*"), "OVERLAY_ANYTX_KEEP_TOPICS")
+	errs = append(errs, err)
+	for _, g := range c.AnytxKeepTopics {
+		if _, merr := path.Match(g, "tm_"); merr != nil {
+			errs = append(errs, errf("OVERLAY_ANYTX_KEEP_TOPICS entry %q is not a glob (path.Match: * ? [...])", g))
+		}
+	}
+	hours, err := uintIn(opt("OVERLAY_ANYTX_KEEP_HOURS", "24"), "OVERLAY_ANYTX_KEEP_HOURS", 0, 87_600)
+	errs = append(errs, err)
+	c.AnytxKeep = time.Duration(hours) * time.Hour
+	secs, err = uintIn(opt("OVERLAY_ANYTX_PRUNE_INTERVAL_SECONDS", "3600"), "OVERLAY_ANYTX_PRUNE_INTERVAL_SECONDS", 60, 86_400)
+	errs = append(errs, err)
+	c.AnytxPruneEvery = time.Duration(secs) * time.Second
 
 	c.ChainTrackerURL, err = req("OVERLAY_CHAIN_TRACKER_URL")
 	if err == nil {
@@ -254,6 +289,84 @@ func load(get func(string) string) (*Config, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// StateDirs reads the modules' state directories: OVERLAY_STATE_DIRS
+// (name=/abs/dir,...; "none" for none) or, unset, the <MODULE>_STATE_DIR of
+// each module in modules that sets one (BBOX_STATE_DIR for bbox ...). The
+// CLI reads them the same way.
+func StateDirs(get func(string) string, modules []string) (map[string]string, error) {
+	out := map[string]string{}
+	raw := strings.TrimSpace(get("OVERLAY_STATE_DIRS"))
+	switch {
+	case raw == "none":
+		return out, nil
+	case raw != "":
+		entries, err := list(raw, "OVERLAY_STATE_DIRS")
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			name, dir, ok := strings.Cut(e, "=")
+			name, dir = strings.TrimSpace(name), strings.TrimSpace(dir)
+			if !ok || name == "" || strings.ContainsAny(name, "/.") || !filepath.IsAbs(dir) {
+				return nil, errf("OVERLAY_STATE_DIRS entry %q is not name=/absolute/dir", e)
+			}
+			if _, dup := out[name]; dup {
+				return nil, errf("OVERLAY_STATE_DIRS names %q twice", name)
+			}
+			out[name] = filepath.Clean(dir)
+		}
+		return out, nil
+	}
+	for _, m := range modules {
+		v := strings.TrimSpace(get(strings.ToUpper(strings.ReplaceAll(m, "-", "_")) + "_STATE_DIR"))
+		if v == "" {
+			continue
+		}
+		if !filepath.IsAbs(v) {
+			return nil, errf("%s_STATE_DIR %q is not an absolute path", strings.ToUpper(m), v)
+		}
+		out[m] = filepath.Clean(v)
+	}
+	return out, nil
+}
+
+// checkStateDirs refuses state directories that overlap one another, the
+// store or the backup directory: a checkpoint would copy itself or the
+// store twice.
+func (c *Config) checkStateDirs() error {
+	var others []string
+	for _, u := range []string{c.IndexURL, c.BlobsURL} {
+		if pu, err := url.Parse(u); err == nil && pu.Path != "" {
+			others = append(others, filepath.Clean(pu.Path))
+		}
+	}
+	if c.BackupDir != "" {
+		others = append(others, filepath.Clean(c.BackupDir))
+	}
+	within := func(a, b string) bool {
+		return a == b || strings.HasPrefix(a, b+string(filepath.Separator)) || strings.HasPrefix(b, a+string(filepath.Separator))
+	}
+	names := make([]string, 0, len(c.StateDirs))
+	for n := range c.StateDirs {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for i, n := range names {
+		d := c.StateDirs[n]
+		for _, o := range others {
+			if within(d, o) {
+				return errf("the state directory of %s (%s) overlaps the store or the backup directory (%s)", n, d, o)
+			}
+		}
+		for _, m := range names[i+1:] {
+			if within(d, c.StateDirs[m]) {
+				return errf("the state directories of %s and %s overlap (%s, %s)", n, m, d, c.StateDirs[m])
+			}
+		}
+	}
+	return nil
 }
 
 // loopback checks a host:port whose host is a loopback address (or

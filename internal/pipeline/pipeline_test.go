@@ -4,6 +4,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
 	"github.com/bsv-blockchain/go-sdk/chainhash"
@@ -218,4 +219,46 @@ func TestSubmitBridgeVerified(t *testing.T) {
 	if _, err := p.SubmitBridgeVerified(t.Context(), testutil.BEEF(t, over), []string{"tm_a"}); KindOf(err) != KindRefused {
 		t.Fatalf("bridge-verified outputs above inputs: %v", err)
 	}
+}
+
+// TestHold: while held, an object is verified and then waits at the
+// engine's door (the lock stage); released, it goes on. Hold waits for an
+// object inside the engine to leave first.
+func TestHold(t *testing.T) {
+	f := testutil.NewFixture(t, 9)
+	p, m := newPipeline(t, f)
+	release := p.Hold()
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.Submit(t.Context(), testutil.BEEF(t, f.Spend(t, 0)), []string{"tm_a"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("an object passed the door while held: %v", err)
+	case <-time.After(150 * time.Millisecond):
+	}
+	if got := promtest.ToFloat64(m.Verify.WithLabelValues("ok", "")); got != 1 {
+		t.Fatalf("not verified while held: %v", got)
+	}
+	release()
+	release() // a second release does nothing
+	if err := <-done; KindOf(err) != KindMalformed {
+		t.Fatalf("after release: %v", err)
+	}
+	// An admission inside the engine holds Hold off until it leaves.
+	p.gate.RLock()
+	got := make(chan struct{})
+	go func() {
+		r := p.Hold()
+		close(got)
+		r()
+	}()
+	select {
+	case <-got:
+		t.Fatal("Hold returned with an admission inside")
+	case <-time.After(50 * time.Millisecond):
+	}
+	p.gate.RUnlock()
+	<-got
 }

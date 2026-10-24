@@ -28,7 +28,7 @@ import (
 //	h topic\0 height txid vout          -> ""     AtHeight (reconcile)
 //	x txid                              -> blob u8, bytes u64, allSpent u8
 //	r txid                              -> ""     retention candidate (allSpent && blob)
-//	a txid topic                        -> ""     applied transactions
+//	a txid topic                        -> u64    applied transactions: when written, microseconds ("" before v0.12.0)
 //	i host\0 topic                      -> f64    GASP interaction
 //	M meta                              -> network\0 genesis\0 created
 type pebbleIndex struct {
@@ -740,7 +740,7 @@ func (p *pebbleIndex) PutApplied(_ context.Context, txid chainhash.Hash, topic s
 	}
 	b := p.db.NewBatch()
 	defer b.Close()
-	if err := b.Set(kA(txid, topic), nil, nil); err != nil {
+	if err := b.Set(kA(txid, topic), binary.BigEndian.AppendUint64(nil, nowMicros()), nil); err != nil {
 		return err
 	}
 	return p.commit(b)
@@ -971,3 +971,6 @@ func (p *pebbleIndex) Checkpoint(_ context.Context, dir string) error {
 	}
 	return p.db.Checkpoint(dir, pebble.WithFlushedWAL())
 }
+
+// nowMicros is the time an applied record is written, microseconds.
+func nowMicros() uint64 { return uint64(time.Now().UnixMicro()) } //nolint:gosec // after 1970

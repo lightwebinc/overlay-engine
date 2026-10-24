@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   txid BLOB PRIMARY KEY, blob INTEGER NOT NULL DEFAULT 0, blob_bytes INTEGER NOT NULL DEFAULT 0,
   all_spent INTEGER NOT NULL DEFAULT 0, proven_height INTEGER NOT NULL DEFAULT 0, deleted_height INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS idx_transactions_candidates ON transactions (all_spent, blob);
-CREATE TABLE IF NOT EXISTS applied_transactions (txid BLOB NOT NULL, topic TEXT NOT NULL, PRIMARY KEY (txid, topic));
+CREATE TABLE IF NOT EXISTS applied_transactions (txid BLOB NOT NULL, topic TEXT NOT NULL, at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (txid, topic));
 CREATE TABLE IF NOT EXISTS host_sync_state (host TEXT NOT NULL, topic TEXT NOT NULL, since REAL NOT NULL, PRIMARY KEY (host, topic));
 `
 
@@ -68,6 +68,10 @@ func openSQLite(ctx context.Context, path string, cfg Config) (*sqliteIndex, err
 	if _, err := db.ExecContext(ctx, sqliteSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store: sqlite schema: %w", err)
+	}
+	if err := migrateSQLite(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store: sqlite migration: %w", err)
 	}
 	// The planner needs statistics once rows exist (storebench finding).
 	if _, err := db.ExecContext(ctx, `ANALYZE`); err != nil {
@@ -378,7 +382,7 @@ func (s *sqliteIndex) PutApplied(ctx context.Context, txid chainhash.Hash, topic
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO applied_transactions (txid, topic) VALUES (?, ?)`, txid[:], topic)
+	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO applied_transactions (txid, topic, at) VALUES (?, ?, ?)`, txid[:], topic, int64(nowMicros())) //nolint:gosec // microseconds fit
 	return err
 }
 

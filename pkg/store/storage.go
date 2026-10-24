@@ -28,6 +28,12 @@ type Store struct {
 	lastScore          atomic.Uint64
 	tip                atomic.Uint32
 	once               sync.Once
+	// lk orders the writers against checkpoints and the deleters
+	// (locks.go); ckpt makes checkpoints one at a time and maint the
+	// maintenance passes (retention, prune, gc).
+	lk    locks
+	ckpt  sync.Mutex
+	maint sync.Mutex
 }
 
 // Compile-time: the plain interface, and nothing more.
@@ -78,6 +84,13 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 // SeenHeight tells the store the chain reached height (reconciliation and
 // retention do); it is remembered across restarts and never lowered.
 func (s *Store) SeenHeight(ctx context.Context, height uint32) {
+	s.lk.writes.RLock()
+	defer s.lk.writes.RUnlock()
+	s.seenHeight(ctx, height)
+}
+
+// seenHeight is SeenHeight for a caller that holds writes.
+func (s *Store) seenHeight(ctx context.Context, height uint32) {
 	for {
 		cur := s.tip.Load()
 		if height <= cur {
@@ -100,33 +113,6 @@ func (s *Store) Close() (err error) {
 func (s *Store) Ping(ctx context.Context) error {
 	_, err := s.Index.Meta(ctx)
 	return err
-}
-
-// Checkpoint writes a consistent copy of the index into dir/index and a
-// hard-linked snapshot of the blobs into dir/blobs.
-func (s *Store) Checkpoint(ctx context.Context, dir string, withBlobs bool) error {
-	start := time.Now()
-	err := s.checkpoint(ctx, dir, withBlobs)
-	if err != nil {
-		s.m.checkpoint("error")
-	} else {
-		s.m.checkpoint("ok")
-	}
-	s.m.op("checkpoint", time.Since(start))
-	return err
-}
-
-func (s *Store) checkpoint(ctx context.Context, dir string, withBlobs bool) error {
-	if err := ensureAbsent(dir); err != nil {
-		return err
-	}
-	if err := s.Index.Checkpoint(ctx, dir+"/index"); err != nil {
-		return err
-	}
-	if !withBlobs {
-		return nil
-	}
-	return s.Blobs.Snapshot(ctx, dir+"/blobs")
 }
 
 // score is the next GASP ordering score: microseconds since the epoch,
@@ -184,6 +170,13 @@ func (s *Store) InsertOutputs(ctx context.Context, topic string, txid *chainhash
 	if err := validTopic(topic); err != nil {
 		return err
 	}
+	// The blob and the rows under the txid's stripe: a deleter never
+	// removes a blob between the two (locks.go).
+	stripe := s.lk.stripe(*txid)
+	stripe.RLock()
+	defer stripe.RUnlock()
+	s.lk.writes.RLock()
+	defer s.lk.writes.RUnlock()
 	txm := &TxMeta{Txid: *txid}
 	var root *chainhash.Hash
 	var height uint32
@@ -385,7 +378,7 @@ func (s *Store) DeleteOutput(ctx context.Context, outpoint *transaction.Outpoint
 	}
 	t0 := time.Now()
 	defer s.timed(ctx, "delete", metrics.StageCommit, t0)
-	return s.Index.Delete(ctx, topic, *outpoint, s.tip.Load())
+	return s.lk.writing(func() error { return s.Index.Delete(ctx, topic, *outpoint, s.tip.Load()) })
 }
 
 func (s *Store) MarkUTXOsAsSpent(ctx context.Context, outpoints []*transaction.Outpoint, topic string, spendTxid *chainhash.Hash) error {
@@ -394,7 +387,7 @@ func (s *Store) MarkUTXOsAsSpent(ctx context.Context, outpoints []*transaction.O
 	}
 	t0 := time.Now()
 	defer s.timed(ctx, "spend", metrics.StageCommit, t0)
-	return s.Index.MarkSpent(ctx, topic, derefOutpoints(outpoints), *spendTxid)
+	return s.lk.writing(func() error { return s.Index.MarkSpent(ctx, topic, derefOutpoints(outpoints), *spendTxid) })
 }
 
 func (s *Store) UpdateConsumedBy(ctx context.Context, outpoint *transaction.Outpoint, topic string, consumedBy []*transaction.Outpoint) error {
@@ -403,7 +396,7 @@ func (s *Store) UpdateConsumedBy(ctx context.Context, outpoint *transaction.Outp
 	}
 	t0 := time.Now()
 	defer s.timed(ctx, "consumed_by", metrics.StageCommit, t0)
-	return s.Index.SetConsumedBy(ctx, topic, *outpoint, derefOutpoints(consumedBy))
+	return s.lk.writing(func() error { return s.Index.SetConsumedBy(ctx, topic, *outpoint, derefOutpoints(consumedBy)) })
 }
 
 // UpdateTransactionBEEF replaces the blob (a proof arrived) and records the
@@ -413,6 +406,11 @@ func (s *Store) UpdateTransactionBEEF(ctx context.Context, txid *chainhash.Hash,
 	if txid == nil || beef == nil {
 		return errors.New("store: UpdateTransactionBEEF without a txid or BEEF")
 	}
+	stripe := s.lk.stripe(*txid)
+	stripe.RLock()
+	defer stripe.RUnlock()
+	s.lk.writes.RLock()
+	defer s.lk.writes.RUnlock()
 	t0 := time.Now()
 	raw, err := beef.AtomicBytes(txid)
 	if err != nil {
@@ -440,7 +438,7 @@ func (s *Store) UpdateOutputBlockHeight(ctx context.Context, outpoint *transacti
 	}
 	t0 := time.Now()
 	defer s.timed(ctx, "block_height", metrics.StageCommit, t0)
-	return s.Index.SetBlock(ctx, topic, *outpoint, blockHeight, blockIndex)
+	return s.lk.writing(func() error { return s.Index.SetBlock(ctx, topic, *outpoint, blockHeight, blockIndex) })
 }
 
 func (s *Store) InsertAppliedTransaction(ctx context.Context, tx *overlay.AppliedTransaction) error {
@@ -449,7 +447,7 @@ func (s *Store) InsertAppliedTransaction(ctx context.Context, tx *overlay.Applie
 	}
 	t0 := time.Now()
 	defer s.timed(ctx, "applied", metrics.StageCommit, t0)
-	return s.Index.PutApplied(ctx, *tx.Txid, tx.Topic)
+	return s.lk.writing(func() error { return s.Index.PutApplied(ctx, *tx.Txid, tx.Topic) })
 }
 
 func (s *Store) DoesAppliedTransactionExist(ctx context.Context, tx *overlay.AppliedTransaction) (bool, error) {
@@ -473,7 +471,7 @@ func (s *Store) DeleteAppliedTransaction(ctx context.Context, txid *chainhash.Ha
 	}
 	t0 := time.Now()
 	defer s.timed(ctx, "applied_delete", metrics.StageCommit, t0)
-	return s.Index.DeleteApplied(ctx, *txid, topic)
+	return s.lk.writing(func() error { return s.Index.DeleteApplied(ctx, *txid, topic) })
 }
 
 // DropTopic forgets a topic: every row of it, spent or not, and every
@@ -489,7 +487,7 @@ func (s *Store) DropTopic(ctx context.Context, topic string) (rows, applied int,
 	}
 	tip := s.tip.Load()
 	for _, r := range recs {
-		if err := s.Index.Delete(ctx, topic, r.Outpoint, tip); err != nil {
+		if err := s.lk.writing(func() error { return s.Index.Delete(ctx, topic, r.Outpoint, tip) }); err != nil {
 			return rows, 0, err
 		}
 		rows++
@@ -499,7 +497,7 @@ func (s *Store) DropTopic(ctx context.Context, topic string) (rows, applied int,
 		return rows, 0, err
 	}
 	for _, txid := range txids {
-		if err := s.Index.DeleteApplied(ctx, txid, topic); err != nil {
+		if err := s.lk.writing(func() error { return s.Index.DeleteApplied(ctx, txid, topic) }); err != nil {
 			return rows, applied, err
 		}
 		applied++
@@ -508,7 +506,7 @@ func (s *Store) DropTopic(ctx context.Context, topic string) (rows, applied int,
 }
 
 func (s *Store) UpdateLastInteraction(ctx context.Context, host, topic string, since float64) error {
-	return s.Index.SetInteraction(ctx, host, topic, since)
+	return s.lk.writing(func() error { return s.Index.SetInteraction(ctx, host, topic, since) })
 }
 
 func (s *Store) GetLastInteraction(ctx context.Context, host, topic string) (float64, error) {
@@ -534,7 +532,9 @@ func (s *Store) ReconcileMerkleRoot(ctx context.Context, topic string, blockHeig
 	}
 	t0 := time.Now()
 	defer func() { s.m.op("reconcile", time.Since(t0)) }()
-	s.SeenHeight(ctx, blockHeight)
+	s.lk.writes.RLock()
+	defer s.lk.writes.RUnlock()
+	s.seenHeight(ctx, blockHeight)
 	recs, err := s.Index.AtHeight(ctx, topic, blockHeight)
 	if err != nil {
 		return err

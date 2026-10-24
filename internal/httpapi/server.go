@@ -8,7 +8,11 @@
 //	GET  /readyz   storage and the chain tracker both answer
 //	GET  /metrics  Prometheus
 //
-//	POST /admin/checkpoint  store backup, loopback callers only (see docs/storage.md)
+//	POST /admin/checkpoint  store backup: the index, the modules' state, the blobs
+//	POST /admin/gc          store gc (blobs and metas no row refers to)
+//	POST /admin/prune       the anytx retention, now
+//	GET  /admin/stats       the store's counts
+//	               (the /admin routes answer loopback callers only; docs/storage.md)
 //
 //	POST /requestSyncResponse, POST /requestForeignGASPNode
 //	               the GASP peer routes (internal/catchup), to the configured peers
@@ -29,6 +33,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
 	"github.com/bsv-blockchain/go-sdk/overlay"
@@ -73,10 +78,22 @@ type Deps struct {
 	Ready   func() bool
 	Metrics *metrics.Metrics
 	Log     *slog.Logger
-	// Checkpoint writes a store backup named name and returns its directory.
-	// Nil leaves POST /admin/checkpoint unserved. The route answers loopback
-	// callers only: the backup timer on the host, never a remote client.
-	Checkpoint func(ctx context.Context, name string) (string, error)
+	// Checkpoint writes a checkpoint named name (with the blob snapshot when
+	// blobs) and answers what it wrote, its directory as "dir". Nil leaves
+	// POST /admin/checkpoint unserved. The /admin routes answer loopback
+	// callers only: the backup timer and the operator on the host, never a
+	// remote client.
+	Checkpoint func(ctx context.Context, name string, blobs bool) (any, error)
+	// GC runs store gc; ok false is a maintenance pass running (409). Nil
+	// leaves POST /admin/gc unserved.
+	GC func(ctx context.Context, dryRun, rowless bool) (res any, ok bool, err error)
+	// Prune runs the anytx retention now, keeping keep when it is above
+	// zero instead of the configured hours; ok false as GC's. Nil leaves
+	// POST /admin/prune unserved.
+	Prune func(ctx context.Context, dryRun bool, keep time.Duration) (res any, ok bool, err error)
+	// Stats counts the store (files: the blob files too). Nil leaves GET
+	// /admin/stats unserved.
+	Stats func(ctx context.Context, files bool) (any, error)
 	// GASP mounts the GASP peer routes (internal/catchup Server); nil leaves
 	// them unserved.
 	GASP interface{ Register(mux *http.ServeMux) }
@@ -106,6 +123,15 @@ func Handler(d Deps) http.Handler {
 	mux.HandleFunc("POST /lookup", func(w http.ResponseWriter, r *http.Request) { lookupRoute(d, w, r) })
 	if d.Checkpoint != nil {
 		mux.HandleFunc("POST /admin/checkpoint", func(w http.ResponseWriter, r *http.Request) { checkpointRoute(d, w, r) })
+	}
+	if d.GC != nil {
+		mux.HandleFunc("POST /admin/gc", func(w http.ResponseWriter, r *http.Request) { gcRoute(d, w, r) })
+	}
+	if d.Prune != nil {
+		mux.HandleFunc("POST /admin/prune", func(w http.ResponseWriter, r *http.Request) { pruneRoute(d, w, r) })
+	}
+	if d.Stats != nil {
+		mux.HandleFunc("GET /admin/stats", func(w http.ResponseWriter, r *http.Request) { statsRoute(d, w, r) })
 	}
 	if d.GASP != nil {
 		d.GASP.Register(mux)
@@ -372,31 +398,122 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_, _ = w.Write(b)
 }
 
-// checkpointRoute: POST /admin/checkpoint {"name": "<one path component>"}
-// from loopback only. Answers {"dir": ...}.
-func checkpointRoute(d Deps, w http.ResponseWriter, r *http.Request) {
+// local answers 403 to a caller that is not on this host.
+func local(w http.ResponseWriter, r *http.Request) bool {
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil || !net.ParseIP(ip).IsLoopback() {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "checkpoints are requested from this host only"})
-		return
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "the /admin routes answer callers on this host only"})
+		return false
 	}
+	return true
+}
+
+// adminBody reads an /admin request's JSON body into v; an empty body is
+// v's zero value.
+func adminBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	body, err := readBody(w, r, MaxQuestion)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "could not read the request body"})
+		return false
+	}
+	if len(strings.TrimSpace(string(body))) == 0 {
+		return true
+	}
+	if err := json.Unmarshal(body, v); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the body is not the route's JSON: " + err.Error()})
+		return false
+	}
+	return true
+}
+
+// adminAnswer writes an /admin result: 200, 409 when busy, 500 with the
+// error (and what was done before it) on a failure.
+func adminAnswer(d Deps, w http.ResponseWriter, route string, res any, ok bool, err error) {
+	switch {
+	case !ok:
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "a maintenance pass (retention, prune or gc) is running; ask again when it ends"})
+	case err != nil:
+		d.Log.Warn(route+" failed", "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error(), "result": res})
+	default:
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+// checkpointRoute: POST /admin/checkpoint {"name": "<one path component>",
+// "blobs": true}; blobs defaults to true. Answers the checkpoint's manifest
+// with its "dir".
+func checkpointRoute(d Deps, w http.ResponseWriter, r *http.Request) {
+	if !local(w, r) {
 		return
 	}
-	var req struct {
-		Name string `json:"name"`
+	req := struct {
+		Name  string `json:"name"`
+		Blobs *bool  `json:"blobs"`
+	}{}
+	if !adminBody(w, r, &req) {
+		return
 	}
-	if err := json.Unmarshal(body, &req); err != nil || req.Name == "" {
+	if req.Name == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `a checkpoint request is {"name": "..."}`})
 		return
 	}
-	dir, err := d.Checkpoint(r.Context(), req.Name)
+	blobs := req.Blobs == nil || *req.Blobs
+	res, err := d.Checkpoint(r.Context(), req.Name, blobs)
 	if err != nil {
 		d.Log.Warn("checkpoint failed", "name", req.Name, "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"dir": dir})
+	writeJSON(w, http.StatusOK, res)
+}
+
+// gcRoute: POST /admin/gc {"dry_run": bool, "rowless": bool}.
+func gcRoute(d Deps, w http.ResponseWriter, r *http.Request) {
+	if !local(w, r) {
+		return
+	}
+	req := struct {
+		DryRun  bool `json:"dry_run"`
+		Rowless bool `json:"rowless"`
+	}{}
+	if !adminBody(w, r, &req) {
+		return
+	}
+	res, ok, err := d.GC(r.Context(), req.DryRun, req.Rowless)
+	adminAnswer(d, w, "gc", res, ok, err)
+}
+
+// pruneRoute: POST /admin/prune {"dry_run": bool, "keep_hours": n}.
+func pruneRoute(d Deps, w http.ResponseWriter, r *http.Request) {
+	if !local(w, r) {
+		return
+	}
+	req := struct {
+		DryRun    bool    `json:"dry_run"`
+		KeepHours float64 `json:"keep_hours"`
+	}{}
+	if !adminBody(w, r, &req) {
+		return
+	}
+	if req.KeepHours < 0 || req.KeepHours > 87_600 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "keep_hours is from 0 (the configured keep) to 87600"})
+		return
+	}
+	res, ok, err := d.Prune(r.Context(), req.DryRun, time.Duration(req.KeepHours*float64(time.Hour)))
+	if ok && err != nil && res == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	adminAnswer(d, w, "prune", res, ok, err)
+}
+
+// statsRoute: GET /admin/stats[?files=1].
+func statsRoute(d Deps, w http.ResponseWriter, r *http.Request) {
+	if !local(w, r) {
+		return
+	}
+	files := r.URL.Query().Get("files") == "1"
+	res, err := d.Stats(r.Context(), files)
+	adminAnswer(d, w, "stats", res, true, err)
 }

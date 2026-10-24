@@ -425,10 +425,10 @@ func TestCheckpointRestore(t *testing.T) {
 			}
 		}
 		dir := filepath.Join(t.TempDir(), "ckpt")
-		if err := s.Checkpoint(ctx, dir, true); err != nil {
+		if _, err := s.Checkpoint(ctx, dir, CheckpointOptions{Blobs: true}); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Checkpoint(ctx, dir, true); err == nil {
+		if _, err := s.Checkpoint(ctx, dir, CheckpointOptions{Blobs: true}); err == nil {
 			t.Fatal("checkpoint over an existing directory")
 		}
 		// Writes after the checkpoint are not in it.

@@ -104,7 +104,17 @@ type Options struct {
 	ReplayQuestions      int
 	ReplayObjects        int
 	ReplayRoundQuestions int
+	// Horizon, when set, is the oldest score worth pulling on a topic
+	// (microseconds; 0 for no bound): a listed output older than it would
+	// be removed again by the topic's retention (the anytx retention), so
+	// it is passed as expired, never fetched. A score below 1e14 (a
+	// TypeScript peer's milliseconds) is never bounded.
+	Horizon func(topic string) float64
 }
+
+// microsFloor is the smallest score read as microseconds since the epoch
+// (1e14 us is 1973; 1e14 ms is in the year 5138).
+const microsFloor = 1e14
 
 type pair struct{ topic, peer string }
 
@@ -501,12 +511,28 @@ func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, pro
 	var missing []*missingTx // in score order of their first listed output
 	byTxid := map[chainhash.Hash]*missingTx{}
 	settledBefore := make([]bool, len(list))
+	var horizon float64
+	if s.o.Horizon != nil {
+		horizon = s.o.Horizon(topic)
+	}
+	expired := map[chainhash.Hash]bool{}
+	exp := make([]bool, len(list))
 	for i, o := range list {
 		if held[i] != nil {
 			continue
 		}
 		if s.isSettled(p, *o.Outpoint()) {
 			settledBefore[i] = true
+			continue
+		}
+		if horizon > 0 && o.Score >= microsFloor && o.Score < horizon {
+			// Older than the topic keeps: pulled, it would be pruned again.
+			exp[i] = true
+			if !expired[o.Txid] {
+				expired[o.Txid] = true
+				s.o.Metrics.GASPObjects.WithLabelValues(topic, "expired").Inc()
+				tally.Objects["expired"]++
+			}
 			continue
 		}
 		tally.Missing++
@@ -556,7 +582,7 @@ func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, pro
 
 	next, complete := cursor, true
 	for i, o := range list {
-		if held[i] == nil && !settledBefore[i] && !byTxid[o.Txid].outcome.decided() {
+		if held[i] == nil && !settledBefore[i] && !exp[i] && !byTxid[o.Txid].outcome.decided() {
 			complete = false
 			break
 		}
@@ -564,7 +590,10 @@ func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, pro
 	}
 	add := map[transaction.Outpoint]float64{}
 	for i, o := range list {
-		if held[i] == nil && !settledBefore[i] {
+		switch {
+		case exp[i]:
+			add[*o.Outpoint()] = o.Score
+		case held[i] == nil && !settledBefore[i]:
 			if oc := byTxid[o.Txid].outcome; oc.decided() && oc != admitted {
 				add[*o.Outpoint()] = o.Score
 			}

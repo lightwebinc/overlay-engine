@@ -237,3 +237,64 @@ func allowed(ps []netip.Prefix, addr string) bool {
 	}
 	return false
 }
+
+// TestStateDirs: each mounted module's <MODULE>_STATE_DIR by default, an
+// explicit list, none; a relative or overlapping directory refused.
+func TestStateDirs(t *testing.T) {
+	m := base()
+	m["OVERLAY_MODULES"] = "anytx,bbox,blogs,finger"
+	m["BBOX_STATE_DIR"] = "/scratch/overlay-engine/bbox-state"
+	m["BSTORE_STATE_DIR"] = "/scratch/overlay-engine/bstore-state" // not mounted
+	c, err := load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.StateDirs) != 1 || c.StateDirs["bbox"] != "/scratch/overlay-engine/bbox-state" {
+		t.Fatalf("by module: %v", c.StateDirs)
+	}
+	m["OVERLAY_STATE_DIRS"] = "bbox=/s/bbox/, x=/s/x"
+	if c, err = load(env(m)); err != nil || len(c.StateDirs) != 2 || c.StateDirs["bbox"] != "/s/bbox" || c.StateDirs["x"] != "/s/x" {
+		t.Fatalf("explicit: %v %v", c.StateDirs, err)
+	}
+	m["OVERLAY_STATE_DIRS"] = "none"
+	if c, err = load(env(m)); err != nil || len(c.StateDirs) != 0 {
+		t.Fatalf("none: %v %v", c.StateDirs, err)
+	}
+	m["OVERLAY_STORE_BACKUP_DIR"] = "/scratch/backups/overlay-engine"
+	for _, bad := range []string{"bbox=relative", "bbox", "a/b=/x", "a=/x,a=/y", "a=/s/x,b=/s/x/y", "a=/scratch/overlay-engine/index",
+		"a=/scratch/overlay-engine/blobs/sub", "a=/scratch/backups"} {
+		m["OVERLAY_STATE_DIRS"] = bad
+		if _, err := load(env(m)); err == nil {
+			t.Errorf("OVERLAY_STATE_DIRS=%q accepted", bad)
+		}
+	}
+	delete(m, "OVERLAY_STATE_DIRS")
+	m["BBOX_STATE_DIR"] = "relative/bbox"
+	if _, err := load(env(m)); err == nil {
+		t.Error("a relative BBOX_STATE_DIR accepted")
+	}
+}
+
+// TestAnytxRetention: on by default for tm_lab_* and 24 h, as the
+// TypeScript host prunes the lab topics; 0 turns it off; a bad glob or an
+// interval out of range is refused.
+func TestAnytxRetention(t *testing.T) {
+	c, err := load(env(base()))
+	if err != nil || strings.Join(c.AnytxKeepTopics, ",") != "tm_lab_*" || c.AnytxKeep != 24*time.Hour || c.AnytxPruneEvery != time.Hour {
+		t.Fatalf("defaults: %v %v %v %v", c.AnytxKeepTopics, c.AnytxKeep, c.AnytxPruneEvery, err)
+	}
+	m := base()
+	m["OVERLAY_ANYTX_KEEP_TOPICS"] = "tm_lab_*,tm_load_?"
+	m["OVERLAY_ANYTX_KEEP_HOURS"] = "0"
+	m["OVERLAY_ANYTX_PRUNE_INTERVAL_SECONDS"] = "600"
+	if c, err = load(env(m)); err != nil || len(c.AnytxKeepTopics) != 2 || c.AnytxKeep != 0 || c.AnytxPruneEvery != 10*time.Minute {
+		t.Fatalf("set: %+v %v", c, err)
+	}
+	for k, bad := range map[string]string{"OVERLAY_ANYTX_KEEP_TOPICS": "tm_[lab", "OVERLAY_ANYTX_KEEP_HOURS": "-1", "OVERLAY_ANYTX_PRUNE_INTERVAL_SECONDS": "10"} {
+		m := base()
+		m[k] = bad
+		if _, err := load(env(m)); err == nil {
+			t.Errorf("%s=%q accepted", k, bad)
+		}
+	}
+}

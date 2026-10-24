@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 )
@@ -45,7 +46,7 @@ func (f *fileBlobs) Put(_ context.Context, txid chainhash.Hash, data []byte) err
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	tmp, err := os.CreateTemp(dir, tmpPrefix+"*")
 	if err != nil {
 		return err
 	}
@@ -119,7 +120,7 @@ func (f *fileBlobs) Walk(ctx context.Context, fn func(txid chainhash.Hash, size 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), blobExt) || strings.HasPrefix(d.Name(), ".tmp-") {
+		if d.IsDir() || !strings.HasSuffix(d.Name(), blobExt) || strings.HasPrefix(d.Name(), tmpPrefix) {
 			return nil
 		}
 		h, herr := chainhash.NewHashFromHex(strings.TrimSuffix(d.Name(), blobExt))
@@ -127,6 +128,9 @@ func (f *fileBlobs) Walk(ctx context.Context, fn func(txid chainhash.Hash, size 
 			return nil // not a blob of ours
 		}
 		info, ierr := d.Info()
+		if errors.Is(ierr, fs.ErrNotExist) {
+			return nil // deleted under the walk
+		}
 		if ierr != nil {
 			return ierr
 		}
@@ -136,12 +140,13 @@ func (f *fileBlobs) Walk(ctx context.Context, fn func(txid chainhash.Hash, size 
 
 // Snapshot hard-links every blob into dir (blobs are immutable once written;
 // a rewrite replaces the file, never its content), copying where a link is
-// refused (another filesystem).
-func (f *fileBlobs) Snapshot(ctx context.Context, dir string) error {
+// refused (another filesystem), and answers how many it took.
+func (f *fileBlobs) Snapshot(ctx context.Context, dir string) (int, error) {
 	if err := ensureAbsent(dir); err != nil {
-		return err
+		return 0, err
 	}
-	return filepath.WalkDir(f.root, func(path string, d fs.DirEntry, err error) error {
+	n := 0
+	err := filepath.WalkDir(f.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -156,13 +161,65 @@ func (f *fileBlobs) Snapshot(ctx context.Context, dir string) error {
 		if d.IsDir() {
 			return os.MkdirAll(dst, 0o750)
 		}
-		if !strings.HasSuffix(d.Name(), blobExt) {
+		if !strings.HasSuffix(d.Name(), blobExt) || strings.HasPrefix(d.Name(), ".tmp-") {
 			return nil
 		}
-		if lerr := os.Link(path, dst); lerr == nil {
+		lerr := os.Link(path, dst)
+		if lerr != nil && !errors.Is(lerr, fs.ErrNotExist) {
+			lerr = copyFile(path, dst)
+		}
+		switch {
+		case lerr == nil:
+			n++
+		case errors.Is(lerr, fs.ErrNotExist):
+			// Gone under the walk: no deleter runs during a checkpoint
+			// (the fence), so only a blob no index refers to.
+		default:
+			return lerr
+		}
+		return nil
+	})
+	return n, err
+}
+
+// tmpPrefix names a blob being written, before its rename.
+const tmpPrefix = ".tmp-"
+
+// Temp visits the temporary files older than age (a write whose process
+// died between create and rename leaves one; a live write's is
+// milliseconds old), removing each unless dryRun.
+func (f *fileBlobs) Temp(ctx context.Context, age time.Duration, dryRun bool, fn func(path string, size int64)) error {
+	cut := time.Now().Add(-age)
+	return filepath.WalkDir(f.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // removed under the walk
+			}
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if d.IsDir() || !strings.HasPrefix(d.Name(), tmpPrefix) {
 			return nil
 		}
-		return copyFile(path, dst)
+		info, ierr := d.Info()
+		if ierr != nil {
+			if errors.Is(ierr, fs.ErrNotExist) {
+				return nil
+			}
+			return ierr
+		}
+		if info.ModTime().After(cut) {
+			return nil
+		}
+		if !dryRun {
+			if rerr := os.Remove(path); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+				return rerr
+			}
+		}
+		fn(path, info.Size())
+		return nil
 	})
 }
 

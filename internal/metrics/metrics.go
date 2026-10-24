@@ -108,6 +108,22 @@ type Metrics struct {
 	RetentionBytes      prometheus.Counter
 	RetentionCandidates prometheus.Gauge
 	Checkpoints         *prometheus.CounterVec
+	// CheckpointPause is how long a checkpoint held admissions and every
+	// index write (the index copy and the state files' links).
+	CheckpointPause prometheus.Histogram
+	// Prune is the anytx retention (pkg/store prune.go); PresetPrune
+	// creates the per-topic series once the pruned topics are known.
+	PruneRuns         *prometheus.CounterVec
+	PruneRun          prometheus.Histogram
+	PrunedOutputs     *prometheus.CounterVec
+	PrunedApplied     *prometheus.CounterVec
+	PrunedTxs         prometheus.Counter
+	PrunedBlobBytes   prometheus.Counter
+	PruneOldestSecond *prometheus.GaugeVec
+	// GC (pkg/store gc.go).
+	GCRuns    *prometheus.CounterVec
+	GCRemoved *prometheus.CounterVec
+	GCBytes   *prometheus.CounterVec
 
 	// GASP catch-up (internal/catchup). PresetGASP creates the per-peer and
 	// per-topic series once the peers and the topics GASP carries are known.
@@ -133,7 +149,7 @@ type Metrics struct {
 // overlay_go_gasp_objects_total and overlay_go_gasp_served_total.
 var (
 	GASPSyncResults   = []string{"ok", "incomplete", "peer-error", "error"}
-	GASPObjectResults = []string{"admitted", "duplicate", "refused", "retry", "failed", "skipped"}
+	GASPObjectResults = []string{"admitted", "duplicate", "refused", "retry", "failed", "skipped", "expired"}
 	GASPRoutes        = []string{"sync", "node"}
 	GASPServedResults = []string{"ok", "malformed", "unknown-topic", "replay-only", "not-found", "forbidden", "limited", "error"}
 )
@@ -145,6 +161,9 @@ var (
 	ReplayObjectResults   = []string{"admitted", "duplicate", "refused", "retry", "failed", "waiting", "skipped"}
 	ReplayQuestionResults = []string{"ok", "refused"}
 )
+
+// GCClasses are the class label values of overlay_go_store_gc_removed_total.
+var GCClasses = []string{"dropped", "rowless", "unreferenced", "meta", "temp"}
 
 // Store operation names, the op label of overlay_go_store_op_seconds.
 var storeOps = []string{"blob_put", "blob_get", "insert", "get", "by_txid", "scan", "delete", "spend", "consumed_by",
@@ -211,12 +230,34 @@ func New(topics []string) *Metrics {
 	m.RetentionCandidates = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "store_retention_candidates",
 		Help: "Transactions whose outputs are all spent and whose blob is still held, after the last pass (not yet proven deep enough, or retention off)."})
 	m.Checkpoints = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_checkpoints_total",
-		Help: "Index checkpoints (backups) written, by result (ok, error)."}, []string{"result"})
+		Help: "Checkpoints (backups: the index, the module state directories and the blobs) written, by result (ok, error)."}, []string{"result"})
+	m.CheckpointPause = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "store_checkpoint_pause_seconds",
+		Help: "How long one checkpoint held admissions and every other index write: in-flight admissions leaving the engine, the index copy and a link per module state file.", Buckets: stageBuckets})
+	m.PruneRuns = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_prune_runs_total",
+		Help: "Passes of the anytx retention (OVERLAY_ANYTX_KEEP_HOURS), by result (ok, error)."}, []string{"result"})
+	m.PruneRun = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "store_prune_run_seconds",
+		Help: "Time of one anytx retention pass, its pauses between batches included.", Buckets: prometheus.ExponentialBuckets(0.001, 4, 12)})
+	m.PrunedOutputs = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_pruned_outputs_total",
+		Help: "Output rows the anytx retention removed, spent or not, by topic: admitted longer ago than the topic keeps them."}, []string{"topic"})
+	m.PrunedApplied = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_pruned_applied_total",
+		Help: "Applied records the anytx retention removed, by topic: the transaction offered again is decided afresh."}, []string{"topic"})
+	m.PrunedTxs = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "store_pruned_transactions_total",
+		Help: "Transactions the anytx retention forgot: no row and no applied record of them left in any topic, so their meta and blob went."})
+	m.PrunedBlobBytes = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "store_pruned_blob_bytes_total",
+		Help: "Bytes of BEEF blobs the anytx retention removed."})
+	m.PruneOldestSecond = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: Namespace, Name: "store_prune_oldest_seconds",
+		Help: "Age of the oldest row a pruned topic holds after the last pass (0: none); held under the topic's keep while the retention keeps up."}, []string{"topic"})
+	m.GCRuns = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_gc_runs_total",
+		Help: "store gc runs, by mode (dry-run, delete) and result (ok, error)."}, []string{"mode", "result"})
+	m.GCRemoved = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_gc_removed_total",
+		Help: "What store gc removed, by class: dropped (a transaction no row or applied record refers to: meta and blob), rowless (the blob of one an applied record still names, with -rowless), unreferenced (a blob file no meta claims), meta (a blobless meta nothing refers to), temp (a temporary file a dead write left)."}, []string{"class"})
+	m.GCBytes = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_gc_bytes_total",
+		Help: "Bytes store gc removed, by class."}, []string{"class"})
 
 	m.GASPSyncs = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "gasp_syncs_total",
 		Help: "GASP pulls of one topic from one peer, by peer and result: ok (every output the peer listed since the cursor is held or decided, the cursor moved to the last), incomplete (an object got no verdict now; the cursor holds before it and the next round retries), peer-error (the peer's list could not be read), error (this host's cursor could not be read or written)."}, []string{"peer", "result"})
 	m.GASPObjects = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "gasp_objects_total",
-		Help: "Missing transactions a GASP pull replayed through the admission path, by topic and result: admitted (at least one output admitted), duplicate (the topic already applied it), refused (a verdict: SPV, the fee floor, the BEEF, or the topic manager admitted nothing), retry (no verdict now: chain tracker, storage or the peer; not counted toward a skip), failed (an error that may not clear: the manager raised, the peer answered 4xx or a node that does not match), skipped (failed in consecutive rounds until the cursor passed it)."}, []string{"topic", "result"})
+		Help: "Missing transactions a GASP pull replayed through the admission path, by topic and result: admitted (at least one output admitted), duplicate (the topic already applied it), refused (a verdict: SPV, the fee floor, the BEEF, or the topic manager admitted nothing), retry (no verdict now: chain tracker, storage or the peer; not counted toward a skip), failed (an error that may not clear: the manager raised, the peer answered 4xx or a node that does not match), skipped (failed in consecutive rounds until the cursor passed it), expired (older than the topic's anytx retention keeps: never fetched, it would be pruned again)."}, []string{"topic", "result"})
 	m.GASPNodes = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "gasp_nodes_fetched_total",
 		Help: "GASP nodes (transactions) fetched from a peer with /requestForeignGASPNode: missing transactions and the unproven ancestors this host did not already hold."}, []string{"peer"})
 	m.GASPServed = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "gasp_served_total",
@@ -243,7 +284,9 @@ func New(topics []string) *Metrics {
 		m.Stage, m.Admission, m.ObjectTransactions, m.ObjectInputs, m.ObjectDepth, m.Ready, m.ReconcileTip,
 		m.Reconciles, m.BuildInfo, m.Duplicates,
 		m.StoreInfo, m.StoreOps, m.StoreWALSyncs, m.StoreWALSync, m.RetentionRuns, m.RetentionRun, m.RetentionUnlinked,
-		m.RetentionBytes, m.RetentionCandidates, m.Checkpoints,
+		m.RetentionBytes, m.RetentionCandidates, m.Checkpoints, m.CheckpointPause,
+		m.PruneRuns, m.PruneRun, m.PrunedOutputs, m.PrunedApplied, m.PrunedTxs, m.PrunedBlobBytes, m.PruneOldestSecond,
+		m.GCRuns, m.GCRemoved, m.GCBytes,
 		m.GASPSyncs, m.GASPObjects, m.GASPNodes, m.GASPServed, m.GASPSync, m.GASPPeers,
 		m.ReplayRounds, m.ReplayObjects, m.ReplayQuestions, m.ReplayGaps, m.ReplayRound, m.ReplayTopics} {
 		f(c)
@@ -259,6 +302,14 @@ func New(topics []string) *Metrics {
 	for _, r := range []string{"ok", "error"} {
 		m.RetentionRuns.WithLabelValues(r)
 		m.Checkpoints.WithLabelValues(r)
+		m.PruneRuns.WithLabelValues(r)
+		for _, mode := range []string{"dry-run", "delete"} {
+			m.GCRuns.WithLabelValues(mode, r)
+		}
+	}
+	for _, c := range GCClasses {
+		m.GCRemoved.WithLabelValues(c)
+		m.GCBytes.WithLabelValues(c)
 	}
 	// R3: process CPU and memory, and the Go runtime's own CPU classes.
 	f(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{Namespace: Namespace}))
@@ -321,6 +372,15 @@ func (m *Metrics) PresetGASP(peers, topics []string) {
 		for _, r := range GASPObjectResults {
 			m.GASPObjects.WithLabelValues(t, r)
 		}
+	}
+}
+
+// PresetPrune creates the anytx retention's per-topic series.
+func (m *Metrics) PresetPrune(topics []string) {
+	for _, t := range topics {
+		m.PrunedOutputs.WithLabelValues(t)
+		m.PrunedApplied.WithLabelValues(t)
+		m.PruneOldestSecond.WithLabelValues(t)
 	}
 }
 

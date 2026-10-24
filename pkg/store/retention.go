@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/bsv-blockchain/go-sdk/chainhash"
 )
 
 // RetentionResult is what one retention pass did.
@@ -31,6 +33,8 @@ func (s *Store) Retention(ctx context.Context, tip, blocks uint32) (RetentionRes
 	if tip <= blocks {
 		return res, nil
 	}
+	s.maint.Lock()
+	defer s.maint.Unlock()
 	res.MaxHeight = tip - blocks
 	s.SeenHeight(ctx, tip)
 	st, err := s.Index.Stats(ctx)
@@ -55,29 +59,57 @@ func (s *Store) retain(ctx context.Context, res *RetentionResult) error {
 		if len(txids) == 0 {
 			return nil
 		}
-		for _, txid := range txids {
-			meta, err := s.Index.Tx(ctx, txid)
-			if err != nil {
-				return err
-			}
-			if err := s.Blobs.Delete(ctx, txid); err != nil {
-				return err
-			}
-			// Marking the row AFTER the unlink: a crash between the two
-			// leaves a candidate whose blob is already gone, which the next
-			// pass unlinks again (a no-op) and marks.
-			if err := s.Index.SetTxBlob(ctx, txid, false, 0); err != nil {
-				return err
-			}
-			res.Unlinked++
-			if meta != nil {
-				res.Bytes += meta.BlobBytes
-			}
+		unlinked, err := s.unlinkRetained(ctx, txids, res.MaxHeight)
+		if err != nil {
+			return err
 		}
-		if len(txids) < 1000 {
+		for _, n := range unlinked {
+			res.Unlinked++
+			res.Bytes += n
+		}
+		if len(unlinked) == 0 || len(txids) < 1000 {
 			return nil
 		}
 	}
+}
+
+// unlinkRetained unlinks one batch of candidates, each decided again under
+// its stripe (an admission may have given it a fresh unspent row since the
+// listing) and no blob going while a checkpoint runs (locks.go). It answers
+// the bytes of each it unlinked.
+func (s *Store) unlinkRetained(ctx context.Context, txids []chainhash.Hash, maxHeight uint32) ([]uint64, error) {
+	s.lk.fence.RLock()
+	defer s.lk.fence.RUnlock()
+	var out []uint64
+	for _, txid := range txids {
+		stripe := s.lk.stripe(txid)
+		stripe.Lock()
+		n, ok, err := func() (uint64, bool, error) {
+			meta, err := s.Index.Tx(ctx, txid)
+			if err != nil || meta == nil {
+				return 0, false, err
+			}
+			recs, err := s.Index.ByTxid(ctx, txid)
+			if err != nil || !eligible(meta, recs, maxHeight) {
+				return 0, false, err
+			}
+			if err := s.Blobs.Delete(ctx, txid); err != nil {
+				return 0, false, err
+			}
+			// Marking the row AFTER the unlink: a crash between the two
+			// leaves a candidate whose blob is already gone, which the
+			// next pass unlinks again (a no-op) and marks.
+			return meta.BlobBytes, true, s.lk.writing(func() error { return s.Index.SetTxBlob(ctx, txid, false, 0) })
+		}()
+		stripe.Unlock()
+		if err != nil {
+			return out, err
+		}
+		if ok {
+			out = append(out, n)
+		}
+	}
+	return out, nil
 }
 
 // Tip is where the retention job asks for the chain height.

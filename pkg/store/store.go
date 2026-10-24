@@ -46,10 +46,10 @@ var (
 
 // Meta is what the index remembers about the store it belongs to.
 type Meta struct {
-	Network string
-	Genesis string
+	Network string `json:"network"`
+	Genesis string `json:"genesis"`
 	// Created is when the index was created, RFC 3339.
-	Created string
+	Created string `json:"created"`
 }
 
 // Record is one output row of the index.
@@ -97,22 +97,22 @@ type StateUpdate struct {
 
 // TopicStats are per-topic counts.
 type TopicStats struct {
-	Outputs uint64
-	Unspent uint64
+	Outputs uint64 `json:"outputs"`
+	Unspent uint64 `json:"unspent"`
 }
 
 // Stats is what Index.Stats reports.
 type Stats struct {
-	Backend string
-	Topics  map[string]TopicStats
+	Backend string                `json:"index"`
+	Topics  map[string]TopicStats `json:"topics"`
 	// Transactions is the number of transaction rows; WithBlob those whose
 	// BEEF blob is held; Candidates those whose outputs are all spent and
 	// whose blob is held (retention looks only at these).
-	Transactions uint64
-	WithBlob     uint64
-	BlobBytes    uint64
-	Candidates   uint64
-	Applied      uint64
+	Transactions uint64 `json:"transactions"`
+	WithBlob     uint64 `json:"with_blob"`
+	BlobBytes    uint64 `json:"blob_bytes"`
+	Candidates   uint64 `json:"candidates"`
+	Applied      uint64 `json:"applied"`
 }
 
 // Index is the outpoint index. Every method is safe for concurrent use.
@@ -183,9 +183,65 @@ type Index interface {
 	// Checkpoint writes a consistent copy of the index into dir (which must
 	// not exist).
 	Checkpoint(ctx context.Context, dir string) error
+	// Flush writes what the index holds in memory to its files, so that a
+	// checkpoint right after copies little log.
+	Flush() error
 	// Sync forces the write-ahead log to disk.
 	Sync() error
 	Close() error
+
+	// Maintenance (prune.go, gc.go). None of these is on the admission
+	// path.
+
+	// Rows streams every row of a topic, spent or not, in key order.
+	Rows(ctx context.Context, topic string, fn func(*Record) error) error
+	// Expired lists a topic's rows, spent or not, whose score is below
+	// before, oldest first, at most limit.
+	Expired(ctx context.Context, topic string, before uint64, limit int) ([]*Record, error)
+	// Forget removes the named rows of one transaction in one topic and,
+	// in the same atomic batch, what then refers to nothing: the topic's
+	// applied record of the transaction once none of its rows is left in
+	// the topic, if the record was written before appliedBefore
+	// (microseconds; a record with no time counts as older than any), and
+	// the transaction's meta once no row and no applied record of it is
+	// left in any topic (its blob may then go). Removing the last row
+	// otherwise records it on the meta as Delete does.
+	Forget(ctx context.Context, topic string, txid chainhash.Hash, vouts []uint32, appliedBefore uint64, tip uint32) (Forgotten, error)
+	// Refs reports whether any row and any applied record of txid exist,
+	// in any topic.
+	Refs(ctx context.Context, txid chainhash.Hash) (rows, applied bool, err error)
+	// DeleteTx removes a transaction's meta, atomically with the check
+	// that no row and no applied record of it is left, and answers the
+	// meta it removed (nil when it removed none).
+	DeleteTx(ctx context.Context, txid chainhash.Hash) (*TxMeta, error)
+	// TxPage lists transaction metas in key order after after (nil: from
+	// the first), at most limit.
+	TxPage(ctx context.Context, after *chainhash.Hash, limit int) ([]TxMeta, error)
+	// AppliedPage lists a topic's applied records in key order after after
+	// (nil: from the first), at most limit, each with the time it was
+	// written (0 for one written before the index kept times).
+	AppliedPage(ctx context.Context, topic string, after *chainhash.Hash, limit int) ([]AppliedRecord, error)
+}
+
+// Forgotten is what Index.Forget removed.
+type Forgotten struct {
+	// Rows is how many of the named rows it removed.
+	Rows int
+	// Applied: the topic's applied record of the transaction.
+	Applied bool
+	// Meta: the transaction's meta, nothing being left that refers to the
+	// transaction; Blob and BlobBytes are what it said of the blob.
+	Meta      bool
+	Blob      bool
+	BlobBytes uint64
+}
+
+// AppliedRecord is one applied record of a topic.
+type AppliedRecord struct {
+	Txid chainhash.Hash
+	// At is when it was written, microseconds since the epoch; 0 when the
+	// index kept no time for it.
+	At uint64
 }
 
 // Blobs is the BEEF blob store, keyed by txid.
@@ -199,7 +255,11 @@ type Blobs interface {
 	// Walk visits every blob.
 	Walk(ctx context.Context, fn func(txid chainhash.Hash, size int64) error) error
 	// Snapshot links or copies every blob into dir (which must not exist).
-	Snapshot(ctx context.Context, dir string) error
+	Snapshot(ctx context.Context, dir string) (files int, err error)
+	// Temp visits the temporary files a write left behind (a process that
+	// died between create and rename) that are older than age, removing
+	// each unless dryRun.
+	Temp(ctx context.Context, age time.Duration, dryRun bool, fn func(path string, size int64)) error
 	Close() error
 }
 
