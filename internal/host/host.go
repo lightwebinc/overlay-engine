@@ -50,6 +50,9 @@ type Host struct {
 	// Syncer is the GASP catch-up (internal/catchup); it pulls only with
 	// peers configured.
 	Syncer *catchup.Syncer
+	// Gate is the catch-up hold (nil when off: no OVERLAY_GASP_SHED_URL,
+	// no peers, or OVERLAY_CATCHUP_HOLD=false).
+	Gate *catchup.Gate
 
 	cfg        *config.Config
 	bg         *module.Background
@@ -204,12 +207,18 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	}
 	log.Info("replay topics", "replayed", len(replayed), "questions_per_call", cfg.ReplayQuestions, "objects_per_call", cfg.ReplayObjects,
 		"questions_per_round", cfg.ReplayRoundQuestions)
+	if cfg.CatchupHold && cfg.GASPShedURL != "" && len(cfg.GASPPeers) > 0 {
+		h.Gate = catchup.NewGate(catchup.GateOptions{URL: cfg.GASPShedURL, Fill: cfg.CatchupHoldFill,
+			MaxHold: cfg.CatchupHoldMax, Poll: cfg.CatchupHoldPoll, Metrics: m, Log: log})
+		log.Info("catch-up hold: catch-up admissions wait while the bridge sheds or its engine queue fills",
+			"url", cfg.GASPShedURL, "fill", cfg.CatchupHoldFill, "max", cfg.CatchupHoldMax, "poll", cfg.CatchupHoldPoll)
+	}
 	h.Syncer = catchup.NewSyncer(catchup.Options{
 		Peers: cfg.GASPPeers, Topics: gaspTopics, Interval: cfg.GASPInterval, Concurrency: cfg.GASPConcurrency,
 		Store: st, Held: st.Transaction, Submit: pipe, Client: catchup.NewClient(30 * time.Second),
 		Ready: h.ready.Load, Metrics: m, Log: log,
 		Replay: replayers, ReplayQuestions: cfg.ReplayQuestions, ReplayObjects: cfg.ReplayObjects, ReplayRoundQuestions: cfg.ReplayRoundQuestions,
-		Horizon: h.horizon,
+		Horizon: h.horizon, Gate: h.Gate,
 	})
 	m.Reg.MustRegister(h.Syncer)
 	// The bridge's SPV marker (internal/bridgetrust): honored on POST
@@ -342,6 +351,9 @@ func (h *Host) Start(ctx context.Context) {
 		if h.cfg.GASPShedURL != "" {
 			w := &catchup.ShedWatch{URL: h.cfg.GASPShedURL, Every: 10 * time.Second, Log: h.log}
 			go w.Run(ctx, h.Syncer.Trigger)
+		}
+		if h.Gate != nil {
+			go h.Gate.Run(ctx)
 		}
 	}
 }

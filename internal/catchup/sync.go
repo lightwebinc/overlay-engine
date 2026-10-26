@@ -110,6 +110,9 @@ type Options struct {
 	// it is passed as expired, never fetched. A score below 1e14 (a
 	// TypeScript peer's milliseconds) is never bounded.
 	Horizon func(topic string) float64
+	// Gate, when set, holds each admission while this host's bridge is
+	// under pressure (gate.go); nil never holds.
+	Gate *Gate
 }
 
 // microsFloor is the smallest score read as microseconds since the epoch
@@ -649,6 +652,9 @@ func (s *Syncer) admit(ctx context.Context, topic string, m *missingTx, undecide
 		if in.SourceTXID != nil && undecided[*in.SourceTXID] {
 			return retry, fmt.Errorf("spends %s, which got no verdict this round", in.SourceTXID.String())
 		}
+	}
+	if err := s.o.Gate.Wait(ctx, "gasp"); err != nil {
+		return retry, err
 	}
 	steak, err := s.o.Submit.Submit(ctx, m.raw, []string{topic})
 	if err != nil {

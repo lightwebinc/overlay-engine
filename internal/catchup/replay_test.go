@@ -249,3 +249,36 @@ func TestReplaySkip(t *testing.T) {
 		t.Fatalf("skipped %v", got)
 	}
 }
+
+// TestReplayHold: a replayed object waits for the catch-up hold; the walk
+// submits it once the bridge's pressure ends.
+func TestReplayHold(t *testing.T) {
+	f := &fakeReplayer{answers: []*bmodule.ReplayAnswer{{Objects: []bmodule.ReplayObject{obj("a")}, Done: true, Questions: 1}}}
+	sub := &fakeSubmitter{applied: map[string]bool{}}
+	s, _ := replaySyncer(t, "http://127.0.0.1:1", f, sub, 0)
+	g, gm := testGate(t, GateOptions{MaxHold: time.Minute})
+	s.o.Gate = g
+	g.Observe(load(0, 0))
+	g.Observe(load(0, 80))
+	done := make(chan Tally, 1)
+	go func() { done <- s.ReplayRound(t.Context()) }()
+	select {
+	case tally := <-done:
+		t.Fatalf("the walk ended while held: %+v", tally)
+	case <-time.After(200 * time.Millisecond):
+	}
+	for range holdReleaseReads {
+		g.Observe(load(0, 0))
+	}
+	select {
+	case tally := <-done:
+		if tally.Objects["admitted"] != 1 || strings.Join(sub.order, ",") != "a" {
+			t.Fatalf("after the hold: %+v %v", tally, sub.order)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("still held after the pressure ended")
+	}
+	if got := testutil.ToFloat64(gm.CatchupHeld.WithLabelValues("replay")); got != 1 {
+		t.Fatalf("held_total %v", got)
+	}
+}

@@ -155,6 +155,9 @@ func TestGASP(t *testing.T) {
 	if !c.Replay || c.ReplayQuestions != 256 || c.ReplayObjects != 256 || c.ReplayRoundQuestions != 1024 {
 		t.Fatalf("replay defaults: %+v", c)
 	}
+	if !c.CatchupHold || c.CatchupHoldFill != 0.5 || c.CatchupHoldMax != 5*time.Minute || c.CatchupHoldPoll != time.Second {
+		t.Fatalf("hold defaults: %+v", c)
+	}
 	if len(c.GASPAllow) != 2 || !c.GASPAllow[0].Contains(netip.MustParseAddr("127.0.0.1")) || !c.GASPAllow[1].Contains(netip.IPv6Loopback()) {
 		t.Fatalf("default allow: %v", c.GASPAllow)
 	}
@@ -176,8 +179,15 @@ func TestGASP(t *testing.T) {
 	m["OVERLAY_REPLAY_QUESTIONS"] = "32"
 	m["OVERLAY_REPLAY_OBJECTS"] = "16"
 	m["OVERLAY_REPLAY_ROUND_QUESTIONS"] = "100"
+	m["OVERLAY_CATCHUP_HOLD"] = "false"
+	m["OVERLAY_CATCHUP_HOLD_FILL_PERCENT"] = "75"
+	m["OVERLAY_CATCHUP_HOLD_MAX_SECONDS"] = "60"
+	m["OVERLAY_CATCHUP_HOLD_POLL_MS"] = "250"
 	if c, err = load(env(m)); err != nil {
 		t.Fatal(err)
+	}
+	if c.CatchupHold || c.CatchupHoldFill != 0.75 || c.CatchupHoldMax != time.Minute || c.CatchupHoldPoll != 250*time.Millisecond {
+		t.Fatalf("hold: %+v", c)
 	}
 	if c.Replay || c.ReplayQuestions != 32 || c.ReplayObjects != 16 || c.ReplayRoundQuestions != 100 {
 		t.Fatalf("replay: %+v", c)
@@ -217,6 +227,11 @@ func TestGASP(t *testing.T) {
 		"no replay question": {"OVERLAY_REPLAY_QUESTIONS": "0"},
 		"no replay object":   {"OVERLAY_REPLAY_OBJECTS": "0"},
 		"no replay budget":   {"OVERLAY_REPLAY_ROUND_QUESTIONS": "0"},
+		"hold maybe":         {"OVERLAY_CATCHUP_HOLD": "maybe"},
+		"hold fill zero":     {"OVERLAY_CATCHUP_HOLD_FILL_PERCENT": "0"},
+		"hold fill over":     {"OVERLAY_CATCHUP_HOLD_FILL_PERCENT": "101"},
+		"hold max zero":      {"OVERLAY_CATCHUP_HOLD_MAX_SECONDS": "0"},
+		"hold poll too fast": {"OVERLAY_CATCHUP_HOLD_POLL_MS": "10"},
 	} {
 		m := base()
 		for k, v := range over {

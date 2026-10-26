@@ -124,6 +124,15 @@ type Config struct {
 	// GASPShedURL is the bridge's /metrics. When set, a sync round also runs
 	// right after a burst of sheds ends.
 	GASPShedURL string
+	// CatchupHold holds catch-up's admissions (GASP and replay) while the
+	// bridge at GASPShedURL sheds or its engine queue is CatchupHoldFill
+	// full, for at most CatchupHoldMax at a time, read every
+	// CatchupHoldPoll (OVERLAY_CATCHUP_HOLD*; on by default, effective
+	// only with GASPShedURL set).
+	CatchupHold     bool
+	CatchupHoldFill float64
+	CatchupHoldMax  time.Duration
+	CatchupHoldPoll time.Duration
 	// Replay is ordered replay for the topics GASP never carries (R-o),
 	// from the same peers on the same schedule (OVERLAY_REPLAY, on by
 	// default); ReplayQuestions and ReplayObjects bound one call of a
@@ -429,6 +438,17 @@ func (c *Config) loadGASP(opt func(name, def string) string) error {
 		}
 		c.GASPShedURL = raw
 	}
+	c.CatchupHold, err = boolean(opt("OVERLAY_CATCHUP_HOLD", "true"), "OVERLAY_CATCHUP_HOLD")
+	errs = append(errs, err)
+	n, err = uintIn(opt("OVERLAY_CATCHUP_HOLD_FILL_PERCENT", "50"), "OVERLAY_CATCHUP_HOLD_FILL_PERCENT", 1, 100)
+	errs = append(errs, err)
+	c.CatchupHoldFill = float64(n) / 100
+	n, err = uintIn(opt("OVERLAY_CATCHUP_HOLD_MAX_SECONDS", "300"), "OVERLAY_CATCHUP_HOLD_MAX_SECONDS", 1, 86400)
+	errs = append(errs, err)
+	c.CatchupHoldMax = time.Duration(n) * time.Second
+	n, err = uintIn(opt("OVERLAY_CATCHUP_HOLD_POLL_MS", "1000"), "OVERLAY_CATCHUP_HOLD_POLL_MS", 100, 60_000)
+	errs = append(errs, err)
+	c.CatchupHoldPoll = time.Duration(n) * time.Millisecond
 	allow, err := list(opt("OVERLAY_GASP_ALLOW", ""), "OVERLAY_GASP_ALLOW")
 	errs = append(errs, err)
 	if len(allow) > 0 {

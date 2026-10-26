@@ -195,6 +195,9 @@ func (s *Syncer) submitReplay(ctx context.Context, topic, peer string, objects [
 
 // admitReplay submits one object through the pipeline.
 func (s *Syncer) admitReplay(ctx context.Context, topic string, o bmodule.ReplayObject) (outcome, error) {
+	if err := s.o.Gate.Wait(ctx, "replay"); err != nil {
+		return retry, err
+	}
 	steak, err := s.o.Submit.Submit(ctx, o.BEEF, []string{topic})
 	if err != nil {
 		switch pipeline.KindOf(err) {

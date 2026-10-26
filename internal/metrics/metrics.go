@@ -143,6 +143,15 @@ type Metrics struct {
 	ReplayGaps      *prometheus.GaugeVec
 	ReplayRound     prometheus.Histogram
 	ReplayTopics    prometheus.Gauge
+
+	// Catch-up hold (internal/catchup gate.go): catch-up's admissions wait
+	// while this host's bridge sheds or its engine queue fills.
+	CatchupHoldState        prometheus.Gauge
+	CatchupHeld             *prometheus.CounterVec
+	CatchupHeldSeconds      *prometheus.CounterVec
+	CatchupHoldMaxed        prometheus.Counter
+	CatchupHoldSignalErrors prometheus.Counter
+	CatchupBridgeFill       prometheus.Gauge
 }
 
 // GASP results: the result label values of overlay_go_gasp_syncs_total,
@@ -160,6 +169,8 @@ var (
 	ReplayRoundResults    = []string{"ok", "incomplete", "peer-error", "error"}
 	ReplayObjectResults   = []string{"admitted", "duplicate", "refused", "retry", "failed", "waiting", "skipped"}
 	ReplayQuestionResults = []string{"ok", "refused"}
+	// CatchupKinds label overlay_go_catchup_held_total and _seconds_total.
+	CatchupKinds = []string{"gasp", "replay"}
 )
 
 // GCClasses are the class label values of overlay_go_store_gc_removed_total.
@@ -279,6 +290,18 @@ func New(topics []string) *Metrics {
 		Help: "Time of one topic's replay from one peer in a round, every question and submission included.", Buckets: prometheus.ExponentialBuckets(0.001, 4, 12)})
 	m.ReplayTopics = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "replay_topics",
 		Help: "Carried topics GASP never carries whose module repairs them by ordered replay (R-o); 0 with replay off (OVERLAY_REPLAY) or no peers."})
+	m.CatchupHoldState = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "catchup_hold_state",
+		Help: "The catch-up hold: 0 open, 1 holding (this host's bridge shed since its last read or its engine queue is at least OVERLAY_CATCHUP_HOLD_FILL full: GASP and replay admissions wait so they do not compete with live ones for the topic lock), 2 open under pressure (a hold reached OVERLAY_CATCHUP_HOLD_MAX_SECONDS; open until the pressure ends). 0 when the hold is off or the bridge is unreadable."})
+	m.CatchupHeld = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_held_total",
+		Help: "Catch-up admissions that waited for the hold before going to the pipeline, by kind (gasp, replay)."}, []string{"kind"})
+	m.CatchupHeldSeconds = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_held_seconds_total",
+		Help: "Seconds catch-up admissions waited for the hold, by kind (gasp, replay). One admission waits at a time, so its rate is the share of time catch-up stood aside."}, []string{"kind"})
+	m.CatchupHoldMaxed = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_hold_maxed_total",
+		Help: "Holds that reached OVERLAY_CATCHUP_HOLD_MAX_SECONDS: catch-up then ran under pressure, so it never starves. Rising means the bridge is overloaded for longer than the bound."})
+	m.CatchupHoldSignalErrors = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_hold_signal_errors_total",
+		Help: "Reads of the bridge's /metrics (OVERLAY_GASP_SHED_URL) for the catch-up hold that failed; the hold fails open."})
+	m.CatchupBridgeFill = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "catchup_bridge_queue_fill",
+		Help: "The bridge's engine queue fill at the hold's last read: the larger of depth over capacity and bytes over its byte bound (0 to 1)."})
 
 	for _, c := range []prometheus.Collector{m.Submits, m.TopicSubmits, m.Admissions, m.TopicFailures, m.Lookups, m.Verify, m.BridgeMarker,
 		m.Stage, m.Admission, m.ObjectTransactions, m.ObjectInputs, m.ObjectDepth, m.Ready, m.ReconcileTip,
@@ -288,8 +311,13 @@ func New(topics []string) *Metrics {
 		m.PruneRuns, m.PruneRun, m.PrunedOutputs, m.PrunedApplied, m.PrunedTxs, m.PrunedBlobBytes, m.PruneOldestSecond,
 		m.GCRuns, m.GCRemoved, m.GCBytes,
 		m.GASPSyncs, m.GASPObjects, m.GASPNodes, m.GASPServed, m.GASPSync, m.GASPPeers,
-		m.ReplayRounds, m.ReplayObjects, m.ReplayQuestions, m.ReplayGaps, m.ReplayRound, m.ReplayTopics} {
+		m.ReplayRounds, m.ReplayObjects, m.ReplayQuestions, m.ReplayGaps, m.ReplayRound, m.ReplayTopics,
+		m.CatchupHoldState, m.CatchupHeld, m.CatchupHeldSeconds, m.CatchupHoldMaxed, m.CatchupHoldSignalErrors, m.CatchupBridgeFill} {
 		f(c)
+	}
+	for _, k := range CatchupKinds {
+		m.CatchupHeld.WithLabelValues(k)
+		m.CatchupHeldSeconds.WithLabelValues(k)
 	}
 	for _, route := range GASPRoutes {
 		for _, r := range GASPServedResults {

@@ -29,6 +29,12 @@ var loopback = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustPa
 // gaspRig is a host carrying topics under modules that pulls from peers.
 func gaspRig(t *testing.T, hdr *testutil.Headers, carried, modules, peers []string) *rig {
 	t.Helper()
+	return gaspRigWith(t, hdr, carried, modules, peers, nil)
+}
+
+// gaspRigWith is gaspRig with its configuration changed by edit first.
+func gaspRigWith(t *testing.T, hdr *testutil.Headers, carried, modules, peers []string, edit func(*config.Config)) *rig {
+	t.Helper()
 	dir := t.TempDir()
 	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
 		Topics: carried, Modules: modules,
@@ -38,6 +44,9 @@ func gaspRig(t *testing.T, hdr *testutil.Headers, carried, modules, peers []stri
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
 		GASPPeers: peers, GASPInterval: time.Minute, GASPConcurrency: 4, GASPAllow: loopback, GASPServePerSec: 2000,
 	}}
+	if edit != nil {
+		edit(r.cfg)
+	}
 	r.start()
 	t.Cleanup(r.stop)
 	return r
