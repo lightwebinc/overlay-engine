@@ -48,6 +48,10 @@ value stops the host with exit status 2 before the port opens.
 | `OVERLAY_REPLAY_OBJECTS` | `256` | Objects one call may answer (1 to 100000). |
 | `OVERLAY_REPLAY_ROUND_QUESTIONS` | `1024` | Questions one topic's replay may ask one peer in a round (1 to 10000000); a walk past it goes on from its cursor next round, and the round counts `incomplete`. |
 | `OVERLAY_GASP_SHED_URL` | unset | The bridge's `/metrics` (`http://127.0.0.1:9179/metrics`). When set, a round also runs right after the bridge stops shedding deliveries (`overlay_bridge_feed_total{outcome="shed"}` rose, then held for one 10 s read). |
+| `OVERLAY_CATCHUP_HOLD` | `true` | With `OVERLAY_GASP_SHED_URL` set and peers configured, hold catch-up's admissions (GASP and ordered replay) while that bridge is under pressure ([catch-up.md](catch-up.md), "The hold"). `false` turns the hold off; without the URL there is none. |
+| `OVERLAY_CATCHUP_HOLD_FILL_PERCENT` | `50` | Engine queue fill that holds (1 to 100): `overlay_bridge_engine_queue_depth` over `_capacity`, or `_bytes` over `_bytes_capacity` when the bridge has a byte bound, whichever is higher. A shed since the last read holds too. The hold ends after three reads in a row with no shed and the fill under half of this. |
+| `OVERLAY_CATCHUP_HOLD_MAX_SECONDS` | `300` | Longest hold (1 to 86400). Past it catch-up runs under pressure until the pressure ends, so it never starves; keep it under the 15 min of `OverlayEngineCatchUpFailing`. |
+| `OVERLAY_CATCHUP_HOLD_POLL_MS` | `1000` | How often the hold reads the bridge (100 to 60000). An unreadable bridge holds nothing. |
 
 ## Responses
 

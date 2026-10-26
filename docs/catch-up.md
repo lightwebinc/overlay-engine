@@ -6,7 +6,8 @@ bridge sheds a delivery when its engine queue is full (overlay-bridge
 store's WAL sync window loses the last admissions (`OVERLAY_STORE_WAL_SYNC_MS`,
 ruling R-j). Catch-up brings back what this host lacks from its peers, so
 **an object missing here is back within one `OVERLAY_GASP_INTERVAL_SECONDS`**
-(60 s by default; sooner after a shed burst with `OVERLAY_GASP_SHED_URL`),
+(60 s by default; sooner after a shed burst with `OVERLAY_GASP_SHED_URL`,
+which also holds catch-up while the bridge sheds: "The hold"),
 on every topic it carries, in one of two ways by topic:
 
 | Topics | How | Section |
@@ -146,6 +147,43 @@ per held record of the keyed phases; the round budget bounds a large topic,
 whose walk then spans rounds. On the lab (v0.9.1, six topics: two bsecret
 crypts, four bstore buckets) a round asks each peer 177 questions, about 30
 a topic, and a topic's walk from a peer takes about 18 ms.
+
+## The hold
+
+Catch-up admits through the same pipeline and the same per-topic lock as
+the lane. While this host's bridge is overloaded, every catch-up admission
+takes lock time from a live one, the bridge sheds more, and the next round
+has more to catch up: on the lab (lane L15, 2026-10-24) lab-3 fell to 972
+live admissions/s at 3,000/s offered, its topic lock contended 86 % by the
+bridge's submits and 14 % by catch-up re-admitting what earlier runs shed.
+So with `OVERLAY_GASP_SHED_URL` set, catch-up waits while its own bridge is
+under pressure:
+
+- **Signal.** The bridge's `/metrics` at `OVERLAY_GASP_SHED_URL`, read every
+  `OVERLAY_CATCHUP_HOLD_POLL_MS` (1 s): the shed counter
+  (`overlay_bridge_feed_total{outcome="shed"}`) and the engine queue's fill,
+  depth over capacity or bytes over the byte bound (`-engine-queue-bytes`),
+  whichever is higher. A bridge without the queue gauges is read by its shed
+  counter alone.
+- **Hold.** A shed since the last read, or a fill at or above
+  `OVERLAY_CATCHUP_HOLD_FILL_PERCENT` (50). Each GASP or replay admission
+  then waits before the pipeline; fetches and questions already made are
+  kept, and an object the lane delivers meanwhile counts `duplicate`.
+- **Release** (hysteresis): three reads in a row with no shed and the fill
+  under half the threshold. A fill between the two marks keeps the state.
+- **Bound.** A hold lasts at most `OVERLAY_CATCHUP_HOLD_MAX_SECONDS` (300)
+  from the first admission it held; then catch-up runs under pressure until
+  a release, and the next pressure holds anew. So catch-up never starves,
+  and its lag stays inside `OverlayEngineCatchUpFailing`'s 15 minutes.
+- **Fails open.** An unreachable bridge, an answer without its series, or
+  a counter that fell (the bridge restarted: a new baseline) holds nothing.
+  `OVERLAY_CATCHUP_HOLD=false` turns the hold off; no URL, no hold.
+
+The shed trigger above (a round right after a burst ends) is unchanged; the
+round it starts waits on the hold while the queue is still full.
+
+Metrics: [metrics.md](metrics.md), "Catch-up hold". Built 2026-10-26, not
+yet measured on the lab.
 
 ## Limits
 

@@ -115,6 +115,20 @@ at zero from start.
 | `overlay_go_gasp_served_total` | `route` = sync, node; `result` = ok, malformed, unknown-topic, replay-only, not-found, forbidden, limited, error | The peer routes answered: `forbidden` a caller outside `OVERLAY_GASP_ALLOW`, `limited` its request budget spent |
 | `overlay_go_gasp_peers` | | Peers configured; 0 is no catch-up |
 
+### Catch-up hold
+
+[catch-up.md](catch-up.md), "The hold". Present from start; they stay 0
+with no `OVERLAY_GASP_SHED_URL` or with `OVERLAY_CATCHUP_HOLD=false`.
+
+| Series | Labels | Meaning |
+| --- | --- | --- |
+| `overlay_go_catchup_hold_state` | | 0 open; 1 holding (the bridge shed since its last read, or its engine queue is at least `OVERLAY_CATCHUP_HOLD_FILL_PERCENT` full); 2 open under pressure (a hold reached `OVERLAY_CATCHUP_HOLD_MAX_SECONDS`) |
+| `overlay_go_catchup_held_total` | `kind` = gasp, replay | Catch-up admissions that waited for the hold |
+| `overlay_go_catchup_held_seconds_total` | `kind` = gasp, replay | Seconds they waited; one waits at a time, so its rate is the share of time catch-up stood aside |
+| `overlay_go_catchup_hold_maxed_total` | | Holds that reached the maximum: the bridge stayed overloaded past the bound and catch-up ran anyway |
+| `overlay_go_catchup_hold_signal_errors_total` | | Failed reads of the bridge's `/metrics`; the hold fails open |
+| `overlay_go_catchup_bridge_queue_fill` | | The bridge's engine queue fill at the last read, 0 to 1 |
+
 ### Ordered replay
 
 [catch-up.md](catch-up.md), "Ordered replay". Series per peer and per topic
