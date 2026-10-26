@@ -12,9 +12,8 @@ on every topic it carries, in one of two ways by topic:
 | Topics | How | Section |
 | --- | --- | --- |
 | every carried topic but those below (blogs, bfinger, bbox, the lab load topics) | GASP pulls (BRC-88's sync in the shape the shipped engines speak) | "A pull" |
-| `tm_bsecret_*`, `tm_bstore_*`, `tm_borg_*` | ordered replay by the application's module, through its own lookup questions (ruling R-o) | "Ordered replay" |
+| `tm_bsecret_*`, `tm_bstore_*`, `tm_borg_*`, `tm_bchat_*` | ordered replay by the application's module, through its own lookup questions (ruling R-o) | "Ordered replay" |
 | `tm_bstoreblob_*` | nothing to repair (no host admits a piece) | |
-| `tm_bchat_*` | not yet: anytx manages them until bchat's port adds a replayer; the application's own replay | "What catch-up never carries" |
 
 Propagation stays on the plane: catch-up only repairs.
 
@@ -79,7 +78,7 @@ the module is a replayer:
 | `tm_bsecret_*` | bsecret spec section 11.6 | ordered replay (bsecret's module), and `bsecret fill` |
 | `tm_bstore_*`, `tm_bstoreblob_*` | bstore spec section 12.6 | ordered replay (bstore's module; a blob topic holds nothing), and `bstore fill` |
 | `tm_borg_*` | borg spec section 11.6 | ordered replay (borg's module: the organization's and each group's chain, then the roll's grants, the policy set's records, the wraps of the epochs a host keeps and the sweeps of held carriers), and `borg fill` |
-| `tm_bchat_*` | bchat spec section 11.6 | bchat's replay; ordered replay once bchat's port implements it |
+| `tm_bchat_*` | bchat spec section 11.6 | ordered replay (bchat's module: each workspace chain the host serves or holds a token of, then the carriers its anchors cover, the channels' carriers by the peer's admission counter, and the sweeps of held carriers, none dated before its retention floor), and `bchat fill` |
 
 ## Ordered replay
 

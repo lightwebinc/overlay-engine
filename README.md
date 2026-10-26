@@ -17,9 +17,10 @@ contract: the reference module `anytx`, bsecret's Go module
 bstore's (`modules/bstore`, from `github.com/lightwebinc/bstore/module`),
 blogs' (`modules/blogs`, from `github.com/lightwebinc/blogs/module`) and
 bfinger's (`modules/finger`, from `github.com/lightwebinc/bfinger/module`),
-bbox's (`modules/bbox`, from `github.com/lightwebinc/bbox/module`) and
-borg's (`modules/borg`, from `github.com/lightwebinc/borg/module`),
-mounted together with `OVERLAY_MODULES=anytx,bbox,blogs,borg,bsecret,bstore,finger`
+bbox's (`modules/bbox`, from `github.com/lightwebinc/bbox/module`),
+borg's (`modules/borg`, from `github.com/lightwebinc/borg/module`) and
+bchat's (`modules/bchat`, from `github.com/lightwebinc/bchat/module`),
+mounted together with `OVERLAY_MODULES=anytx,bbox,bchat,blogs,borg,bsecret,bstore,finger`
 ([docs/modules.md](docs/modules.md)). Catch-up: GASP between hosts, pulling
 what a host missed from `OVERLAY_GASP_PEERS` every interval and serving the
 two peer routes, on every topic but the replay-only chains
