@@ -77,8 +77,8 @@ github.com/lightwebinc/bcommon v0.32.1 h1:LWado2XqFG7x+ZW83qTzznHIo377B0igy601eU
 github.com/lightwebinc/bcommon v0.32.1/go.mod h1:zKxutPEFyCCjjyT9jn89M2FTFQkl5PAKx3zrFEzsYI4=
 github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1 h1:NkFVI3tzsTUfJbZSIZqskGPhNsKB8QdtjQ3XyFajw3k=
 github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1/go.mod h1:lnKqbwa465hCQzLmrfPmoZDud2gw6cCLgamCjgKRLrM=
-github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2 h1:yo9mF1IbazBV8iOzxoFvgN+Lm6gxSM62OBuu/kAofG0=
-github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2/go.mod h1:W/In4B8jFen6v7PaUHMrsecDXrI0t2RWBB9MTNHpdrA=
+github.com/lightwebinc/blogs v0.6.0 h1:lQtt21nbvEMxUq+QlC4f7EdekpYBuZuXDBkaKrmNbtw=
+github.com/lightwebinc/blogs v0.6.0/go.mod h1:W/In4B8jFen6v7PaUHMrsecDXrI0t2RWBB9MTNHpdrA=
 github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad h1:Nrjf5Xu3LG1qwXkNy5Ghgq8+DDjo/hbOOeoRC8xenUc=
 github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad/go.mod h1:phrD6LSN+qWxfTxRXcmnDb1Pe3+i06mTpaic7QYVB0Q=
 github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef h1:H7KUxP5DtsBT9yf0LBQQGDwNoV0JgPL4JHAX57bIEWs=

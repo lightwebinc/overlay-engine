@@ -10,7 +10,7 @@ require (
 	github.com/lightwebinc/bchat v0.12.1-0.20261026033534-b1299a3082e7
 	github.com/lightwebinc/bcommon v0.32.1
 	github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1
-	github.com/lightwebinc/blogs v0.5.1-0.20261023194445-cd10d1f81ff2
+	github.com/lightwebinc/blogs v0.6.0
 	github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad
 	github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef
 	github.com/lightwebinc/bstore v0.10.4-0.20261024160729-8e06f4cce482
