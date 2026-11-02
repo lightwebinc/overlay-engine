@@ -73,8 +73,8 @@ github.com/lightwebinc/bbox v0.6.5-0.20261024064455-a5e56223b661 h1:GYxLiTc6h+T7
 github.com/lightwebinc/bbox v0.6.5-0.20261024064455-a5e56223b661/go.mod h1:3oDYGbyPR3n7MAqrt6ugEHmGS2Zpc/qhePm9NZB5Rbc=
 github.com/lightwebinc/bchat v0.12.1-0.20261026033534-b1299a3082e7 h1:NpRs94kiSiV78ERDXTh6XHKaGM5piXd/5C/PRaHVohU=
 github.com/lightwebinc/bchat v0.12.1-0.20261026033534-b1299a3082e7/go.mod h1:E/5RTfjPak9TY88SMkedCJnWstvxng02xLRs8U86Rwo=
-github.com/lightwebinc/bcommon v0.32.1 h1:LWado2XqFG7x+ZW83qTzznHIo377B0igy601eUxEUvg=
-github.com/lightwebinc/bcommon v0.32.1/go.mod h1:zKxutPEFyCCjjyT9jn89M2FTFQkl5PAKx3zrFEzsYI4=
+github.com/lightwebinc/bcommon v0.33.1 h1:AfhR5/SueVowFYGf42KMLyUunmJ4MmsyfW2ojlWEaRc=
+github.com/lightwebinc/bcommon v0.33.1/go.mod h1:2ADWFeGvzC0o0MgYFSzY4YJRP9JzJDCGEWOZYHVJkLU=
 github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1 h1:NkFVI3tzsTUfJbZSIZqskGPhNsKB8QdtjQ3XyFajw3k=
 github.com/lightwebinc/bfinger v0.8.1-0.20261023235947-edd8db3880a1/go.mod h1:lnKqbwa465hCQzLmrfPmoZDud2gw6cCLgamCjgKRLrM=
 github.com/lightwebinc/blogs v0.6.0 h1:lQtt21nbvEMxUq+QlC4f7EdekpYBuZuXDBkaKrmNbtw=
@@ -83,8 +83,8 @@ github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad h1:Nrjf5Xu3LG1q
 github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad/go.mod h1:phrD6LSN+qWxfTxRXcmnDb1Pe3+i06mTpaic7QYVB0Q=
 github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef h1:H7KUxP5DtsBT9yf0LBQQGDwNoV0JgPL4JHAX57bIEWs=
 github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef/go.mod h1:IP8Sfq4SPowfhi/fpkeAHblFmNLDaeNiM5pYzgE9r/U=
-github.com/lightwebinc/bstore v0.10.4-0.20261024160729-8e06f4cce482 h1:VVTFYDglnG/3V8pah+Do1Yvxgd9BoczH2u0arhqO9tg=
-github.com/lightwebinc/bstore v0.10.4-0.20261024160729-8e06f4cce482/go.mod h1:k4sFZxYKrSOISNzGUlggkvssD+xHZzuoUq0sFMT6D5k=
+github.com/lightwebinc/bstore v0.11.0 h1:XeMYykQuUWHXChtdMnrgRWFNUEzBa5P9kowlWn3oD0g=
+github.com/lightwebinc/bstore v0.11.0/go.mod h1:Ky0pIK8lVvNcoRLTPP/yuOrtsigLkIAqAmO0ecIOUfU=
 github.com/lightwebinc/overlay-bridge v0.8.0 h1:zOMJTnd69LLdi2u5blqk2378dCBK+MIKcY4+AanG6eI=
 github.com/lightwebinc/overlay-bridge v0.8.0/go.mod h1:z9WzvZEDjQ/s9LFDPDPfKpFpZEnSEFawVO46ovrRwFI=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
@@ -141,8 +141,8 @@ golang.org/x/net v0.0.0-20190404232315-eb5bcb51f2a3/go.mod h1:t9HGtf8HONx5eT2rtn
 golang.org/x/net v0.0.0-20190620200207-3b0461eec859/go.mod h1:z5CRVTTTmAJ677TzLLGU+0bjPO0LkuOLi4/5GtJWs/s=
 golang.org/x/net v0.0.0-20200226121028-0de0cce0169b/go.mod h1:z5CRVTTTmAJ677TzLLGU+0bjPO0LkuOLi4/5GtJWs/s=
 golang.org/x/net v0.0.0-20201021035429-f5854403a974/go.mod h1:sp8m0HH+o8qH0wwXwYZr8TS3Oi6o0r6Gce1SSxlDquU=
-golang.org/x/net v0.61.0 h1:RR+6j/BTBCrggOLugxa+66R8FvoN6MHlzDlZIbN9YFw=
-golang.org/x/net v0.61.0/go.mod h1:WgDCOTH8iwtB66T4/GfI94AHo/hhdb7Hah9NDseQfiI=
+golang.org/x/net v0.62.0 h1:18ELalfM5+XNRwzM2nYqXsZQ9ByS1uhj2O/U7+5jqRY=
+golang.org/x/net v0.62.0/go.mod h1:WgDCOTH8iwtB66T4/GfI94AHo/hhdb7Hah9NDseQfiI=
 golang.org/x/sync v0.0.0-20190423024810-112230192c58/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
 golang.org/x/sync v0.0.0-20190911185100-cd5d95a43a6e/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
 golang.org/x/sync v0.0.0-20201020160332-67f06af15bc9/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=
