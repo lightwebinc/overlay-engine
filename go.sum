@@ -83,8 +83,8 @@ github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad h1:Nrjf5Xu3LG1q
 github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad/go.mod h1:phrD6LSN+qWxfTxRXcmnDb1Pe3+i06mTpaic7QYVB0Q=
 github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef h1:H7KUxP5DtsBT9yf0LBQQGDwNoV0JgPL4JHAX57bIEWs=
 github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef/go.mod h1:IP8Sfq4SPowfhi/fpkeAHblFmNLDaeNiM5pYzgE9r/U=
-github.com/lightwebinc/bstore v0.11.2 h1:vT2K49DGXujfPGnSUvb/3AZplhlEDdQ0r7qzflZ41IM=
-github.com/lightwebinc/bstore v0.11.2/go.mod h1:mNXzJKgQYZuSLBzQ+YLv5qas1Q5B1tQzPJIPaaYKsa0=
+github.com/lightwebinc/bstore v0.11.3 h1:K0UIVZKSPTsRLZ5hLCNVA4e0iFJHI2VB2zJSzv96lqI=
+github.com/lightwebinc/bstore v0.11.3/go.mod h1:mNXzJKgQYZuSLBzQ+YLv5qas1Q5B1tQzPJIPaaYKsa0=
 github.com/lightwebinc/overlay-bridge v0.8.0 h1:zOMJTnd69LLdi2u5blqk2378dCBK+MIKcY4+AanG6eI=
 github.com/lightwebinc/overlay-bridge v0.8.0/go.mod h1:z9WzvZEDjQ/s9LFDPDPfKpFpZEnSEFawVO46ovrRwFI=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=

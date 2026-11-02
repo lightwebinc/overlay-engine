@@ -13,7 +13,7 @@ require (
 	github.com/lightwebinc/blogs v0.6.0
 	github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad
 	github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef
-	github.com/lightwebinc/bstore v0.11.2
+	github.com/lightwebinc/bstore v0.11.3
 	github.com/lightwebinc/overlay-bridge v0.8.0
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.61.0
