@@ -73,8 +73,8 @@ github.com/lightwebinc/bbox v0.6.5-0.20261024064455-a5e56223b661 h1:GYxLiTc6h+T7
 github.com/lightwebinc/bbox v0.6.5-0.20261024064455-a5e56223b661/go.mod h1:3oDYGbyPR3n7MAqrt6ugEHmGS2Zpc/qhePm9NZB5Rbc=
 github.com/lightwebinc/bchat v0.12.1-0.20261026033534-b1299a3082e7 h1:NpRs94kiSiV78ERDXTh6XHKaGM5piXd/5C/PRaHVohU=
 github.com/lightwebinc/bchat v0.12.1-0.20261026033534-b1299a3082e7/go.mod h1:E/5RTfjPak9TY88SMkedCJnWstvxng02xLRs8U86Rwo=
-github.com/lightwebinc/bcommon v0.33.10 h1:X2TmcBi0+xKxLLCSEcjrYjJzt9iEoDEhwhOGN3rjzMc=
-github.com/lightwebinc/bcommon v0.33.10/go.mod h1:2ADWFeGvzC0o0MgYFSzY4YJRP9JzJDCGEWOZYHVJkLU=
+github.com/lightwebinc/bcommon v0.33.13 h1:DvOFeP2c2gFMPjLsnNgd/qrPwVMpwQ8/pAqAizi1zYM=
+github.com/lightwebinc/bcommon v0.33.13/go.mod h1:2ADWFeGvzC0o0MgYFSzY4YJRP9JzJDCGEWOZYHVJkLU=
 github.com/lightwebinc/bfinger v0.8.1 h1:AWOrdDYjAy4LH2T9Ox/gprJyWLt20nketX+LZ8tR+b4=
 github.com/lightwebinc/bfinger v0.8.1/go.mod h1:EFPtmedcS4dqeQiSYY+/sxywpnW481bRq8i+B2LGV8k=
 github.com/lightwebinc/blogs v0.6.0 h1:lQtt21nbvEMxUq+QlC4f7EdekpYBuZuXDBkaKrmNbtw=

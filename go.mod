@@ -8,7 +8,7 @@ require (
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.6.5-0.20261024064455-a5e56223b661
 	github.com/lightwebinc/bchat v0.12.1-0.20261026033534-b1299a3082e7
-	github.com/lightwebinc/bcommon v0.33.10
+	github.com/lightwebinc/bcommon v0.33.13
 	github.com/lightwebinc/bfinger v0.8.1
 	github.com/lightwebinc/blogs v0.6.0
 	github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad
