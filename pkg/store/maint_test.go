@@ -656,3 +656,43 @@ func TestMaintenanceRaces(t *testing.T) {
 		mustCheck(t, c, "the checkpoint taken during the races")
 	})
 }
+
+// A checkpoint taken while admissions write the same blobs again holds
+// every blob its index claims. The blob walk alone can skip a file renamed
+// over in the same moment (a directory read racing a rename is
+// unspecified); the checkpoint links each claimed blob by name as well.
+func TestACheckpointUnderRewritesHoldsEveryBlob(t *testing.T) {
+	forEach(t, func(t *testing.T, backend string) {
+		ctx := t.Context()
+		dir := t.TempDir()
+		s := open(t, backend, dir)
+		const n = 300
+		txs := make([]*transaction.Transaction, n)
+		for i := range txs {
+			txs[i] = mkTx(t, "rewrite", i)
+			admit(t, s, "tm_x", txs[i])
+		}
+		for round := 0; round < 80; round++ {
+			var stop atomic.Bool
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				for i := 0; !stop.Load(); i = (i + 1) % n {
+					if err := s.InsertOutputs(ctx, "tm_x", txs[i].TxID(), []uint32{0}, nil, beefOf(t, txs[i]), nil); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			}()
+			ckpt, err := s.Checkpoint(ctx, filepath.Join(dir, fmt.Sprintf("ckpt-%d", round)), CheckpointOptions{Blobs: true})
+			stop.Store(true)
+			<-done
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ckpt.BlobFiles != n {
+				t.Fatalf("round %d: the checkpoint holds %d blobs of %d", round, ckpt.BlobFiles, n)
+			}
+		}
+	})
+}

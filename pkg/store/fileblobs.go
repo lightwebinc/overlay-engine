@@ -191,6 +191,31 @@ func (f *fileBlobs) Snapshot(ctx context.Context, dir string) (int, error) {
 	return n, err
 }
 
+func (f *fileBlobs) SnapshotOne(_ context.Context, dir string, txid chainhash.Hash) (bool, error) {
+	_, src := f.path(txid)
+	rel, err := filepath.Rel(f.root, src)
+	if err != nil {
+		return false, err
+	}
+	dst := filepath.Join(dir, rel)
+	if _, err := os.Lstat(dst); err == nil {
+		return false, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+		return false, err
+	}
+	lerr := os.Link(src, dst)
+	if lerr != nil && !errors.Is(lerr, fs.ErrNotExist) {
+		lerr = copyFile(src, dst)
+	}
+	if lerr != nil {
+		return false, lerr
+	}
+	return true, nil
+}
+
 // tmpPrefix names a blob being written, before its rename.
 const tmpPrefix = ".tmp-"
 

@@ -181,8 +181,25 @@ func (s *Store) checkpoint(ctx context.Context, dir string, o CheckpointOptions)
 		return res, err
 	}
 	if o.Blobs {
-		if res.BlobFiles, err = s.Blobs.Snapshot(ctx, filepath.Join(dir, "blobs")); err != nil {
+		blobs := filepath.Join(dir, "blobs")
+		if res.BlobFiles, err = s.Blobs.Snapshot(ctx, blobs); err != nil {
 			return res, err
+		}
+		// The walk can skip a blob an admission renames over in the same
+		// moment, so every blob the index claims is linked by name too.
+		// Every claim the index copy holds is still in the live index: a
+		// claim is dropped only under fence, which is held here.
+		if err := s.Index.Txs(ctx, func(m TxMeta) error {
+			if !m.Blob {
+				return nil
+			}
+			added, err := s.Blobs.SnapshotOne(ctx, blobs, m.Txid)
+			if added {
+				res.BlobFiles++
+			}
+			return err
+		}); err != nil {
+			return res, fmt.Errorf("store: blobs the index claims: %w", err)
 		}
 	}
 	res.Created = time.Now().UTC().Format(time.RFC3339Nano)
