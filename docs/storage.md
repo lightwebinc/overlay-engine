@@ -271,7 +271,10 @@ directory, `/scratch/overlay-engine/backups`, since 2026-10-24) and the
 tables and blobs are hard links.
 No blob is deleted from the start of a checkpoint to its end (retention,
 the anytx prune and gc wait), so its blob snapshot holds every blob its
-index names. One checkpoint at a time.
+index names. The snapshot walks the blob directories, then links every blob
+the index claims by name: a directory read that races an admission
+rewriting the same blob may skip that file, and a link by name cannot.
+One checkpoint at a time.
 
 The state directories are `OVERLAY_STATE_DIRS` (`name=/abs/dir,...`, or
 `none`) or, unset, the `<MODULE>_STATE_DIR` of each mounted module that sets

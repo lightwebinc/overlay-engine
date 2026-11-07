@@ -256,6 +256,12 @@ type Blobs interface {
 	Walk(ctx context.Context, fn func(txid chainhash.Hash, size int64) error) error
 	// Snapshot links or copies every blob into dir (which must not exist).
 	Snapshot(ctx context.Context, dir string) (files int, err error)
+	// SnapshotOne links or copies txid's blob into a snapshot dir unless it
+	// is there already, and answers whether it added it. A directory read
+	// that races a rename over the same name may skip that entry (POSIX
+	// leaves it unspecified), so a walk alone can miss a live blob; a link
+	// by name cannot.
+	SnapshotOne(ctx context.Context, dir string, txid chainhash.Hash) (added bool, err error)
 	// Temp visits the temporary files a write left behind (a process that
 	// died between create and rename) that are older than age, removing
 	// each unless dryRun.
