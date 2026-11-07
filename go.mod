@@ -16,7 +16,7 @@ require (
 	github.com/lightwebinc/bstore v0.11.7
 	github.com/lightwebinc/overlay-bridge v0.12.0
 	github.com/prometheus/client_golang v1.25.0
-	modernc.org/sqlite v1.61.0
+	modernc.org/sqlite v1.61.1
 )
 
 require (
