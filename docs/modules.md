@@ -130,7 +130,7 @@ Rules a module keeps:
 naming every carried topic but the `tm_bbox_`, `tm_bchat_`, `tm_borg_`, `tm_log_`, `tm_bsecret_`, `tm_bstore_`
 and `tm_bstoreblob_` ones and `tm_finger` mounts all eight. A topic anytx managed before
 (its rows are anytx's admissions) is handed to an application module with
-`overlay-engine store drop-topic` while the engine is stopped, then levelled
+`overlay-engine store drop-topic` while the engine is stopped, then leveled
 by replay through `/submit` ([storage.md](storage.md)). anytx admits every
 output, so a bstore topic left to
 it would admit anything; a topic two modules claim is refused at mount.

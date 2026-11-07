@@ -9,8 +9,9 @@ the TypeScript host (`overlay-blueprints`) path for path: BRC-22 `POST /submit`
 and BRC-24 `POST /lookup` at the root, the same wire shapes, `/healthz`,
 `/readyz`, `/metrics`.
 
-Status: **P3** of the Go engine migration (1bsv-ops
-`docs/integration/overlay/go-engine-migration.md`): storage per ruling R-h
+Status: **P5** of the Go engine migration (1bsv-ops
+`docs/integration/overlay/go-engine-migration.md`): the TypeScript host is
+retired and this host is the only engine on the lab; storage per ruling R-h
 (index/blob split, MongoDB retired), application modules on the bcommon
 contract: the reference module `anytx`, bsecret's Go module
 (`modules/bsecret`, from `github.com/lightwebinc/bsecret/module`) and
@@ -44,8 +45,8 @@ make integration      # the whole host end to end, file-backed store, no daemon
 
 ## Private modules
 
-Some modules the host mounts live in private repositories (today bstore and
-blogs). Nothing of theirs is copied here; `go` fetches them from GitHub.
+Some modules the host mounts live in private repositories (today bchat).
+Nothing of theirs is copied here; `go` fetches them from GitHub.
 
 - Locally: your own git credentials for github.com (for example
   `gh auth setup-git`) and `GOPRIVATE=github.com/lightwebinc/*`, which the
