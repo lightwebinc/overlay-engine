@@ -6,15 +6,15 @@ require (
 	github.com/bsv-blockchain/go-overlay-services v1.3.8
 	github.com/bsv-blockchain/go-sdk v1.7.3
 	github.com/cockroachdb/pebble/v2 v2.1.7
-	github.com/lightwebinc/bbox v0.6.5-0.20261024064455-a5e56223b661
-	github.com/lightwebinc/bchat v0.12.1-0.20261026033534-b1299a3082e7
+	github.com/lightwebinc/bbox v0.6.7
+	github.com/lightwebinc/bchat v0.12.2
 	github.com/lightwebinc/bcommon v0.33.13
-	github.com/lightwebinc/bfinger v0.8.1
-	github.com/lightwebinc/blogs v0.6.0
-	github.com/lightwebinc/borg v0.7.3-0.20261024164526-921645963dad
-	github.com/lightwebinc/bsecret v0.6.2-0.20261024033841-69ab664957ef
-	github.com/lightwebinc/bstore v0.11.7
-	github.com/lightwebinc/overlay-bridge v0.12.0
+	github.com/lightwebinc/bfinger v0.8.4
+	github.com/lightwebinc/blogs v0.6.3
+	github.com/lightwebinc/borg v0.7.5
+	github.com/lightwebinc/bsecret v0.6.4
+	github.com/lightwebinc/bstore v0.25.2
+	github.com/lightwebinc/overlay-bridge v0.14.1
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.61.1
 )
