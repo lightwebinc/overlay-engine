@@ -8,12 +8,12 @@ require (
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.6.7
 	github.com/lightwebinc/bchat v0.12.2
-	github.com/lightwebinc/bcommon v0.33.13
+	github.com/lightwebinc/bcommon v0.34.0
 	github.com/lightwebinc/bfinger v0.8.4
 	github.com/lightwebinc/blogs v0.6.3
 	github.com/lightwebinc/borg v0.7.5
 	github.com/lightwebinc/bsecret v0.6.4
-	github.com/lightwebinc/bstore v0.25.2
+	github.com/lightwebinc/bstore v0.28.0
 	github.com/lightwebinc/overlay-bridge v0.14.1
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.62.0

@@ -122,11 +122,14 @@ index on every walk, an object that got no verdict is offered again by the
 next walk; nothing is lost by a round that ends `incomplete`.
 
 What each module asks: bstore `docs/host.md` and bsecret `docs/host.md`,
-"Ordered replay on a Go host". In short, bstore walks five phases (tokens
+"Ordered replay on a Go host". In short, bstore walks three phases (tokens
 of every chain it holds or serves; entries its served chains' tokens name;
-served chains' unanchored entries; advertisements and hold outputs of held
-entries; front statements and outcomes of held advertisers, and sweeps of
-held carriers) and bsecret six (the peer's vaults of known organizations;
+then what the peer took after the position this host last reached with it,
+the peer's `since` class, kept across restarts in the module's state
+directory) and, against a peer that refuses `since`, the three that ask
+about everything it holds in its place (served chains' unanchored entries;
+advertisements and hold outputs of held entries; front statements and
+outcomes of held advertisers, and sweeps of held carriers); bsecret six (the peer's vaults of known organizations;
 tokens; listed carriers; every listed version the host lacks; pending
 versions; sweeps of held carriers). Neither lengthens a retention floor:
 a record is replayed only while it is dated inside its floor, a dropped
@@ -143,7 +146,8 @@ under a successor the plane already delivered stays unspent in the index,
 as it does on the TypeScript host).
 
 Cost: a walk with nothing missing asks a few questions per chain and one
-per held record of the keyed phases; the round budget bounds a large topic,
+per held record of the keyed phases (bstore from a peer that answers
+`since`: one more question, whatever the bucket holds); the round budget bounds a large topic,
 whose walk then spans rounds. On the lab (v0.9.1, six topics: two bsecret
 crypts, four bstore buckets) a round asks each peer 177 questions, about 30
 a topic, and a topic's walk from a peer takes about 18 ms.
