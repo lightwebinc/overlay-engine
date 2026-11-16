@@ -4,17 +4,17 @@ go 1.27.2
 
 require (
 	github.com/bsv-blockchain/go-overlay-services v1.3.8
-	github.com/bsv-blockchain/go-sdk v1.7.3
+	github.com/bsv-blockchain/go-sdk v1.7.5
 	github.com/cockroachdb/pebble/v2 v2.1.7
-	github.com/lightwebinc/bbox v0.6.7
-	github.com/lightwebinc/bchat v0.12.2
-	github.com/lightwebinc/bcommon v0.34.0
-	github.com/lightwebinc/bfinger v0.8.4
-	github.com/lightwebinc/blogs v0.6.3
-	github.com/lightwebinc/borg v0.7.5
-	github.com/lightwebinc/bsecret v0.6.4
-	github.com/lightwebinc/bstore v0.28.0
-	github.com/lightwebinc/overlay-bridge v0.14.1
+	github.com/lightwebinc/bbox v0.6.9
+	github.com/lightwebinc/bchat v0.12.4
+	github.com/lightwebinc/bcommon v0.35.1
+	github.com/lightwebinc/bfinger v0.8.6
+	github.com/lightwebinc/blogs v0.6.5
+	github.com/lightwebinc/borg v0.7.7
+	github.com/lightwebinc/bsecret v0.6.6
+	github.com/lightwebinc/bstore v0.29.0
+	github.com/lightwebinc/overlay-bridge v0.16.1
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.62.0
 )
@@ -53,7 +53,7 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/rogpeppe/go-internal v1.9.0 // indirect
 	github.com/stretchr/testify v1.12.1 // indirect
-	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/exp v0.0.0-20230626212559-97b1e661b5df // indirect
 	golang.org/x/sync v0.25.0 // indirect
@@ -65,9 +65,9 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 )
 
-// bcommon pins go-sdk v1.7.1; this module builds on v1.7.3, overlay-bridge
-// v0.8.0's (the highest requirement is selected). A known skew: bcommon
-// moves its pin when it adopts overlay-bridge pkg/spv's finality policy.
+// go-sdk v1.7.5 everywhere: bcommon v0.35.x and every b-app pin it, and
+// bcommon's verify.Check (the carrier SPV) has no finality rule, the same
+// policy as the injected pkg/spv verifier here (ruling R-g).
 //
 // The engine is a fork carrying one patch (an injectable verifier). See
 // third_party/FORK.md.
