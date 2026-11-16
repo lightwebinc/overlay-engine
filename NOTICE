@@ -43,8 +43,9 @@ this notice does not modify those licenses. LICENSE-THIRD-PARTY reproduces
 every license a binary built here links, generated from the import closure.
 
   github.com/bsv-blockchain/go-overlay-services  Open BSV License Version 5
-  github.com/bsv-blockchain/go-sdk               Open BSV License Version 5
+  github.com/bsv-blockchain/go-sdk               Apache License 2.0
   github.com/lightwebinc/overlay-bridge          Apache License 2.0
+  github.com/lightwebinc/bcommon and b-apps      Apache License 2.0
   github.com/decred/dcrd/dcrec/secp256k1/v4      ISC License
   github.com/cockroachdb/pebble/v2               BSD 3-Clause License
   modernc.org/sqlite                             BSD 3-Clause License
@@ -53,9 +54,149 @@ every license a binary built here links, generated from the import closure.
 © BSV Association,
 
 The attribution line above is reproduced verbatim as the Open BSV License
-Version 5 requires it, for github.com/bsv-blockchain/go-overlay-services and
-github.com/bsv-blockchain/go-sdk. That license is granted on a revocable
-basis, and the software it covers, together with anything derived from it,
-must only be used on the BSV Blockchains. Those terms bind this product's
-use of those dependencies. They do not extend to Lightweb Inc.'s own
-source, which is Apache-2.0 as stated above.
+Version 5 requires it, for github.com/bsv-blockchain/go-overlay-services
+(the fork under third_party/, at v1.3.8). That license is granted on a
+revocable basis, and the software it covers, together with anything
+derived from it, must only be used on the BSV Blockchains. Those terms
+bind this product's use of that dependency. They do not extend to
+Lightweb Inc.'s own source, which is Apache-2.0 as stated above.
+
+go-sdk is under the Apache License 2.0 from v1.7.5, the version this host
+builds on. Earlier versions were under the Open BSV License Version 5;
+those terms do not apply to v1.7.5.
+
+Section 4(d) of the Apache License asks that a module's NOTICE travel with
+it. These linked modules ship one, and their attribution notices are:
+
+  github.com/lightwebinc/bcommon, bbox, bchat, bfinger, blogs, borg,
+  bsecret, bstore and overlay-bridge
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  go.yaml.in/yaml/v3
+    Copyright 2011-2016 Canonical Ltd.
+
+  github.com/prometheus/client_golang
+    Prometheus instrumentation library for Go applications
+    Copyright 2012-2015 The Prometheus Authors
+
+    This product includes software developed at
+    SoundCloud Ltd. (http://soundcloud.com/).
+
+
+    The following components are included in this product:
+
+    perks - a fork of https://github.com/bmizerany/perks
+    https://github.com/beorn7/perks
+    Copyright 2013-2015 Blake Mizerany, Björn Rabenstein
+    See https://github.com/beorn7/perks/blob/master/README.md for license details.
+
+    Go support for Protocol Buffers - Google's data interchange format
+    http://github.com/golang/protobuf/
+    Copyright 2010 The Go Authors
+    See source code for license details.
+
+  github.com/prometheus/client_model
+    Data model artifacts for Prometheus.
+    Copyright 2012-2015 The Prometheus Authors
+
+    This product includes software developed at
+    SoundCloud Ltd. (http://soundcloud.com/).
+
+  github.com/prometheus/common
+    Common libraries shared by Prometheus Go components.
+    Copyright 2015 The Prometheus Authors
+
+    This product includes software developed at
+    SoundCloud Ltd. (http://soundcloud.com/).
+
+  github.com/prometheus/procfs
+    procfs provides functions to retrieve system, kernel and process
+    metrics from the pseudo-filesystem proc.
+
+    Copyright 2014-2015 The Prometheus Authors
+
+    This product includes software developed at
+    SoundCloud Ltd. (http://soundcloud.com/).
+
+  github.com/bsv-blockchain/go-sdk
+    go-sdk
+    Copyright 2023-2026 BSV Association
+
+    This product includes software from these projects, under their own licenses:
+    - btcd (chainhash, compat, script/interpreter): Copyright (c) 2013-2017 The btcsuite developers (ISC)
+    - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright 2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+    - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The Decred developers (ISC)
+    - Bitcoin Core script test data (script/interpreter/data): Copyright (c) 2012-2014 The Bitcoin Core developers (MIT)
+
+go-sdk names btcd, btcec and dcrd as ISC and ships no copy of the ISC
+License, so LICENSE-THIRD-PARTY, which is generated from the license files
+modules ship, holds none for them. The ISC License asks that its copyright
+notice and its permission notice appear in all copies. The copyright
+notices are the ones go-sdk states, above. The permission notice, as btcd
+and dcrd publish it, is:
+
+  Permission to use, copy, modify, and distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+go-sdk also ships a PATENTS file, in which BSV Association states that it
+holds no patent rights and undertakes not to assert any against a user of
+the software. It travels with go-sdk's source.
+
+=========================================================================
+Third-Party Data
+
+A binary built here links bcommon's sanitize package, whose property
+table is generated from Unicode 15.1's emoji data files, so this notice
+travels with it:
+
+  UNICODE LICENSE V3
+
+  COPYRIGHT AND PERMISSION NOTICE
+
+  Copyright © 1991-2026 Unicode, Inc.
+
+  NOTICE TO USER: Carefully read the following legal agreement. BY
+  DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+  SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+  TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+  DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of data files and any associated documentation (the "Data Files") or
+  software and any associated documentation (the "Software") to deal in the
+  Data Files or Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, and/or sell
+  copies of the Data Files or Software, and to permit persons to whom the
+  Data Files or Software are furnished to do so, provided that either (a)
+  this copyright and permission notice appear with all copies of the Data
+  Files or Software, or (b) this copyright and permission notice appear in
+  associated Documentation.
+
+  THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+  KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+  THIRD PARTY RIGHTS.
+
+  IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+  BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+  OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+  WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+  ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+  FILES OR SOFTWARE.
+
+  Except as contained in this notice, the name of a copyright holder shall
+  not be used in advertising or otherwise to promote the sale, use or other
+  dealings in these Data Files or Software without prior written
+  authorization of the copyright holder.
+
+Both LICENSE-THIRD-PARTY and this NOTICE must travel with any binary or
+image built from this repository.
