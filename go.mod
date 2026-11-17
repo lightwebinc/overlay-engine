@@ -3,7 +3,7 @@ module github.com/lightwebinc/overlay-engine
 go 1.27.2
 
 require (
-	github.com/bsv-blockchain/go-overlay-services v1.3.8
+	github.com/bsv-blockchain/go-overlay-services v1.3.9
 	github.com/bsv-blockchain/go-sdk v1.7.5
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.6.9
@@ -37,7 +37,7 @@ require (
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/golang/snappy v0.0.5-0.20231225225746-43d5d4cd4e0e // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/klauspost/compress v1.20.3 // indirect
+	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/kr/text v0.2.0 // indirect
 	github.com/kylelemons/godebug v1.1.0 // indirect

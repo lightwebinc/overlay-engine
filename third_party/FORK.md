@@ -1,7 +1,7 @@
 # go-overlay-services fork
 
 `third_party/go-overlay-services` is `github.com/bsv-blockchain/go-overlay-services`
-**v1.3.8** (published 2026-10-09), reduced to the packages this host builds
+**v1.3.9** (published 2026-11-14), reduced to the packages this host builds
 (`pkg/core/...`, `pkg/storage/...`, no tests), with **one patch**. `go.mod`
 points the module at it with a `replace` directive, so every import keeps the
 upstream path.
@@ -52,7 +52,11 @@ Fork the version you run, not upstream HEAD. Offer the hook upstream as an ask
 
 ## License
 
-Upstream is Open BSV License Version 5 (`go-overlay-services/LICENSE`,
-reproduced unmodified). Statement of modification: Lightweb Inc. modified
-`pkg/core/engine/engine.go` as described above on 2026-10-22, and removed test
-files and packages this host does not build.
+Upstream is under the Apache License 2.0 from v1.3.9 (it was under the Open BSV
+License Version 5 through v1.3.8). `go-overlay-services/LICENSE`, `NOTICE` and
+`PATENTS` are upstream's, reproduced unmodified, and the fork stays under
+upstream's license. Statement of modification: Lightweb Inc. modified
+`pkg/core/engine/engine.go` as described above (first on 2026-10-22, re-applied
+unchanged to v1.3.9), and removed test files and packages this host does not
+build. Between v1.3.8 and v1.3.9 upstream changed no file under `pkg/core` or
+`pkg/storage` that this host builds.

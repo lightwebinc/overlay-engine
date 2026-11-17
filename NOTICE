@@ -18,11 +18,11 @@ under the Apache License, Version 2.0 (see LICENSE).
 Modified Third-Party Software
 
 third_party/go-overlay-services is github.com/bsv-blockchain/go-overlay-services
-v1.3.8, reduced to the packages this host builds and modified by Lightweb
+v1.3.9, reduced to the packages this host builds and modified by Lightweb
 Inc. in one place (pkg/core/engine/engine.go: an optional Verifier field).
 See third_party/FORK.md and third_party/go-overlay-services.patch. Its
-license, the Open BSV License Version 5, is reproduced unmodified in
-third_party/go-overlay-services/LICENSE.
+license, the Apache License 2.0, and its NOTICE and PATENTS files are
+reproduced unmodified beside it in third_party/go-overlay-services/.
 
 =========================================================================
 Third-Party Standards
@@ -42,7 +42,7 @@ of their respective licenses. Each dependency retains its own copyright;
 this notice does not modify those licenses. LICENSE-THIRD-PARTY reproduces
 every license a binary built here links, generated from the import closure.
 
-  github.com/bsv-blockchain/go-overlay-services  Open BSV License Version 5
+  github.com/bsv-blockchain/go-overlay-services  Apache License 2.0
   github.com/bsv-blockchain/go-sdk               Apache License 2.0
   github.com/lightwebinc/overlay-bridge          Apache License 2.0
   github.com/lightwebinc/bcommon and b-apps      Apache License 2.0
@@ -51,19 +51,11 @@ every license a binary built here links, generated from the import closure.
   modernc.org/sqlite                             BSD 3-Clause License
   github.com/prometheus/client_golang            Apache License 2.0
 
-© BSV Association,
-
-The attribution line above is reproduced verbatim as the Open BSV License
-Version 5 requires it, for github.com/bsv-blockchain/go-overlay-services
-(the fork under third_party/, at v1.3.8). That license is granted on a
-revocable basis, and the software it covers, together with anything
-derived from it, must only be used on the BSV Blockchains. Those terms
-bind this product's use of that dependency. They do not extend to
-Lightweb Inc.'s own source, which is Apache-2.0 as stated above.
-
-go-sdk is under the Apache License 2.0 from v1.7.5, the version this host
-builds on. Earlier versions were under the Open BSV License Version 5;
-those terms do not apply to v1.7.5.
+go-sdk is under the Apache License 2.0 from v1.7.5 and
+go-overlay-services (the fork under third_party/) from v1.3.9, the
+versions this host builds on. Earlier versions of both were under the
+Open BSV License Version 5, whose grant was revocable and limited to the
+BSV Blockchains; those terms do not apply to these versions.
 
 Section 4(d) of the Apache License asks that a module's NOTICE travel with
 it. These linked modules ship one, and their attribution notices are:
@@ -118,6 +110,10 @@ it. These linked modules ship one, and their attribution notices are:
     This product includes software developed at
     SoundCloud Ltd. (http://soundcloud.com/).
 
+  github.com/bsv-blockchain/go-overlay-services
+    go-overlay-services
+    Copyright 2025-2026 BSV Association
+
   github.com/bsv-blockchain/go-sdk
     go-sdk
     Copyright 2023-2026 BSV Association
@@ -147,9 +143,10 @@ and dcrd publish it, is:
   ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
   OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-go-sdk also ships a PATENTS file, in which BSV Association states that it
-holds no patent rights and undertakes not to assert any against a user of
-the software. It travels with go-sdk's source.
+go-sdk and go-overlay-services each also ship a PATENTS file, in which
+BSV Association states that it holds no patent rights and undertakes not
+to assert any against a user of the software. go-sdk's travels with its
+source; go-overlay-services' is in third_party/go-overlay-services/.
 
 =========================================================================
 Third-Party Data

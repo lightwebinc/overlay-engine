@@ -1,6 +1,6 @@
 #!/bin/sh
 # Re-vendor go-overlay-services at a tag from the module cache and re-apply the
-# fork patch. Usage: third_party/rebuild.sh v1.3.8
+# fork patch. Usage: third_party/rebuild.sh v1.3.9
 set -eu
 tag=${1:?usage: rebuild.sh <tag>}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -9,6 +9,11 @@ GOFLAGS=-mod=mod GOWORK=off go mod download "github.com/bsv-blockchain/go-overla
 src=$(GOWORK=off go env GOMODCACHE)/github.com/bsv-blockchain/go-overlay-services@$tag
 tmp=$(mktemp -d)
 cp "$src/go.mod" "$src/go.sum" "$src/LICENSE" "$src/README.md" "$tmp/"
+# From v1.3.9 upstream is Apache-2.0 and ships a NOTICE and a PATENTS file;
+# section 4(d) has the NOTICE travel with the code, so both are kept.
+for f in NOTICE PATENTS; do
+    if [ -f "$src/$f" ]; then cp "$src/$f" "$tmp/"; fi
+done
 (cd "$src" && find pkg/core pkg/storage -type f -name '*.go' ! -name '*_test.go' \
     ! -path '*/internal/mongotest/*' ! -path '*/testdata/*' ! -path '*/tests/*') |
 while read -r f; do

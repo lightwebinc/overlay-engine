@@ -1,7 +1,7 @@
 # overlay-engine
 
 The Go overlay host: [go-overlay-services](https://github.com/bsv-blockchain/go-overlay-services)
-v1.3.8 (one-patch fork) on its own storage (a Pebble or SQLite index and BEEF
+v1.3.9 (one-patch fork) on its own storage (a Pebble or SQLite index and BEEF
 blobs as files, `pkg/store`), with
 [overlay-bridge](https://github.com/lightwebinc/overlay-bridge) `pkg/spv` as the
 only verifier and the bridge's header store as the chain tracker. It replaces
