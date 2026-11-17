@@ -85,8 +85,8 @@ github.com/lightwebinc/bsecret v0.6.6 h1:ivAMcyAVtVlzoBszuiTjTCgdbXJ1QiN8sgQyag+
 github.com/lightwebinc/bsecret v0.6.6/go.mod h1:CYbwK5aZzotitaSBO7ZVKoL82i5k5Y9wL69Py7mAvRg=
 github.com/lightwebinc/bstore v0.29.0 h1:GKM+KbbNLApxHt2NxnRY9SqaU9UC0anDmU9rqvp9Q+E=
 github.com/lightwebinc/bstore v0.29.0/go.mod h1:abOpt1zTu6y1UZm44seYngyT81Fq6NpATdZ9kG24uuc=
-github.com/lightwebinc/overlay-bridge v0.16.1 h1:LrX+8jiOv01w+JxtNh1CW7I3AxPxB/FWDKHysdKkZp4=
-github.com/lightwebinc/overlay-bridge v0.16.1/go.mod h1:1VyYpZa1//oeU0GZGYc82Ia21uY0WrbOSBnEK2UcUjk=
+github.com/lightwebinc/overlay-bridge v0.16.2 h1:aiWq79mM1TUD8BjENmo3lN9PbEmL+/zb2xWBUlnmAEM=
+github.com/lightwebinc/overlay-bridge v0.16.2/go.mod h1:XWhWVLdFONk1RoHHqchRFq6djD1Wo1F9+lKwQOrnfJU=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
 github.com/minio/minlz v1.0.1-0.20250507153514-87eb42fe8882 h1:0lgqHvJWHLGW5TuObJrfyEi6+ASTKDBWikGvPqy9Yiw=
