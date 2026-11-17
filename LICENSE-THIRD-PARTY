@@ -11,7 +11,7 @@ one. Nearly all of these licences require their own text to travel with
 a BINARY distribution and not only with source, and static linking
 discards the files they live in. That is why this file exists.
 Any release artefact or image built from this repository must
-carry it, and this repository builds neither today.
+carry it, and the release and image workflows both do.
 
 This repository's own source is Apache-2.0 and is in LICENSE, not here.
 
@@ -23,7 +23,7 @@ Contents:
    5. github.com/bsv-blockchain/go-overlay-services  (Apache License 2.0)
    6. github.com/bsv-blockchain/go-sdk  (Apache License 2.0)
    7. github.com/cespare/xxhash/v2  (MIT License)
-   8. github.com/cockroachdb/crlib  (Apache License 2.0)
+   8. github.com/cockroachdb/crlib  (Apache License 2.0, BSD License)
    9. github.com/cockroachdb/errors  (Apache License 2.0)
   10. github.com/cockroachdb/logtags  (Apache License 2.0)
   11. github.com/cockroachdb/pebble/v2  (BSD License)
@@ -36,7 +36,7 @@ Contents:
   18. github.com/gogo/protobuf  (BSD License)
   19. github.com/golang/snappy  (BSD License)
   20. github.com/google/uuid  (BSD License)
-  21. github.com/klauspost/compress  (BSD License)
+  21. github.com/klauspost/compress  (BSD License, Apache License 2.0, MIT License)
   22. github.com/kr/pretty  (MIT License)
   23. github.com/kr/text  (MIT License)
   24. github.com/lightwebinc/bbox  (Apache License 2.0)
@@ -59,7 +59,7 @@ Contents:
   41. github.com/remyoudompheng/bigfft  (BSD License)
   42. github.com/rogpeppe/go-internal  (BSD License)
   43. github.com/stretchr/testify  (MIT License)
-  44. go.yaml.in/yaml/v3  (MIT License)
+  44. go.yaml.in/yaml/v3  (MIT License, Apache License 2.0)
   45. golang.org/x/crypto  (BSD License)
   46. golang.org/x/exp  (BSD License)
   47. golang.org/x/sync  (BSD License)
@@ -69,7 +69,7 @@ Contents:
   51. modernc.org/libc  (BSD License)
   52. modernc.org/mathutil  (BSD License)
   53. modernc.org/memory  (BSD License)
-  54. modernc.org/sqlite  (BSD License)
+  54. modernc.org/sqlite  (BSD License, MIT License)
 
 ================================================================================
 1. github.com/DataDog/zstd
@@ -752,6 +752,13 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/bsv-blockchain/go-overlay-services
+--------------------------------------------------------------------------------
+
+go-overlay-services
+Copyright 2025-2026 BSV Association
+
 ================================================================================
 6. github.com/bsv-blockchain/go-sdk
    Apache License 2.0
@@ -960,6 +967,19 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/bsv-blockchain/go-sdk
+--------------------------------------------------------------------------------
+
+go-sdk
+Copyright 2023-2026 BSV Association
+
+This product includes software from these projects, under their own licenses:
+- btcd (chainhash, compat, script/interpreter): Copyright (c) 2013-2017 The btcsuite developers (ISC)
+- btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright 2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+- dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The Decred developers (ISC)
+- Bitcoin Core script test data (script/interpreter/data): Copyright (c) 2012-2014 The Bitcoin Core developers (MIT)
+
 ================================================================================
 7. github.com/cespare/xxhash/v2
    MIT License
@@ -990,7 +1010,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 8. github.com/cockroachdb/crlib
-   Apache License 2.0
+   Apache License 2.0, BSD License
 ================================================================================
 
                                  Apache License
@@ -1194,6 +1214,34 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+Copyright (c) 2009 The Go Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 9. github.com/cockroachdb/errors
@@ -2448,7 +2496,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 21. github.com/klauspost/compress
-   BSD License
+   BSD License, Apache License 2.0, MIT License
 ================================================================================
 
 Copyright (c) 2012 The Go Authors. All rights reserved.
@@ -3013,6 +3061,175 @@ THE SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/lightwebinc/bbox
+--------------------------------------------------------------------------------
+
+bbox
+Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+=========================================================================
+
+bbox is a message box on the BSV blockchain. A sender addresses an
+encrypted envelope to a recipient's identity key and a box; every
+overlay host that carries the office holds it; the recipient lists its
+box from any host, verifies every envelope against block headers it
+checks itself, and acknowledges with a signed receipt that every host
+applies. A payment can travel inside an envelope, unbroadcast, for the
+recipient to internalize.
+
+Envelopes are never mined. Each rides an unmined carrier transaction
+whose one input spends a mined funding output, so it verifies by SPV
+without paying for block space, and a sender can retract it by spending
+that output. A host that carries an office is a replica, not an
+authority: a reader verifies everything a host answers, and a host that
+edits an envelope produces something that fails the check.
+
+=========================================================================
+Third-Party Standards
+
+  BRC-2:   Data Encryption and Decryption
+  BRC-22:  Overlay Network Data Synchronization
+  BRC-24:  Overlay Network Lookup Services
+  BRC-26:  Universal Hash Resolution Protocol
+  BRC-29:  Simple Authenticated BSV P2PKH Payment Protocol
+  BRC-33:  PeerServ Message Relay Interface
+  BRC-42:  BSV Key Derivation Scheme
+  BRC-43:  Security Levels, Protocol IDs, Key IDs and Counterparties
+  BRC-48:  Pay to Push Drop
+  BRC-62:  Background Evaluation Extended Format
+  BRC-67:  Simplified Payment Verification
+  BRC-74:  BSV Unified Merkle Path
+  BRC-78:  Serialization Format for Portable Encrypted Messages
+  BRC-87:  Naming Conventions for Topic Managers and Lookup Services
+  BRC-95:  Atomic BEEF
+  BRC-100: Wallet-to-Application Interface
+  BRC-103: Peer-to-Peer Mutual Authentication and Certificate Exchange Protocol
+  BRC-104: HTTP Transport for BRC-103 Mutual Authentication
+  BRC-105: HTTP Service Monetization Framework
+  BRC-148: Multicast Shard Domain Partitioning and the BEEF Object Plane
+  BRC-169: Universal Handle Addressing and Resolution for the Metanet
+  BSV Blockchain Standards Repository
+  https://github.com/bsv-blockchain/BRCs/
+
+  RFC 6979: Deterministic Usage of DSA and ECDSA
+  https://www.rfc-editor.org/rfc/rfc6979
+  RFC 8785: JSON Canonicalization Scheme (JCS)
+  https://www.rfc-editor.org/rfc/rfc8785
+  RFC 8949: Concise Binary Object Representation (CBOR)
+  https://www.rfc-editor.org/rfc/rfc8949
+
+=========================================================================
+Interoperability
+
+bbox speaks published standards and holds no private protocol. Any
+overlay host that implements BRC-22 and BRC-24 and loads the bbox host
+module can carry an office and answer for it; any reader that can check
+a BEEF against block headers can verify what a host answers. An envelope
+can be delivered by a multicast plane (BRC-148) or submitted to each
+host directly, and the records are the same either way.
+
+=========================================================================
+Third-Party Software
+
+This product includes third-party software, distributed under the terms
+of their respective licenses. Each dependency retains its own copyright;
+this notice does not modify those licenses.
+
+  github.com/bsv-blockchain/go-sdk             Apache License 2.0
+  github.com/lightwebinc/bcommon               Apache License 2.0
+  github.com/mrz1836/go-whatsonchain           MIT License
+  github.com/pkg/errors                        BSD License
+  github.com/stretchr/testify                  MIT License
+  go.yaml.in/yaml/v3                           MIT License, Apache License 2.0
+  golang.org/x/crypto                          BSD License
+  golang.org/x/net                             BSD License
+
+Two DIRECT dependencies, github.com/bsv-blockchain/go-sdk and
+github.com/lightwebinc/bcommon, are a rule this repository enforces in
+CI. bcommon is Lightweb Inc.'s library of the generic building blocks
+bbox is made from, published separately under Apache-2.0. go-sdk brings
+the other six with it, and a statically linked binary contains them
+whether they were asked for directly or not.
+
+The overlay host module under host/ is a separate npm package, and what
+is deployed from it is one file, host/bundle/bbox-module.js. That file
+contains the module's own code and the TypeScript code of
+@lightwebinc/bcommon, the npm package of the same library, which is
+Lightweb Inc.'s and Apache-2.0; its attribution notice is the one
+reproduced below for github.com/lightwebinc/bcommon. It contains no other
+third-party code: its build fails if any input lies outside host/src/ and
+that package. @bsv/sdk is not in it. The file imports @bsv/sdk by bare
+specifier from the overlay host's own installation, so the obligation for
+@bsv/sdk belongs to whoever installs it, which is the host operator. The
+host image built from host/Dockerfile adds the file to a reference
+overlay host image, whose own licence files travel in that image.
+
+The npm @bsv packages are under the Open BSV License Version 6, whose
+attribution is "© BSV Association" without the comma.
+
+go-sdk is under the Apache License 2.0 from v1.7.5, the version bbox
+builds on. Earlier versions were under the Open BSV License Version 5,
+whose grant was revocable and limited to the BSV Blockchains; those terms
+do not apply to v1.7.5.
+
+The full text of every module's license above is reproduced verbatim in
+LICENSE-THIRD-PARTY, which is GENERATED from what the binaries actually
+link (make licences checks it) rather than maintained by hand. It ships
+with every image. The ISC License, which no module ships, is reproduced
+in this notice instead.
+
+Section 4(d) of the Apache License asks for more than its text: where a
+module ships a NOTICE file, its attribution notices travel too. Three of
+the modules above ship one, and their attribution notices are these:
+
+  go.yaml.in/yaml/v3
+    Copyright 2011-2016 Canonical Ltd.
+
+  github.com/lightwebinc/bcommon
+    bcommon
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/bsv-blockchain/go-sdk
+    go-sdk
+    Copyright 2023-2026 BSV Association
+
+    This product includes software from these projects, under their own
+    licenses:
+    - btcd (chainhash, compat, script/interpreter): Copyright (c)
+      2013-2017 The btcsuite developers (ISC)
+    - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright
+      2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+    - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The
+      Decred developers (ISC)
+    - Bitcoin Core script test data (script/interpreter/data): Copyright
+      (c) 2012-2014 The Bitcoin Core developers (MIT)
+
+go-sdk names those projects and ships no copy of the ISC License they
+are under, so LICENSE-THIRD-PARTY, which is generated from the license
+files modules ship, holds none. The ISC License asks that its copyright
+notice and its permission notice appear in all copies. The copyright
+notices are the ones go-sdk states, above. The permission notice, as
+btcd and dcrd publish it, is:
+
+  Permission to use, copy, modify, and distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+go-sdk also ships a PATENTS file, in which BSV Association states that it
+holds no patent rights and undertakes not to assert any against a user of
+the software. It travels with go-sdk's source.
+
+=========================================================================
+
 ================================================================================
 25. github.com/lightwebinc/bchat
    Apache License 2.0
@@ -3219,6 +3436,209 @@ THE SOFTWARE.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/lightwebinc/bchat
+--------------------------------------------------------------------------------
+
+bchat
+Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+=========================================================================
+
+bchat is team chat on the BSV blockchain's overlay hosts. Every message
+is a record its author signs and publishes once, numbered in the
+author's own sequence in its channel, and every host of the workspace
+receives the same bytes. A workspace belongs to a borg organisation and
+is a chain of mined tokens only the organisation signs: its channels,
+its moderation, and one interval anchor at a time, a root per channel
+over every author's range, so two hosts or an export and a host are
+compared by one root. A private channel's messages are encrypted under
+keys only the members of its borg group's current epoch open, and a
+removal begins a new epoch. Direct messages and payments are bbox
+envelopes, encrypted to the recipient alone.
+
+Message records are never mined. Each rides an unmined carrier
+transaction whose one input spends a mined funding output, so it
+verifies by SPV without paying for block space, and a mined spend of
+that output retracts it at every honest host. A host that carries a
+workspace is a replica, not an authority: a reader verifies everything
+a host answers against its own block headers and names a host that
+answers what does not verify.
+
+=========================================================================
+Third-Party Standards
+
+  BRC-2:   Data Encryption and Decryption
+  BRC-22:  Overlay Network Data Synchronization
+  BRC-24:  Overlay Network Lookup Services
+  BRC-26:  Universal Hash Resolution Protocol
+  BRC-29:  Simple Authenticated BSV P2PKH Payment Protocol
+  BRC-42:  BSV Key Derivation Scheme
+  BRC-43:  Security Levels, Protocol IDs, Key IDs and Counterparties
+  BRC-48:  Pay to Push Drop
+  BRC-60:  Simplifying State Machine Event Chains in Bitcoin: An Emphasis
+           on Hash Chains over Dependent Transactions
+  BRC-62:  Background Evaluation Extended Format
+  BRC-67:  Simplified Payment Verification
+  BRC-74:  BSV Unified Merkle Path
+  BRC-87:  Naming Conventions for Topic Managers and Lookup Services
+  BRC-88:  Overlay Services Synchronization Architecture
+  BRC-95:  Atomic BEEF
+  BRC-96:  BEEF V2, Txid Only Extension
+  BRC-100: Wallet-to-Application Interface
+  BRC-103: Peer-to-Peer Mutual Authentication and Certificate Exchange Protocol
+  BRC-104: HTTP Transport for BRC-103 Mutual Authentication
+  BRC-105: HTTP Service Monetization Framework
+  BRC-148: Multicast Shard Domain Partitioning and the BEEF Object Plane
+  BRC-149: Multicast BEEF Object Frame Format
+  BRC-169: Universal Handle Addressing and Resolution for the Metanet
+  BRC-180: Overlay Service Discovery at an Internet Domain
+  BRC-190: Access Gates for Metanet Rooms
+  BRC-218: Chat-Native Command Grammar for the Metanet
+  BRC-369: Keyed Content and Conditional Key Release
+  BSV Blockchain Standards Repository
+  https://github.com/bsv-blockchain/BRCs/
+
+  RFC 6962: Certificate Transparency (the Merkle Tree Hash)
+  https://www.rfc-editor.org/rfc/rfc6962
+  RFC 6979: Deterministic Usage of DSA and ECDSA
+  https://www.rfc-editor.org/rfc/rfc6979
+  RFC 8949: Concise Binary Object Representation (CBOR)
+  https://www.rfc-editor.org/rfc/rfc8949
+
+=========================================================================
+Interoperability
+
+bchat speaks published standards and holds no private protocol. Any
+overlay host that implements BRC-22 and BRC-24 and loads the bchat host
+module can carry a workspace and answer for it; any reader that can
+check a BEEF against block headers can verify what a host answers. A
+record can be delivered by a multicast plane (BRC-148) or submitted to
+each host directly, and the records are the same either way. The groups
+a private channel is keyed to are borg's, read by borg's own packages,
+and direct messages and payments are bbox's, sent and read by bbox's
+own packages.
+
+=========================================================================
+Third-Party Software
+
+This product includes third-party software, distributed under the terms
+of their respective licenses. Each dependency retains its own copyright;
+this notice does not modify those licenses.
+
+  github.com/bsv-blockchain/go-sdk             Apache License 2.0
+  github.com/lightwebinc/bbox                  Apache License 2.0
+  github.com/lightwebinc/bcommon               Apache License 2.0
+  github.com/lightwebinc/borg                  Apache License 2.0
+  github.com/mrz1836/go-whatsonchain           MIT License
+  github.com/pkg/errors                        BSD License
+  github.com/stretchr/testify                  MIT License
+  go.yaml.in/yaml/v3                           MIT License, Apache License 2.0
+  golang.org/x/crypto                          BSD License
+  golang.org/x/net                             BSD License
+
+Four DIRECT dependencies, github.com/bsv-blockchain/go-sdk,
+github.com/lightwebinc/bcommon, github.com/lightwebinc/borg and
+github.com/lightwebinc/bbox, are a rule this repository enforces in CI.
+bcommon is Lightweb Inc.'s library of the generic building blocks bchat
+is made from; borg is Lightweb Inc.'s organisation and group contract,
+whose reader packages bchat imports; and bbox is Lightweb Inc.'s
+messagebox contract, whose envelope, sending and reading packages bchat
+imports; all three are Apache-2.0. go-sdk brings the other six with it,
+and a statically linked binary contains them whether they were asked for
+directly or not. The command image also carries the borg command, built
+from the same borg module.
+
+The overlay host module under host/ is a separate npm package, and what
+is deployed from it is one file, host/bundle/bchat-module.js. That file
+contains the module's own code and the TypeScript code of
+@lightwebinc/bcommon, the npm package of the same library, which is
+Lightweb Inc.'s and Apache-2.0; its attribution notice is the one
+reproduced below for github.com/lightwebinc/bcommon. It contains no other
+third-party code: its build fails if any input lies outside host/src/ and
+that package. @bsv/sdk is not in it. The file imports @bsv/sdk by bare
+specifier from the overlay host's own installation, so the obligation for
+@bsv/sdk belongs to whoever installs it, which is the host operator. The
+host image built from host/Dockerfile adds the file, with the borg and
+bbox host modules built from the module archives go.mod pins, to a
+reference overlay host image, whose own licence files travel in that
+image. The web client under host/src/web carries copies of borg's and
+bbox's TypeScript record code at the pinned tags, Apache-2.0, whose
+notices are reproduced below.
+
+The npm @bsv packages are under the Open BSV License Version 6, whose
+attribution is "© BSV Association" without the comma.
+
+go-sdk is under the Apache License 2.0 from v1.7.5, the version bchat
+builds on. Earlier versions were under the Open BSV License Version 5,
+whose grant was revocable and limited to the BSV Blockchains; those terms
+do not apply to v1.7.5.
+
+The full text of every module's license above is reproduced verbatim in
+LICENSE-THIRD-PARTY, which is GENERATED from what the binaries actually
+link (make licences checks it) rather than maintained by hand. It ships
+with every image. The ISC License, which no module ships, is reproduced
+in this notice instead.
+
+Section 4(d) of the Apache License asks for more than its text: where a
+module ships a NOTICE file, its attribution notices travel too. Five of
+the modules above ship one, and their attribution notices are these:
+
+  go.yaml.in/yaml/v3
+    Copyright 2011-2016 Canonical Ltd.
+
+  github.com/lightwebinc/bcommon
+    bcommon
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/lightwebinc/borg
+    borg
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/lightwebinc/bbox
+    bbox
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/bsv-blockchain/go-sdk
+    go-sdk
+    Copyright 2023-2026 BSV Association
+
+    This product includes software from these projects, under their own
+    licenses:
+    - btcd (chainhash, compat, script/interpreter): Copyright (c)
+      2013-2017 The btcsuite developers (ISC)
+    - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright
+      2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+    - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The
+      Decred developers (ISC)
+    - Bitcoin Core script test data (script/interpreter/data): Copyright
+      (c) 2012-2014 The Bitcoin Core developers (MIT)
+
+go-sdk names those projects and ships no copy of the ISC License they
+are under, so LICENSE-THIRD-PARTY, which is generated from the license
+files modules ship, holds none. The ISC License asks that its copyright
+notice and its permission notice appear in all copies. The copyright
+notices are the ones go-sdk states, above. The permission notice, as
+btcd and dcrd publish it, is:
+
+  Permission to use, copy, modify, and distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+go-sdk also ships a PATENTS file, in which BSV Association states that it
+holds no patent rights and undertakes not to assert any against a user of
+the software. It travels with go-sdk's source.
+
+=========================================================================
 
 ================================================================================
 26. github.com/lightwebinc/bcommon
@@ -3427,6 +3847,206 @@ THE SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/lightwebinc/bcommon
+--------------------------------------------------------------------------------
+
+bcommon
+Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+=========================================================================
+
+bcommon is a Go library of building blocks for BSV overlay applications
+that publish and verify committed records. It provides a deterministic
+CBOR codec, RFC 6962 Merkle roots, store references and manifests, BRC-42
+key derivation under BRC-43 names with tagged PushDrop outputs, a carrier
+transaction that commits a payload without being mined, transaction
+builders with a fee loop, funding-tree state, clients for a node, an
+arcade and a BRC-100 wallet, a chain tracker over a header service, host
+sets with quorum fan-out, BRC-24 lookup, BRC-169 and BRC-180 resolution,
+a pinned-key file, and SPV verdicts. The application supplies its own
+schema, derivation, tags and wallet profile; nothing here names one.
+
+A TypeScript package under ts/, @lightwebinc/bcommon, carries the twins
+of the parts an overlay topic manager or lookup service needs: the codec,
+store references, the reader's key derivation, field signatures, the
+funding decode and the carrier check, plus the engine interfaces a module
+satisfies and helpers for its tests, and the renderer filter a web page
+runs over text someone else wrote.
+
+=========================================================================
+Third-Party Standards
+
+  BRC-9:   Simplified Payment Verification
+  BRC-22:  Overlay Network Data Synchronization
+  BRC-24:  Overlay Network Lookup Services
+  BRC-29:  Simple Authenticated BSV P2PKH Payment Protocol
+  BRC-30:  Transaction Extended Format (EF)
+  BRC-42:  BSV Key Derivation Scheme
+  BRC-43:  Security Levels, Protocol IDs, Key IDs and Counterparties
+  BRC-48:  Pay to Push Drop
+  BRC-62:  Background Evaluation Extended Format
+  BRC-67:  Simplified Payment Verification
+  BRC-68:  Publishing Trust Anchor Details at an Internet Domain
+  BRC-74:  BSV Unified Merkle Path
+  BRC-95:  Atomic BEEF
+  BRC-100: Wallet-to-Application Interface
+  BRC-169: Universal Handle Addressing and Resolution
+  BRC-180: Overlay Service Discovery at an Internet Domain
+  BSV Blockchain Standards Repository
+  https://github.com/bsv-blockchain/BRCs/
+
+  RFC 6962: Certificate Transparency (Merkle tree construction)
+  https://www.rfc-editor.org/rfc/rfc6962
+  RFC 8949: Concise Binary Object Representation (CBOR)
+  https://www.rfc-editor.org/rfc/rfc8949
+
+=========================================================================
+Third-Party Data
+
+The renderer filter's property table (sanitize/unicode-15.1.json, and
+ts/src/sanitize-table.ts, which holds the same bytes and is compiled into
+the TypeScript package) is generated from Unicode 15.1's emoji data files
+emoji-data.txt, emoji-variation-sequences.txt and emoji-sequences.txt,
+which are reproduced unmodified under third_party/unicode/15.1 with
+Unicode's licence. A binary or package built with the sanitize package or
+the TypeScript filter carries data derived from them, so this notice
+travels with it:
+
+  UNICODE LICENSE V3
+
+  COPYRIGHT AND PERMISSION NOTICE
+
+  Copyright © 1991-2026 Unicode, Inc.
+
+  NOTICE TO USER: Carefully read the following legal agreement. BY
+  DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+  SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+  TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+  DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of data files and any associated documentation (the "Data Files") or
+  software and any associated documentation (the "Software") to deal in the
+  Data Files or Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, and/or sell
+  copies of the Data Files or Software, and to permit persons to whom the
+  Data Files or Software are furnished to do so, provided that either (a)
+  this copyright and permission notice appear with all copies of the Data
+  Files or Software, or (b) this copyright and permission notice appear in
+  associated Documentation.
+
+  THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+  KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+  THIRD PARTY RIGHTS.
+
+  IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+  BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+  OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+  WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+  ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+  FILES OR SOFTWARE.
+
+  Except as contained in this notice, the name of a copyright holder shall
+  not be used in advertising or otherwise to promote the sale, use or other
+  dealings in these Data Files or Software without prior written
+  authorization of the copyright holder.
+
+=========================================================================
+Third-Party Software
+
+This product includes third-party software, distributed under the terms
+of their respective licenses. Each dependency retains its own copyright;
+this notice does not modify those licenses.
+
+  github.com/bsv-blockchain/go-sdk            Apache License 2.0
+  github.com/mrz1836/go-whatsonchain           MIT License
+  github.com/pkg/errors                        BSD License
+  github.com/stretchr/testify                  MIT License
+  go.yaml.in/yaml/v3                           MIT License, Apache License 2.0
+  golang.org/x/crypto                          BSD License
+
+One DIRECT dependency, github.com/bsv-blockchain/go-sdk, is a rule this
+repository enforces in CI, and it is why the list is short. The other
+five arrive with go-sdk, whose own packages import them, and a statically
+linked binary contains them whether they were asked for directly or not.
+The list is every module reachable from this library's packages; a binary
+that imports only some of those packages may link fewer.
+
+go-sdk is under the Apache License 2.0 from v1.7.5, the version this
+library builds on. Earlier versions were under the Open BSV License
+Version 5, whose grant was revocable and limited to the BSV Blockchains;
+those terms do not apply to v1.7.5. A reader carrying this notice to a
+repository pinned below v1.7.5 must check which applies there rather than
+assume.
+
+Section 4(d) of the Apache License asks that a module's NOTICE travel
+with it. go-sdk ships one, and its attribution notices are these:
+
+  go-sdk
+  Copyright 2023-2026 BSV Association
+
+  This product includes software from these projects, under their own
+  licenses:
+  - btcd (chainhash, compat, script/interpreter): Copyright (c) 2013-2017
+    The btcsuite developers (ISC)
+  - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright 2011
+    ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+  - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The
+    Decred developers (ISC)
+  - Bitcoin Core script test data (script/interpreter/data): Copyright
+    (c) 2012-2014 The Bitcoin Core developers (MIT)
+
+go-sdk names those projects and ships no copy of the ISC License they
+are under, so LICENSE-THIRD-PARTY, which is generated from the license
+files modules ship, holds none. The ISC License asks that its copyright
+notice and its permission notice appear in all copies. The copyright
+notices are the ones go-sdk states, above. The permission notice, as
+btcd and dcrd publish it, is:
+
+  Permission to use, copy, modify, and distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+go-sdk also ships a PATENTS file, in which BSV Association states that it
+holds no patent rights and undertakes not to assert any against a user of
+the software. It is not reproduced here; it travels with go-sdk's source.
+
+The TypeScript package under ts/ links nothing at runtime beyond its peer
+dependency @bsv/sdk, and it neither bundles nor installs that: whoever
+installs the package installs @bsv/sdk beside it, as their own copy, and
+the obligation of its license belongs to them. At the version this
+package names, that license is the Open BSV License Version 6, whose
+attribution is "© BSV Association" and which limits use to the BSV
+Blockchains. The package itself carries
+no third-party code, and ts/LICENSE-THIRD-PARTY, generated from its
+production dependency tree with peers left out, lists nothing.
+
+The full text of every module's license above is reproduced verbatim in
+LICENSE-THIRD-PARTY, which is GENERATED from what the library's packages
+actually link rather than maintained by hand. The ISC License, which no
+module ships, is reproduced in this notice instead.
+
+Every one of those licenses requires its own text to reach whoever
+receives a binary, not only whoever receives source: MIT in "all copies
+or substantial portions", BSD in its binary-redistribution clause,
+Apache-2.0 in section 4 and ISC in "all copies". Static linking discards
+every one of those files, so both LICENSE-THIRD-PARTY and this NOTICE
+must travel with any binary built from this library: the first holds
+the modules' license texts, and this notice holds the ISC notices and
+the attribution notices Apache-2.0 asks for.
+
+=========================================================================
+
 ================================================================================
 27. github.com/lightwebinc/bfinger
    Apache License 2.0
@@ -3633,6 +4253,188 @@ THE SOFTWARE.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/lightwebinc/bfinger
+--------------------------------------------------------------------------------
+
+bfinger
+Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+=========================================================================
+
+bfinger looks up a person or service by an address of the familiar
+user@domain form and tells you what that address currently claims about
+itself, with the claim's authenticity checked rather than assumed.
+
+The address resolves at its own domain, which publishes an identity key
+and names the overlay host that serves it. The claim itself is a record
+held by that overlay, committed to the chain by a small mined token that
+carries a hash and nothing else. bfinger reads both, checks that the
+record is the one the token commits to, checks both signatures against
+keys derived from the identity the record names, checks that the update
+follows the one before it and is not expired, and checks the token's
+merkle proof against block headers it obtained for itself. Nothing in
+that chain asks the reader to trust the host that served the answer: a
+host can withhold, but it cannot forge.
+
+The key is pinned on first contact, and every later answer is checked
+against that pin. A changed key is refused unless the change is signed by
+the key that was pinned. This is the part that makes the tool worth
+having: an identity system whose keys can be swapped silently by whoever
+serves the lookup is not an identity system.
+
+=========================================================================
+Third-Party Standards
+
+  BRC-9:   Simplified Payment Verification
+  BRC-22:  Overlay Network Data Synchronization
+  BRC-24:  Overlay Network Lookup Services
+  BRC-29:  Simple Authenticated BSV P2PKH Payment Protocol
+  BRC-42:  BSV Key Derivation Scheme
+  BRC-43:  Security Levels, Protocol IDs, Key IDs and Counterparties
+  BRC-48:  Pay to Push Drop
+  BRC-62:  Background Evaluation Extended Format
+  BRC-67:  Simplified Payment Verification
+  BRC-74:  BSV Unified Merkle Path
+  BRC-95:  Atomic BEEF
+  BRC-100: Wallet-to-Application Interface
+  BRC-169: Universal Handle Addressing and Resolution
+  BRC-180: Overlay Service Discovery at an Internet Domain
+  BRC-220: Merkle Root Commitment
+  BSV Blockchain Standards Repository
+  https://github.com/bsv-blockchain/BRCs/
+
+  RFC 6962: Certificate Transparency (Merkle tree construction)
+  https://www.rfc-editor.org/rfc/rfc6962
+  RFC 8949: Concise Binary Object Representation (CBOR)
+  https://www.rfc-editor.org/rfc/rfc8949
+
+=========================================================================
+Interoperability
+
+bfinger speaks published standards and holds no private protocol. Any
+wallet that implements BRC-100 can hold the key it signs with; any
+overlay host that implements BRC-22 and BRC-24 can carry the objects and
+answer for them; any domain that publishes a BRC-180 manifest and a
+BRC-169 resolve endpoint can publish the address mapping. Nothing here
+requires a particular network operator, and a record published through
+this tool remains readable by anything that can read the chain and reach
+a host that holds it.
+
+=========================================================================
+Third-Party Software
+
+This product includes third-party software, distributed under the terms
+of their respective licenses. Each dependency retains its own copyright;
+this notice does not modify those licenses.
+
+  github.com/bsv-blockchain/go-sdk             Apache License 2.0
+  github.com/lightwebinc/bcommon               Apache License 2.0
+  github.com/mrz1836/go-whatsonchain           MIT License
+  github.com/pkg/errors                        BSD License
+  github.com/stretchr/testify                  MIT License
+  go.yaml.in/yaml/v3                           MIT License, Apache License 2.0
+  golang.org/x/crypto                          BSD License
+  golang.org/x/net                             BSD License
+
+Two DIRECT dependencies, github.com/lightwebinc/bcommon and
+github.com/bsv-blockchain/go-sdk, are a rule this repository enforces in
+CI, and they are why the list is short. bcommon is Lightweb Inc.'s
+library of the generic building blocks bfinger is made from, published
+separately under Apache-2.0; CI also asserts that its own only direct
+dependency is go-sdk, so it adds no module of its own. That is not why
+the list is eight lines rather than two: go-sdk brings the other six
+with it, five imported by its own packages (golang.org/x/net by its
+mutual-authentication client, which the message box client uses) and
+go.yaml.in/yaml/v3 through testify, and a statically linked binary contains them whether
+they were asked for directly or not. The direct/indirect distinction is
+a dependency-management idea and has no bearing on what is inside the
+artefact.
+
+The overlay host modules under host/ are a separate npm package, and
+what is deployed from it is one file, host/bundle/index.js. That file
+contains the modules' own code and the TypeScript code of
+@lightwebinc/bcommon, the npm package of the same library, which is
+Lightweb Inc.'s and Apache-2.0; its attribution notice is the one
+reproduced below for github.com/lightwebinc/bcommon. It contains no other
+third-party code: its build fails if any input lies outside host/src/ and
+that package. @bsv/sdk is not in it. The file imports @bsv/sdk by bare
+specifier from the overlay host's own installation, so the obligation for
+@bsv/sdk belongs to whoever installs it, which is the host operator. The
+npm @bsv/sdk at the version the host names is under the Open BSV License
+Version 6, whose attribution is "© BSV Association" and which limits use
+to the BSV Blockchains.
+
+go-sdk is under the Apache License 2.0 from v1.7.5, the version bfinger
+builds on. Earlier versions were under the Open BSV License Version 5,
+whose grant was revocable and limited to the BSV Blockchains; those terms
+do not apply to v1.7.5. A reader carrying this notice to a repository
+pinned below v1.7.5 must check which applies there rather than assume.
+
+The full text of every license above is reproduced verbatim in
+LICENSE-THIRD-PARTY, which is GENERATED from what the binary actually
+links rather than maintained by hand. The ISC License, which no module
+ships, is reproduced in this notice instead.
+
+Every one of them requires its own text to reach whoever receives a
+binary, not only whoever receives source: MIT in "all copies or
+substantial portions", BSD in its binary-redistribution clause,
+Apache-2.0 in section 4 and ISC in "all copies". Static linking discards
+every one of those files, so LICENSE-THIRD-PARTY and this NOTICE are what
+discharge the obligation, and both must ship with any release artefact
+and inside any image.
+
+Section 4(d) of the Apache License asks for more than its text: where a
+module ships a NOTICE file, its attribution notices travel too. Three
+of the modules above ship one, and their attribution notices are these:
+
+  go.yaml.in/yaml/v3
+    Copyright 2011-2016 Canonical Ltd.
+
+  github.com/lightwebinc/bcommon
+    bcommon
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/bsv-blockchain/go-sdk
+    go-sdk
+    Copyright 2023-2026 BSV Association
+
+    This product includes software from these projects, under their own
+    licenses:
+    - btcd (chainhash, compat, script/interpreter): Copyright (c)
+      2013-2017 The btcsuite developers (ISC)
+    - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright
+      2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+    - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The
+      Decred developers (ISC)
+    - Bitcoin Core script test data (script/interpreter/data): Copyright
+      (c) 2012-2014 The Bitcoin Core developers (MIT)
+
+go-sdk names those projects and ships no copy of the ISC License they
+are under, so LICENSE-THIRD-PARTY, which is generated from the license
+files modules ship, holds none. The ISC License asks that its copyright
+notice and its permission notice appear in all copies. The copyright
+notices are the ones go-sdk states, above. The permission notice, as
+btcd and dcrd publish it, is:
+
+  Permission to use, copy, modify, and distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+go-sdk also ships a PATENTS file, in which BSV Association states that it
+holds no patent rights and undertakes not to assert any against a user of
+the software. It travels with go-sdk's source.
+
+=========================================================================
 
 ================================================================================
 28. github.com/lightwebinc/blogs
@@ -3841,6 +4643,171 @@ THE SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/lightwebinc/blogs
+--------------------------------------------------------------------------------
+
+blogs
+Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+=========================================================================
+
+blogs is distributed logging on the BSV blockchain. A producer appends
+signed, numbered batches of log lines to a stream; overlay hosts keep
+them; and one small mined anchor per interval commits the interval's
+batches, so any host's copy can be proven complete and any auditor can
+prove when a line was committed, against block headers it checks itself.
+
+Batches are never mined. Each rides an unmined carrier transaction whose
+one input spends a mined funding output, so it verifies by SPV without
+paying for block space, and a producer can retract it by spending that
+output. Only the anchors are mined. A host that serves a stream is a
+replica, not an authority: a reader and an auditor verify everything a
+host answers, and a host that edits a batch produces something that
+fails the check.
+
+=========================================================================
+Third-Party Standards
+
+  BRC-22:  Overlay Network Data Synchronization
+  BRC-24:  Overlay Network Lookup Services
+  BRC-26:  Universal Hash Resolution Protocol
+  BRC-42:  BSV Key Derivation Scheme
+  BRC-43:  Security Levels, Protocol IDs, Key IDs and Counterparties
+  BRC-48:  Pay to Push Drop
+  BRC-60:  Hash Chains over Dependent Transactions
+  BRC-62:  Background Evaluation Extended Format
+  BRC-74:  BSV Unified Merkle Path
+  BRC-76:  Graph Aware Sync Protocol
+  BRC-87:  Naming Conventions for Topic Managers and Lookup Services
+  BRC-95:  Atomic BEEF
+  BRC-100: Wallet-to-Application Interface
+  BRC-148: The BEEF Object Plane
+  BSV Blockchain Standards Repository
+  https://github.com/bsv-blockchain/BRCs/
+
+  RFC 6962: Certificate Transparency (Merkle tree construction)
+  https://www.rfc-editor.org/rfc/rfc6962
+  RFC 6979: Deterministic Usage of DSA and ECDSA
+  https://www.rfc-editor.org/rfc/rfc6979
+  RFC 8949: Concise Binary Object Representation (CBOR)
+  https://www.rfc-editor.org/rfc/rfc8949
+
+=========================================================================
+Interoperability
+
+blogs speaks published standards and holds no private protocol. Any
+overlay host that implements BRC-22 and BRC-24 and loads the blogs host
+module can keep a stream and answer for it; any reader that can check a
+BEEF against block headers can verify what a host answers. A stream can
+be delivered by a multicast plane (BRC-148) or submitted to each host
+directly, and the records are the same either way.
+
+=========================================================================
+Third-Party Software
+
+This product includes third-party software, distributed under the terms
+of their respective licenses. Each dependency retains its own copyright;
+this notice does not modify those licenses.
+
+  github.com/bsv-blockchain/go-sdk             Apache License 2.0
+  github.com/lightwebinc/bcommon               Apache License 2.0
+  github.com/lightwebinc/bcommon/devkit        Apache License 2.0
+  github.com/mrz1836/go-whatsonchain           MIT License
+  github.com/pkg/errors                        BSD License
+  github.com/stretchr/testify                  MIT License
+  go.yaml.in/yaml/v3                           MIT License, Apache License 2.0
+  golang.org/x/crypto                          BSD License
+
+Two DIRECT dependencies, github.com/bsv-blockchain/go-sdk and
+github.com/lightwebinc/bcommon, are a rule this repository enforces in
+CI. bcommon is Lightweb Inc.'s library of the generic building blocks
+blogs is made from, published separately under Apache-2.0; its devkit
+module is linked only into the development chain and the vector tool.
+go-sdk brings the other five with it, and a statically linked binary
+contains them whether they were asked for directly or not.
+
+The overlay host module under host/ is a separate npm package, and what
+is deployed from it is one file, host/bundle/blogs-module.js. That file
+contains the module's own code and the TypeScript code of
+@lightwebinc/bcommon, the npm package of the same library, which is
+Lightweb Inc.'s and Apache-2.0; its attribution notice is the one
+reproduced below for github.com/lightwebinc/bcommon. It contains no other
+third-party code: its build fails if any input lies outside host/src/ and
+that package. @bsv/sdk is not in it. The file imports @bsv/sdk by bare
+specifier from the overlay host's own installation, so the obligation for
+@bsv/sdk belongs to whoever installs it, which is the host operator. The
+host image built from host/Dockerfile adds the file to a reference
+overlay host image, whose own license files travel in that image.
+
+The npm @bsv/sdk at the version the host module names is under the Open
+BSV License Version 6, whose attribution is "© BSV Association" and which
+limits use to the BSV Blockchains.
+
+go-sdk is under the Apache License 2.0 from v1.7.5, the version blogs
+builds on. Earlier versions were under the Open BSV License Version 5,
+whose grant was revocable and limited to the BSV Blockchains; those terms
+do not apply to v1.7.5. A reader carrying this notice to a repository
+pinned below v1.7.5 must check which applies there rather than assume.
+
+The full text of every license above is reproduced verbatim in
+LICENSE-THIRD-PARTY, which is GENERATED from what the binaries actually
+link (make licences checks it) rather than maintained by hand. It ships
+with every image. The ISC License, which no module ships, is reproduced
+in this notice instead, so this notice ships with every image too.
+
+Section 4(d) of the Apache License asks for more than its text: where a
+module ships a NOTICE file, its attribution notices travel too. Four of
+the modules above ship one (bcommon's devkit ships bcommon's), and their
+attribution notices are these:
+
+  go.yaml.in/yaml/v3
+    Copyright 2011-2016 Canonical Ltd.
+
+  github.com/lightwebinc/bcommon, github.com/lightwebinc/bcommon/devkit
+    bcommon
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/bsv-blockchain/go-sdk
+    go-sdk
+    Copyright 2023-2026 BSV Association
+
+    This product includes software from these projects, under their own
+    licenses:
+    - btcd (chainhash, compat, script/interpreter): Copyright (c)
+      2013-2017 The btcsuite developers (ISC)
+    - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright
+      2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+    - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The
+      Decred developers (ISC)
+    - Bitcoin Core script test data (script/interpreter/data): Copyright
+      (c) 2012-2014 The Bitcoin Core developers (MIT)
+
+go-sdk names those projects and ships no copy of the ISC License they
+are under, so LICENSE-THIRD-PARTY, which is generated from the license
+files modules ship, holds none. The ISC License asks that its copyright
+notice and its permission notice appear in all copies. The copyright
+notices are the ones go-sdk states, above. The permission notice, as
+btcd and dcrd publish it, is:
+
+  Permission to use, copy, modify, and distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+go-sdk also ships a PATENTS file, in which BSV Association states that it
+holds no patent rights and undertakes not to assert any against a user of
+the software. It travels with go-sdk's source.
+
+=========================================================================
+
 ================================================================================
 29. github.com/lightwebinc/borg
    Apache License 2.0
@@ -4047,6 +5014,187 @@ THE SOFTWARE.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/lightwebinc/borg
+--------------------------------------------------------------------------------
+
+borg
+Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+=========================================================================
+
+borg gives an organisation on the BSV blockchain a membership roll and
+its groups a key that changes whenever anyone leaves. Each member holds
+a BRC-52 certificate issued by the organisation's key; the roll and
+each group's membership are chains of mined tokens, so every change is
+ordered without a coordinator; and every overlay host that carries a
+hall refuses a removal from a group that does not begin a new epoch.
+Each epoch's key is sampled fresh, committed before anyone holds it,
+and wrapped only to the members who remain.
+
+Grants and wraps are never mined. Each rides an unmined carrier
+transaction whose one input spends a mined funding output, so it
+verifies by SPV without paying for block space, and a mined spend of
+that output revokes the grant for every verifier. A host that carries
+a hall is a replica, not an authority: a reader verifies everything a
+host answers, and roots over the roll and each group's members make a
+withheld grant visible.
+
+=========================================================================
+Third-Party Standards
+
+  BRC-2:   Data Encryption and Decryption
+  BRC-22:  Overlay Network Data Synchronization
+  BRC-24:  Overlay Network Lookup Services
+  BRC-29:  Simple Authenticated BSV P2PKH Payment Protocol
+  BRC-42:  BSV Key Derivation Scheme
+  BRC-43:  Security Levels, Protocol IDs, Key IDs and Counterparties
+  BRC-48:  Pay to Push Drop
+  BRC-52:  Identity Certificates
+  BRC-60:  Simplifying State Machine Event Chains in Bitcoin: An Emphasis
+           on Hash Chains over Dependent Transactions
+  BRC-62:  Background Evaluation Extended Format
+  BRC-67:  Simplified Payment Verification
+  BRC-74:  BSV Unified Merkle Path
+  BRC-78:  Serialization Format for Portable Encrypted Messages
+  BRC-87:  Naming Conventions for Topic Managers and Lookup Services
+  BRC-88:  Overlay Services Synchronization Architecture
+  BRC-95:  Atomic BEEF
+  BRC-96:  BEEF V2, Txid Only Extension
+  BRC-100: Wallet-to-Application Interface
+  BRC-103: Peer-to-Peer Mutual Authentication and Certificate Exchange Protocol
+  BRC-104: HTTP Transport for BRC-103 Mutual Authentication
+  BRC-105: HTTP Service Monetization Framework
+  BRC-148: Multicast Shard Domain Partitioning and the BEEF Object Plane
+  BRC-149: Multicast BEEF Object Frame Format
+  BRC-169: Universal Handle Addressing and Resolution for the Metanet
+  BRC-180: Overlay Service Discovery at an Internet Domain
+  BRC-369: Keyed Content and Conditional Key Release
+  BSV Blockchain Standards Repository
+  https://github.com/bsv-blockchain/BRCs/
+
+  RFC 6962: Certificate Transparency (the Merkle Tree Hash)
+  https://www.rfc-editor.org/rfc/rfc6962
+  RFC 6979: Deterministic Usage of DSA and ECDSA
+  https://www.rfc-editor.org/rfc/rfc6979
+  RFC 8949: Concise Binary Object Representation (CBOR)
+  https://www.rfc-editor.org/rfc/rfc8949
+
+=========================================================================
+Interoperability
+
+borg speaks published standards and holds no private protocol. Any
+overlay host that implements BRC-22 and BRC-24 and loads the borg host
+module can carry a hall and answer for it; any reader that can check a
+BEEF against block headers can verify what a host answers. A record can
+be delivered by a multicast plane (BRC-148) or submitted to each host
+directly, and the records are the same either way.
+
+=========================================================================
+Third-Party Software
+
+This product includes third-party software, distributed under the terms
+of their respective licenses. Each dependency retains its own copyright;
+this notice does not modify those licenses.
+
+  github.com/bsv-blockchain/go-sdk             Apache License 2.0
+  github.com/lightwebinc/bcommon               Apache License 2.0
+  github.com/lightwebinc/bcommon/devkit        Apache License 2.0
+  github.com/mrz1836/go-whatsonchain           MIT License
+  github.com/pkg/errors                        BSD License
+  github.com/stretchr/testify                  MIT License
+  go.yaml.in/yaml/v3                           MIT License, Apache License 2.0
+  golang.org/x/crypto                          BSD License
+  golang.org/x/net                             BSD License
+
+Three DIRECT dependencies, github.com/bsv-blockchain/go-sdk,
+github.com/lightwebinc/bcommon and github.com/lightwebinc/bcommon/devkit,
+are a rule this repository enforces in CI. bcommon is Lightweb Inc.'s
+library of the generic building blocks borg is made from, published
+separately under Apache-2.0; its devkit is the local stand-in chain,
+linked only into the devchain and vectors commands. go-sdk brings the
+others with it, and a statically linked binary contains them whether
+they were asked for directly or not.
+
+go-sdk is under the Apache License 2.0 from v1.7.5, the version borg
+builds on. Earlier versions were under the Open BSV License Version 5,
+whose grant was revocable and limited to the BSV Blockchains; those terms
+do not apply to v1.7.5.
+
+The overlay host module under host/ is a separate npm package, and what
+is deployed from it is one file, host/bundle/borg-module.js. That file
+contains the module's own code and the TypeScript code of
+@lightwebinc/bcommon, the npm package of the same library, which is
+Lightweb Inc.'s and Apache-2.0; its attribution notice is the one
+reproduced below for github.com/lightwebinc/bcommon. It contains no other
+third-party code: its build fails if any input lies outside host/src/ and
+that package. @bsv/sdk is not in it. The file imports @bsv/sdk by bare
+specifier from the overlay host's own installation, so the obligation for
+@bsv/sdk belongs to whoever installs it, which is the host operator. The
+host image built from host/Dockerfile adds the file to a reference
+overlay host image, whose own licence files travel in that image.
+
+The npm @bsv packages are under the Open BSV License Version 6, whose
+attribution is "© BSV Association" without the comma.
+
+The full text of every module's license above is reproduced verbatim in
+LICENSE-THIRD-PARTY, which is GENERATED from what the binaries actually
+link (make licences checks it) rather than maintained by hand. It ships
+with every image. The ISC License, which no module ships, is reproduced
+in this notice instead.
+
+Section 4(d) of the Apache License asks for more than its text: where a
+module ships a NOTICE file, its attribution notices travel too. Four of
+the modules above ship one (bcommon's devkit ships bcommon's), and their
+attribution notices are these:
+
+  go.yaml.in/yaml/v3
+    Copyright 2011-2016 Canonical Ltd.
+
+  github.com/lightwebinc/bcommon
+    bcommon
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/bsv-blockchain/go-sdk
+    go-sdk
+    Copyright 2023-2026 BSV Association
+
+    This product includes software from these projects, under their own
+    licenses:
+    - btcd (chainhash, compat, script/interpreter): Copyright (c)
+      2013-2017 The btcsuite developers (ISC)
+    - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright
+      2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+    - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The
+      Decred developers (ISC)
+    - Bitcoin Core script test data (script/interpreter/data): Copyright
+      (c) 2012-2014 The Bitcoin Core developers (MIT)
+
+go-sdk names those projects and ships no copy of the ISC License they
+are under, so LICENSE-THIRD-PARTY, which is generated from the license
+files modules ship, holds none. The ISC License asks that its copyright
+notice and its permission notice appear in all copies. The copyright
+notices are the ones go-sdk states, above. The permission notice, as
+btcd and dcrd publish it, is:
+
+  Permission to use, copy, modify, and distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+go-sdk also ships a PATENTS file, in which BSV Association states that it
+holds no patent rights and undertakes not to assert any against a user of
+the software. It travels with go-sdk's source.
+
+=========================================================================
 
 ================================================================================
 30. github.com/lightwebinc/bsecret
@@ -4255,6 +5403,195 @@ THE SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/lightwebinc/bsecret
+--------------------------------------------------------------------------------
+
+bsecret
+Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+=========================================================================
+
+bsecret keeps an organization's secrets on the BSV blockchain's overlay
+hosts, which hold ciphertext and never a key. A secret is encrypted once
+under a random content key that is committed to before anyone holds it;
+the key is wrapped to the owner's own wallet and under the key of one
+epoch of a group; and a vault is a chain of mined tokens that lists
+every version it holds and the epoch each is keyed under. When the group
+removes a member it begins a new epoch, and from the token in which the
+vault acknowledges it every overlay host refuses, on the vault's chain,
+anything but the re-keying or retirement of what the vault held.
+
+Secret records are never mined. Each rides an unmined carrier
+transaction whose one input spends a mined funding output, so it
+verifies by SPV without paying for block space, and a mined spend of
+that output retracts it at every honest host. A host that carries a
+crypt is a replica, not an authority: a reader verifies everything a
+host answers, a root over the vault's set makes a withheld record
+visible, and the chain is an audit trail anyone verifies from block
+headers alone.
+
+=========================================================================
+Third-Party Standards
+
+  BRC-2:   Data Encryption and Decryption
+  BRC-22:  Overlay Network Data Synchronization
+  BRC-24:  Overlay Network Lookup Services
+  BRC-26:  Universal Hash Resolution Protocol
+  BRC-29:  Simple Authenticated BSV P2PKH Payment Protocol
+  BRC-42:  BSV Key Derivation Scheme
+  BRC-43:  Security Levels, Protocol IDs, Key IDs and Counterparties
+  BRC-48:  Pay to Push Drop
+  BRC-60:  Simplifying State Machine Event Chains in Bitcoin: An Emphasis
+           on Hash Chains over Dependent Transactions
+  BRC-62:  Background Evaluation Extended Format
+  BRC-67:  Simplified Payment Verification
+  BRC-74:  BSV Unified Merkle Path
+  BRC-87:  Naming Conventions for Topic Managers and Lookup Services
+  BRC-88:  Overlay Services Synchronization Architecture
+  BRC-95:  Atomic BEEF
+  BRC-96:  BEEF V2, Txid Only Extension
+  BRC-100: Wallet-to-Application Interface
+  BRC-103: Peer-to-Peer Mutual Authentication and Certificate Exchange Protocol
+  BRC-104: HTTP Transport for BRC-103 Mutual Authentication
+  BRC-105: HTTP Service Monetization Framework
+  BRC-148: Multicast Shard Domain Partitioning and the BEEF Object Plane
+  BRC-149: Multicast BEEF Object Frame Format
+  BRC-180: Overlay Service Discovery at an Internet Domain
+  BRC-369: Keyed Content and Conditional Key Release
+  BSV Blockchain Standards Repository
+  https://github.com/bsv-blockchain/BRCs/
+
+  RFC 6962: Certificate Transparency (the Merkle Tree Hash)
+  https://www.rfc-editor.org/rfc/rfc6962
+  RFC 6979: Deterministic Usage of DSA and ECDSA
+  https://www.rfc-editor.org/rfc/rfc6979
+  RFC 8949: Concise Binary Object Representation (CBOR)
+  https://www.rfc-editor.org/rfc/rfc8949
+
+=========================================================================
+Interoperability
+
+bsecret speaks published standards and holds no private protocol. Any
+overlay host that implements BRC-22 and BRC-24 and loads the bsecret
+host module can carry a crypt and answer for it; any reader that can
+check a BEEF against block headers can verify what a host answers. A
+record can be delivered by a multicast plane (BRC-148) or submitted to
+each host directly, and the records are the same either way. The groups
+a vault is keyed to are borg's, read by borg's own packages.
+
+=========================================================================
+Third-Party Software
+
+This product includes third-party software, distributed under the terms
+of their respective licenses. Each dependency retains its own copyright;
+this notice does not modify those licenses.
+
+  github.com/bsv-blockchain/go-sdk             Apache License 2.0
+  github.com/lightwebinc/bcommon               Apache License 2.0
+  github.com/lightwebinc/bcommon/devkit        Apache License 2.0
+  github.com/lightwebinc/borg                  Apache License 2.0
+  github.com/mrz1836/go-whatsonchain           MIT License
+  github.com/pkg/errors                        BSD License
+  github.com/stretchr/testify                  MIT License
+  go.yaml.in/yaml/v3                           MIT License, Apache License 2.0
+  golang.org/x/crypto                          BSD License
+  golang.org/x/net                             BSD License
+
+bsecret has three direct dependencies, github.com/bsv-blockchain/go-sdk,
+github.com/lightwebinc/bcommon and github.com/lightwebinc/borg (plus
+bcommon's devkit module, imported only by tests and tooling); CI enforces
+that set. bcommon is Lightweb Inc.'s library
+of the generic building blocks bsecret is made from, and borg is
+Lightweb Inc.'s organization and group contract, whose reader packages
+bsecret imports; both are Apache-2.0. go-sdk brings the other six with
+it, and a statically linked binary contains them whether they were asked
+for directly or not.
+
+go-sdk is under the Apache License 2.0 from v1.7.5, the version bsecret
+builds on. Earlier versions were under the Open BSV License Version 5,
+whose grant was revocable and limited to the BSV Blockchains; those terms
+do not apply to v1.7.5.
+
+The overlay host module under host/ is a separate npm package, and what
+is deployed from it is one file, host/bundle/bsecret-module.js. That file
+contains the module's own code and the TypeScript code of
+@lightwebinc/bcommon, the npm package of the same library, which is
+Lightweb Inc.'s and Apache-2.0; its attribution notice is the one
+reproduced below for github.com/lightwebinc/bcommon. It contains no other
+third-party code: its build fails if any input lies outside host/src/ and
+that package. @bsv/sdk is not in it. The file imports @bsv/sdk by bare
+specifier from the overlay host's own installation, so the obligation for
+@bsv/sdk belongs to whoever installs it, which is the host operator. The
+host image built from host/Dockerfile adds the file to an overlay host
+image that already carries the borg module, whose own license files
+travel in that image.
+
+The npm @bsv packages are under the Open BSV License Version 6, whose
+attribution is "© BSV Association" without the comma.
+
+The full text of every module's license above is reproduced verbatim in
+LICENSE-THIRD-PARTY, which is GENERATED from what the binaries actually
+link (make licences checks it) rather than maintained by hand. It ships
+with every image. The ISC License, which no module ships, is reproduced
+in this notice instead.
+
+Section 4(d) of the Apache License asks for more than its text: where a
+module ships a NOTICE file, its attribution notices travel too. Five of
+the modules above ship one (bcommon's devkit ships bcommon's), and their
+attribution notices are these:
+
+  go.yaml.in/yaml/v3
+    Copyright 2011-2016 Canonical Ltd.
+
+  github.com/lightwebinc/bcommon
+    bcommon
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/lightwebinc/borg
+    borg
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/bsv-blockchain/go-sdk
+    go-sdk
+    Copyright 2023-2026 BSV Association
+
+    This product includes software from these projects, under their own
+    licenses:
+    - btcd (chainhash, compat, script/interpreter): Copyright (c)
+      2013-2017 The btcsuite developers (ISC)
+    - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright
+      2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+    - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The
+      Decred developers (ISC)
+    - Bitcoin Core script test data (script/interpreter/data): Copyright
+      (c) 2012-2014 The Bitcoin Core developers (MIT)
+
+go-sdk names those projects and ships no copy of the ISC License they
+are under, so LICENSE-THIRD-PARTY, which is generated from the license
+files modules ship, holds none. The ISC License asks that its copyright
+notice and its permission notice appear in all copies. The copyright
+notices are the ones go-sdk states, above. The permission notice, as
+btcd and dcrd publish it, is:
+
+  Permission to use, copy, modify, and distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+go-sdk also ships a PATENTS file, in which BSV Association states that it
+holds no patent rights and undertakes not to assert any against a user of
+the software. It travels with go-sdk's source.
+
+=========================================================================
+
 ================================================================================
 31. github.com/lightwebinc/bstore
    Apache License 2.0
@@ -4462,6 +5799,135 @@ THE SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/lightwebinc/bstore
+--------------------------------------------------------------------------------
+
+bstore
+Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+=========================================================================
+
+bstore is object storage as a market on the BSV blockchain's overlay
+hosts. A writer publishes an object once, as a CHIRP closure, with a
+signed entry on its bucket's records topic; storage providers receive
+the same bytes, advertise what they hold with UHRP advertisements, and
+race for a hold bounty paid by rank to the first that pass a possession
+challenge. A bucket's owner keeps a chain of mined tokens committing to
+the whole key map, so a reader proves what a key names, that a key is
+absent and that a listing page is complete. Readers speak S3 through a
+gateway that verifies every byte before it is sent.
+
+=========================================================================
+Third-Party Standards
+
+  BRC-22:  Overlay Network Data Synchronization
+  BRC-24:  Overlay Network Lookup Services
+  BRC-26:  Universal Hash Resolution Protocol
+  BRC-29:  Simple Authenticated BSV P2PKH Payment Protocol
+  BRC-42:  BSV Key Derivation Scheme (BKDS)
+  BRC-43:  Security Levels, Protocol IDs, Key IDs and Counterparties
+  BRC-48:  Pay to Push Drop
+  BRC-52:  Identity Certificates
+  BRC-60:  Simplifying State Machine Event Chains in Bitcoin
+  BRC-62:  Background Evaluation Extended Format (BEEF) Transactions
+  BRC-87:  Standardized Naming Conventions for BRC-22 Topic Managers and BRC-24 Lookup Services
+  BRC-103: Peer-to-Peer Mutual Authentication and Certificate Exchange Protocol
+  BRC-104: HTTP Transport for BRC-103 Mutual Authentication
+  BRC-105: HTTP Service Monetization Framework
+  BRC-167: Chunked, Hashed, Interleaved Resolution Protocol (CHIRP)
+  BRC-171: Fixed-Width State in a Covenant's Own Locking Script
+  BRC-178: Race-Settled Collection Markets for Overlay Lookups and Message Boxes
+  BRC-180: Overlay Service Discovery at an Internet Domain
+  (the BRC repository: https://github.com/bitcoin-sv/BRCs)
+
+  RFC 6962: Certificate Transparency (the Merkle tree construction of the
+            proof tree and the key map)
+  RFC 8949: Concise Binary Object Representation (the record encoding)
+  The Amazon S3 API and Signature Version 4 (the gateway's interface)
+
+=========================================================================
+Prior work the design follows (docs/spec.md section 18)
+
+  Sia v2 storage proofs: a small leaf proven into a Merkle root, the
+    index taken from the block at a pinned height
+    (SiaFoundation/core, types/types.go, V2StorageProof)
+  "Pay for Storage using Proof of Retrievability on Bitcoin"
+    (Xiaohui Liu, sCrypt, 2022): a block hash as the challenge's
+    "publicly traceable and uncontrollable randomness source"
+
+Third-party software is listed, with its licence text, in
+LICENSE-THIRD-PARTY (Go) and in host/package-lock.json (the host module,
+which inlines bcommon and imports the host's own @bsv/sdk).
+
+=========================================================================
+Third-Party Software
+
+go-sdk is under the Apache License 2.0 from v1.7.5, the version bstore
+builds on. Earlier versions were under the Open BSV License Version 5,
+whose grant was revocable and limited to the BSV Blockchains; those terms
+do not apply to v1.7.5.
+
+LICENSE-THIRD-PARTY is GENERATED from what the binaries link (make
+licences checks it) and holds every Go module's licence text. Section
+4(d) of the Apache License asks for more than its text: where a module
+ships a NOTICE file, its attribution notices travel too. Six of the
+modules bstore links ship one (bcommon's devkit ships bcommon's), and
+their attribution notices are these:
+
+  github.com/aws/aws-sdk-go-v2
+    AWS SDK for Go
+    Copyright 2015 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+    Copyright 2014-2015 Stripe, Inc.
+
+  github.com/aws/smithy-go
+    Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+  go.yaml.in/yaml/v3
+    Copyright 2011-2016 Canonical Ltd.
+
+  github.com/lightwebinc/bcommon
+    bcommon
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/bsv-blockchain/go-sdk
+    go-sdk
+    Copyright 2023-2026 BSV Association
+
+    This product includes software from these projects, under their own
+    licenses:
+    - btcd (chainhash, compat, script/interpreter): Copyright (c)
+      2013-2017 The btcsuite developers (ISC)
+    - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright
+      2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+    - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The
+      Decred developers (ISC)
+    - Bitcoin Core script test data (script/interpreter/data): Copyright
+      (c) 2012-2014 The Bitcoin Core developers (MIT)
+
+go-sdk names those projects and ships no copy of the ISC License they
+are under, so LICENSE-THIRD-PARTY, which is generated from the license
+files modules ship, holds none. The ISC License asks that its copyright
+notice and its permission notice appear in all copies. The copyright
+notices are the ones go-sdk states, above. The permission notice, as
+btcd and dcrd publish it, is:
+
+  Permission to use, copy, modify, and distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+go-sdk also ships a PATENTS file, in which BSV Association states that it
+holds no patent rights and undertakes not to assert any against a user of
+the software. It travels with go-sdk's source.
+
 ================================================================================
 32. github.com/lightwebinc/overlay-bridge
    Apache License 2.0
@@ -4668,6 +6134,139 @@ THE SOFTWARE.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/lightwebinc/overlay-bridge
+--------------------------------------------------------------------------------
+
+overlay-bridge
+Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+=========================================================================
+
+This software is a landing-tier bridge that runs an unmodified overlay
+services engine with a multicast delivery fabric as its transport. It
+terminates a BEEF object delivery lane and hands each delivered object to
+the engine's own submit interface with the topic it matched, so delivery
+arrives as an ordinary client submission. It terminates a block header
+lane into a local, proof-of-work-checked header store and serves that
+store to the engine as its chain tracker, so SPV inside the engine checks
+against headers the host itself received. A submit facade accepts client
+broadcasts, forwards them to the local engine first, and publishes each
+accepted submission once onto the object plane, in place of the engine's
+own host-by-host propagation. The engine is not modified: no patched
+ingest, no additional endpoint, and no change to validation or to
+admittance.
+
+This product includes software developed at Lightweb Inc. and licensed
+under the Apache License, Version 2.0 (see LICENSE).
+
+=========================================================================
+Third-Party Standards
+
+This software transports objects conforming to published standards
+maintained by BSV Blockchain, and to companion specifications of the BSV
+multicast transaction distribution stack:
+
+  BRC-22:  Overlay Network Data Synchronization
+  BRC-24:  Overlay Network Lookup Services
+  BRC-62:  Background Evaluation Extended Format (BEEF) Transactions
+  BRC-88:  Overlay Services Synchronization Architecture (SHIP/SLAP)
+  BSV Blockchain Standards Repository
+  https://github.com/bsv-blockchain/BRCs/
+
+  BRC-135: Multicast Block Header Frame Format
+  BRC-148: Multicast Shard Domain Partitioning and the BEEF Object Plane
+  BRC-149: Multicast BEEF Object Frame Format
+  https://github.com/lightwebinc/bsv-multicast/
+
+=========================================================================
+Interoperability
+
+This software interoperates with an overlay services engine over its
+published network interfaces only: it submits objects to the engine's
+BRC-22 submit endpoint, serves the engine a chain tracker over HTTP, and
+serves the same BRC-22 submit interface to the engine's own clients. It
+does not incorporate, link, or redistribute any overlay engine source
+code, and it imports no engine module. The engine runs as released, in
+TypeScript or Go:
+
+  Overlay services engine and tooling (TypeScript)
+  https://github.com/bsv-blockchain/ts-stack
+
+  Overlay services engine (Go)
+  https://github.com/bsv-blockchain/go-overlay-services
+
+=========================================================================
+Third-Party Software
+
+This product includes third-party software, distributed under the terms
+of their respective licenses. Each dependency retains its own copyright;
+this notice does not modify those licenses.
+
+The list below names the significant ones. It is NOT the complete set:
+a statically linked binary contains every module it imports, directly or
+not, and LICENSE-THIRD-PARTY reproduces all 16 of their licenses
+verbatim. That file is generated from what the binary actually links
+rather than maintained by hand, and it ships inside the container image,
+because nearly every license here requires its own text to reach whoever
+receives a binary and static linking discards the files they live in.
+
+  github.com/lightwebinc/teranode-bridge      Apache License 2.0
+  github.com/lightwebinc/shard-common         Apache License 2.0
+  github.com/bsv-blockchain/go-sdk            Apache License 2.0
+  github.com/decred/dcrd/dcrec/secp256k1/v4   ISC License
+  github.com/prometheus/client_golang         Apache License 2.0
+  google.golang.org/protobuf                  BSD 3-Clause License
+
+go-sdk is under the Apache License 2.0 from v1.7.5, the version
+overlay-bridge builds on. Earlier versions were under the Open BSV
+License Version 5, whose grant was revocable and limited to the BSV
+Blockchains; those terms do not apply to v1.7.5.
+
+Section 4(d) of the Apache License asks for more than its text: where a
+module ships a NOTICE file, its attribution notices travel too. go-sdk
+ships one, and its attribution notices are these:
+
+  github.com/bsv-blockchain/go-sdk
+    go-sdk
+    Copyright 2023-2026 BSV Association
+
+    This product includes software from these projects, under their own
+    licenses:
+    - btcd (chainhash, compat, script/interpreter): Copyright (c)
+      2013-2017 The btcsuite developers (ISC)
+    - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright
+      2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
+    - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The
+      Decred developers (ISC)
+    - Bitcoin Core script test data (script/interpreter/data): Copyright
+      (c) 2012-2014 The Bitcoin Core developers (MIT)
+
+go-sdk names those projects and ships no copy of the ISC License they
+are under, so LICENSE-THIRD-PARTY, which is generated from the license
+files modules ship, does not hold it for them. The ISC License asks that
+its copyright notice and its permission notice appear in all copies. The
+copyright notices are the ones go-sdk states, above. The permission
+notice, as btcd and dcrd publish it, is:
+
+  Permission to use, copy, modify, and distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+go-sdk also ships a PATENTS file, in which BSV Association states that it
+holds no patent rights and undertakes not to assert any against a user of
+the software. It travels with go-sdk's source.
+
+=========================================================================
 
 ================================================================================
 33. github.com/minio/minlz
@@ -5152,6 +6751,29 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/prometheus/client_golang
+--------------------------------------------------------------------------------
+
+Prometheus instrumentation library for Go applications
+Copyright 2012-2015 The Prometheus Authors
+
+This product includes software developed at
+SoundCloud Ltd. (http://soundcloud.com/).
+
+
+The following components are included in this product:
+
+perks - a fork of https://github.com/bmizerany/perks
+https://github.com/beorn7/perks
+Copyright 2013-2015 Blake Mizerany, Björn Rabenstein
+See https://github.com/beorn7/perks/blob/master/README.md for license details.
+
+Go support for Protocol Buffers - Google's data interchange format
+http://github.com/golang/protobuf/
+Copyright 2010 The Go Authors
+See source code for license details.
+
 ================================================================================
 38. github.com/prometheus/client_model
    Apache License 2.0
@@ -5358,6 +6980,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/prometheus/client_model
+--------------------------------------------------------------------------------
+
+Data model artifacts for Prometheus.
+Copyright 2012-2015 The Prometheus Authors
+
+This product includes software developed at
+SoundCloud Ltd. (http://soundcloud.com/).
 
 ================================================================================
 39. github.com/prometheus/common
@@ -5566,6 +7198,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/prometheus/common
+--------------------------------------------------------------------------------
+
+Common libraries shared by Prometheus Go components.
+Copyright 2015 The Prometheus Authors
+
+This product includes software developed at
+SoundCloud Ltd. (http://soundcloud.com/).
+
 ================================================================================
 40. github.com/prometheus/procfs
    Apache License 2.0
@@ -5773,6 +7415,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
+--------------------------------------------------------------------------------
+NOTICE shipped with github.com/prometheus/procfs
+--------------------------------------------------------------------------------
+
+procfs provides functions to retrieve system, kernel and process
+metrics from the pseudo-filesystem proc.
+
+Copyright 2014-2015 The Prometheus Authors
+
+This product includes software developed at
+SoundCloud Ltd. (http://soundcloud.com/).
+
 ================================================================================
 41. github.com/remyoudompheng/bigfft
    BSD License
@@ -5868,7 +7522,7 @@ SOFTWARE.
 
 ================================================================================
 44. go.yaml.in/yaml/v3
-   MIT License
+   MIT License, Apache License 2.0
 ================================================================================
 
 
@@ -5909,6 +7563,24 @@ SOFTWARE.
 All the remaining project files are covered by the Apache license:
 
 Copyright (c) 2011-2019 Canonical Ltd
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+--------------------------------------------------------------------------------
+NOTICE shipped with go.yaml.in/yaml/v3
+--------------------------------------------------------------------------------
+
+Copyright 2011-2016 Canonical Ltd.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -6219,9 +7891,11 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+https://commons.wikimedia.org/wiki/File:Memory_infra_logo.png
+
 ================================================================================
 54. modernc.org/sqlite
-   BSD License
+   BSD License, MIT License
 ================================================================================
 
 Copyright (c) 2017 The Sqlite Authors. All rights reserved.
@@ -6250,3 +7924,51 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+SQLite Is Public Domain
+
+All of the code and documentation in SQLite has been dedicated to the public
+domain by the authors. All code authors, and representatives of the companies
+they work for, have signed affidavits dedicating their contributions to the
+public domain and originals of those signed affidavits are stored in a firesafe
+at the main offices of Hwaci. Anyone is free to copy, modify, publish, use,
+compile, sell, or distribute the original SQLite code, either in source code
+form or as a compiled binary, for any purpose, commercial or non-commercial,
+and by any means.
+
+The previous paragraph applies to the deliverable code and documentation in
+SQLite - those parts of the SQLite library that you actually bundle and ship
+with a larger application. Some scripts used as part of the build process (for
+example the "configure" scripts generated by autoconf) might fall under other
+open-source licenses. Nothing from these build scripts ever reaches the final
+deliverable SQLite library, however, and so the licenses associated with those
+scripts should not be a factor in assessing your rights to copy and use the
+SQLite library.
+
+All of the deliverable code in SQLite has been written from scratch. No code
+has been taken from other projects or from the open internet. Every line of
+code can be traced back to its original author, and all of those authors have
+public domain dedications on file. So the SQLite code base is clean and is
+uncontaminated with licensed code from other projects.
+
+MIT License
+
+Copyright (c) 2024 Alex Garcia
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
