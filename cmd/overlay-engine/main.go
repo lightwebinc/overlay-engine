@@ -8,7 +8,7 @@
 // (ruling D3: the fabric is the propagation).
 //
 //	overlay-engine                 run the host (configuration from the environment)
-//	overlay-engine store <cmd>     inspect or back up a store (see store.go)
+//	overlay-engine store <cmd>     inspect, back up or maintain a store (see store.go)
 //	overlay-engine version
 package main
 
@@ -53,7 +53,7 @@ func main() {
 			fmt.Println("overlay-engine", Version)
 			return
 		case "help", "-h", "--help":
-			fmt.Fprintln(os.Stderr, "usage: overlay-engine [store <stats|get|scan|check|checkpoint> ...] [version]")
+			fmt.Fprintln(os.Stderr, "usage: overlay-engine [store <stats|get|scan|check|checkpoint|restore|gc|prune|drop-topic> ...] [version]")
 			return
 		}
 	}

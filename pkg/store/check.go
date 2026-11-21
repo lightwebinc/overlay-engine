@@ -20,7 +20,7 @@ type CheckReport struct {
 	OrphanRows []string
 	// Unreferenced are blobs no transaction row claims: a blob written for
 	// an admission whose index batch never committed (a crash between the
-	// two). Harmless; the next retention or a re-delivery resolves it.
+	// two). Harmless; a re-delivery or store gc resolves it.
 	Unreferenced []chainhash.Hash
 }
 
