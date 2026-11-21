@@ -62,15 +62,18 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
   checkpoint; the same bound.
 - Blobs: `OVERLAY_STORE_BLOB_FSYNC=true` fsyncs each file before its rename
   (the same 1.5 ms); off by default under the same reasoning.
-- Module state: bstore's and bsecret's rows journals (in `BSTORE_STATE_DIR`,
-  `BSECRET_STATE_DIR`) keep the same bound. Each line is written before the
+- Module state: the modules' rows journals (bstore's, bsecret's, bbox's,
+  borg's and bchat's, each in its `<MODULE>_STATE_DIR`) keep the same bound.
+  Each line is written before the
   admission completes and the lines of a window are fsynced together by a
-  timer, off the lookup service's lock (`BSTORE_JOURNAL_SYNC_MS`,
-  `BSECRET_JOURNAL_SYNC_MS`, default 100 ms; 0 syncs each line under the
-  lock, one fsync per mined bstore object). The engine starts a module's
-  background work on a context that never ends, so at exit the last
-  window's lines are left in the page cache: written, not lost to a process
-  exit, only to a power loss. A checkpoint copies these directories at the
+  timer, off the lookup service's lock (`<MODULE>_JOURNAL_SYNC_MS`,
+  default 100 ms; 0 syncs each line under the
+  lock, one fsync per mined bstore object). The engine ends a module's
+  background work when it stops and waits for it (at most 10 s,
+  [modules.md](modules.md)), and the module flushes its journal as it ends;
+  a process that is killed leaves the last window's lines in the page
+  cache: written, not lost to a process exit, only to a power loss. A
+  checkpoint copies these directories at the
   instant it copies the index ("Backup and restore").
 
 ## Packed blobs (design, not built)
@@ -284,7 +287,7 @@ not overlap each other, the store or the backup directory.
 - Running engine: `overlay-engine store checkpoint -engine http://127.0.0.1:8280 <name> [-no-blobs]`
   asks the engine (`POST /admin/checkpoint`, loopback callers only) to write
   `OVERLAY_STORE_BACKUP_DIR/<name>` and prints the pause. The lab role runs
-  this from a daily timer and keeps the last seven.
+  this from a daily timer and keeps the last two.
 - Stopped engine: `overlay-engine store checkpoint <dir> [-no-blobs]` opens
   the store directly (the state directories from the environment).
 - **Restore** (engine stopped): `overlay-engine store restore <dir> -yes`,

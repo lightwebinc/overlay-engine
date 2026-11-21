@@ -186,8 +186,15 @@ under pressure:
 The shed trigger above (a round right after a burst ends) is unchanged; the
 round it starts waits on the hold while the queue is still full.
 
-Metrics: [metrics.md](metrics.md), "Catch-up hold". Built 2026-10-26, not
-yet measured on the lab.
+Metrics: [metrics.md](metrics.md), "Catch-up hold". Measured on the lab
+(lane L11, 2026-10-26; three topics, 1,800 to 4,500 objects/s per host,
+5-minute runs; multicast-skills `performance-testing.md`): with the same
+bridge, what catch-up admitted during a run fell from 42,000 to 79,000
+objects per host to at most 79, and it caught up after the load instead
+(48,000 to 56,000 per host in the next 40 s); each host held for 125 to
+139 s over those runs, no hold reached the maximum and no read of the bridge
+failed. The hold did not lift lab-3's drop at the top step, which comes from
+somewhere other than catch-up.
 
 ## Limits
 
