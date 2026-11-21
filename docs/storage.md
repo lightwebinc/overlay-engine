@@ -287,7 +287,7 @@ not overlap each other, the store or the backup directory.
 - Running engine: `overlay-engine store checkpoint -engine http://127.0.0.1:8280 <name> [-no-blobs]`
   asks the engine (`POST /admin/checkpoint`, loopback callers only) to write
   `OVERLAY_STORE_BACKUP_DIR/<name>` and prints the pause. The lab role runs
-  this from a daily timer and keeps the last seven.
+  this from a daily timer and keeps the last two.
 - Stopped engine: `overlay-engine store checkpoint <dir> [-no-blobs]` opens
   the store directly (the state directories from the environment).
 - **Restore** (engine stopped): `overlay-engine store restore <dir> -yes`,
