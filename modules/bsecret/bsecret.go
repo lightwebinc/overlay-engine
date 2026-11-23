@@ -12,7 +12,6 @@ package bsecret
 
 import (
 	"context"
-	"os"
 
 	bsecretmod "github.com/lightwebinc/bsecret/module"
 
@@ -27,7 +26,7 @@ func init() { module.Register(Name, New) }
 // New builds the module from the environment and starts its terms route
 // and background tick.
 func New(h module.Host) (module.Module, error) {
-	m, err := bsecretmod.New(h.Contract(), os.Getenv)
+	m, err := bsecretmod.New(h.Contract(), h.Env())
 	if err != nil {
 		return module.Module{}, err
 	}

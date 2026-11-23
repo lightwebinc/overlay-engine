@@ -154,6 +154,10 @@ var resolve = func(host string) ([]netip.Addr, error) {
 // Load reads the environment.
 func Load() (*Config, error) { return load(os.Getenv) }
 
+// LoadFrom reads the configuration from get, the settings a reload reads
+// (Source), with every check Load makes.
+func LoadFrom(get func(string) string) (*Config, error) { return load(get) }
+
 func load(get func(string) string) (*Config, error) {
 	opt := func(name, def string) string {
 		if v := strings.TrimSpace(get(name)); v != "" {

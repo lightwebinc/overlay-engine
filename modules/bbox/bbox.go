@@ -14,7 +14,6 @@ package bbox
 
 import (
 	"context"
-	"os"
 	"runtime/debug"
 
 	bboxmod "github.com/lightwebinc/bbox/module"
@@ -41,7 +40,7 @@ func init() {
 // New builds the module from the environment and starts its terms route
 // and background tick.
 func New(h module.Host) (module.Module, error) {
-	m, err := bboxmod.New(h.Contract(), os.Getenv)
+	m, err := bboxmod.New(h.Contract(), h.Env())
 	if err != nil {
 		return module.Module{}, err
 	}

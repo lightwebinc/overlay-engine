@@ -72,7 +72,12 @@ var stageBuckets = []float64{0.000025, 0.00005, 0.0001, 0.00025, 0.0005, 0.001, 
 
 // Metrics holds every family. Create it with New.
 type Metrics struct {
-	Reg *prometheus.Registry
+	// Reloads counts reloads of the topic settings by result (ok,
+	// unchanged, rolled_back, error); ReloadHeld is how long the last that
+	// changed something held admissions.
+	Reloads    *prometheus.CounterVec
+	ReloadHeld prometheus.Gauge
+	Reg        *prometheus.Registry
 
 	Submits       *prometheus.CounterVec
 	TopicSubmits  *prometheus.CounterVec
@@ -358,13 +363,38 @@ func New(topics []string) *Metrics {
 	for _, r := range []string{"ok", "refused", "error"} {
 		m.Verify.WithLabelValues(r, "")
 	}
+	m.Reloads = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "reloads_total",
+		Help: "Reloads of the topic settings (SIGHUP, POST /admin/reload), by result: ok (the next host serves), unchanged (nothing to apply), rolled_back (the next host did not build; the previous settings serve again), error (the settings did not load, or nothing could be built)."}, []string{"result"})
+	m.ReloadHeld = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "reload_held_seconds",
+		Help: "How long the last reload that changed the topics held admissions: the old host stopping and the next one building and restoring."})
+	reg.MustRegister(m.Reloads, m.ReloadHeld)
+	for _, r := range []string{"ok", "unchanged", "rolled_back", "error"} {
+		m.Reloads.WithLabelValues(r)
+	}
+	m.PresetTopics(topics)
+	return m
+}
+
+// ForgetTopics removes the per-topic series of topics a reload dropped, so
+// /metrics stops reporting topics the host no longer carries.
+func (m *Metrics) ForgetTopics(topics []string) {
+	for _, t := range topics {
+		m.TopicSubmits.DeleteLabelValues(t)
+		m.Admissions.DeleteLabelValues(t)
+		m.TopicFailures.DeleteLabelValues(t)
+		m.Duplicates.DeleteLabelValues(t)
+	}
+}
+
+// PresetTopics creates the per-topic series of every carried topic: at
+// start, and for a topic a reload adds.
+func (m *Metrics) PresetTopics(topics []string) {
 	for _, t := range topics {
 		m.TopicSubmits.WithLabelValues(t)
 		m.Admissions.WithLabelValues(t)
 		m.TopicFailures.WithLabelValues(t)
 		m.Duplicates.WithLabelValues(t)
 	}
-	return m
 }
 
 // PresetModules creates the stage and admission series of every mounted

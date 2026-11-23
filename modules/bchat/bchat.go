@@ -19,7 +19,6 @@ package bchat
 
 import (
 	"context"
-	"os"
 	"runtime/debug"
 
 	bchatmod "github.com/lightwebinc/bchat/module"
@@ -48,7 +47,7 @@ func init() {
 // rows journal flushed, the run marked clean so the next start keeps the
 // admission counter's epoch).
 func New(h module.Host) (module.Module, error) {
-	m, err := bchatmod.New(h.Contract(), os.Getenv)
+	m, err := bchatmod.New(h.Contract(), h.Env())
 	if err != nil {
 		return module.Module{}, err
 	}

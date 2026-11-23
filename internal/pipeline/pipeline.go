@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
@@ -101,7 +102,15 @@ type Pipeline struct {
 	// gate is held shared by every admission from its topic locks to the
 	// end of the engine's part, and exclusively by Hold.
 	gate sync.RWMutex
+	// retired is set by Retire: a reload replaced this pipeline.
+	retired atomic.Bool
 }
+
+// Retire marks the pipeline replaced by a reload, under its hold: an
+// admission that waited at the door then answers unavailable, so its sender
+// sends it again to the host that replaced this one. Call it before the
+// hold's release.
+func (p *Pipeline) Retire() { p.retired.Store(true) }
 
 // Hold stops admissions at the engine's door and returns once every
 // admission inside has left it, with the release: what a checkpoint holds
@@ -267,6 +276,11 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 	t0 = time.Now()
 	p.gate.RLock()
 	defer p.gate.RUnlock()
+	if p.retired.Load() {
+		// A reload replaced this pipeline while the object waited at its
+		// door: not a verdict, send it again (to the host now serving).
+		return nil, fail(KindUnavailable, errors.New("the host was reloaded while this submission waited; send it again"))
+	}
 	unlock := p.lockTopics(topics)
 	st.Add(metrics.StageLock, time.Since(t0))
 	defer unlock()

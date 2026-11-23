@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"sort"
 	"sync"
 	"time"
@@ -47,6 +48,10 @@ type Host struct {
 	// own prefix (bstore_, bbox_ ...), never overlay_go_.
 	Registerer prometheus.Registerer
 	Log        *slog.Logger
+	// Getenv reads the module's settings: the host's settings source, which
+	// a reload reads afresh (OVERLAY_ENV_FILE). Nil reads the process
+	// environment.
+	Getenv func(string) string
 	// Background is the life of the module's background work (a terms
 	// route, a retention tick): its context ends when the host closes, and
 	// the host waits for what Go started before it closes its storage. Nil
@@ -66,6 +71,15 @@ type Background struct {
 func NewBackground() *Background {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Background{ctx: ctx, cancel: cancel}
+}
+
+// Env is the settings reader a module is built with: Getenv, else the
+// process environment.
+func (h Host) Env() func(string) string {
+	if h.Getenv != nil {
+		return h.Getenv
+	}
+	return os.Getenv
 }
 
 // Go runs fn in a goroutine under the host's background context.

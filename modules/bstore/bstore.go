@@ -16,7 +16,6 @@ package bstore
 
 import (
 	"context"
-	"os"
 
 	bstoremod "github.com/lightwebinc/bstore/module"
 
@@ -35,7 +34,7 @@ func init() { module.Register(Name, New) }
 // New builds the module from the environment and starts its terms route
 // and background tick.
 func New(h module.Host) (module.Module, error) {
-	m, err := bstoremod.New(h.Contract(), os.Getenv)
+	m, err := bstoremod.New(h.Contract(), h.Env())
 	if err != nil {
 		return module.Module{}, err
 	}

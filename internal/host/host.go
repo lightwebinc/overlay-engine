@@ -10,13 +10,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -54,8 +57,18 @@ type Host struct {
 	// no peers, or OVERLAY_CATCHUP_HOLD=false).
 	Gate *catchup.Gate
 
-	cfg        *config.Config
-	bg         *module.Background
+	cfg    *config.Config
+	getenv func(string) string
+	// read is every setting the modules read while this host was built,
+	// with the value read: a reload rebuilds when one of them changed.
+	read map[string]string
+	// onReload serves POST /admin/reload once a Reloader serves this host.
+	onReload atomic.Pointer[func(context.Context) (any, error)]
+	bg       *module.Background
+	// stop ends what Start started; nil before Start.
+	stop context.CancelFunc
+	// work counts what Start started, which Retire waits for.
+	work       sync.WaitGroup
 	reconciler *reconcile.Reconciler
 	ready      atomic.Bool
 	log        *slog.Logger
@@ -65,8 +78,15 @@ type Host struct {
 	pruned []string
 }
 
-// New builds a host. It opens storage; Close releases it.
+// New builds a host whose modules read the process environment. It opens
+// storage; Close releases it.
 func New(ctx context.Context, cfg *config.Config, version string, log *slog.Logger) (*Host, error) {
+	return NewFrom(ctx, cfg, os.Getenv, version, log)
+}
+
+// NewFrom is New with the modules' settings read through getenv: the
+// settings source a reload reads again (config.Source).
+func NewFrom(ctx context.Context, cfg *config.Config, getenv func(string) string, version string, log *slog.Logger) (*Host, error) {
 	m := metrics.New(cfg.Topics)
 	m.BuildInfo.WithLabelValues(version, "go-overlay-services+lightwebinc-verifier",
 		depVersion("github.com/bsv-blockchain/go-overlay-services"),
@@ -84,7 +104,7 @@ func New(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	if err != nil {
 		return nil, err
 	}
-	h, err := build(cfg, m, trk, st, log)
+	h, err := build(cfg, getenv, m, trk, st, log)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
@@ -92,7 +112,7 @@ func New(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	return h, nil
 }
 
-func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *store.Store, log *slog.Logger) (_ *Host, err error) {
+func build(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, trk *tracker.Bridge, st *store.Store, log *slog.Logger) (_ *Host, err error) {
 	// A host that fails to build stops what its modules started before
 	// the caller closes the storage.
 	bg := module.NewBackground()
@@ -101,7 +121,27 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 			bg.Stop(10 * time.Second)
 		}
 	}()
-	mounted, err := module.Mount(cfg.Modules, module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log, Background: bg}, m)
+	// Every setting a module reads is noted with its value, so a reload
+	// knows when one changed.
+	var readMu sync.Mutex
+	read := map[string]string{}
+	building := true
+	recording := func(k string) string {
+		v := getenv(k)
+		readMu.Lock()
+		if building {
+			read[k] = v
+		}
+		readMu.Unlock()
+		return v
+	}
+	defer func() {
+		readMu.Lock()
+		building = false
+		readMu.Unlock()
+	}()
+	mh := module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log, Getenv: recording, Background: bg}
+	mounted, err := module.Mount(cfg.Modules, mh, m)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
 	}
@@ -112,7 +152,7 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	// A lookup service that keeps its own index rebuilds it from the
 	// unspent rows before the engine serves (the TypeScript host's restore).
 	t0 := time.Now()
-	restored, err := mounted.Restore(context.Background(), module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log, Background: bg})
+	restored, err := mounted.Restore(context.Background(), mh)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
 	}
@@ -158,7 +198,9 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	case eng.Advertiser != nil || eng.Broadcaster != nil:
 		return nil, fmt.Errorf("%w: an advertiser or broadcaster is configured; this host never propagates", ErrAssert)
 	}
-	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, log: log, bg: bg}
+	readMu.Lock()
+	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, getenv: getenv, read: maps.Clone(read), log: log, bg: bg}
+	readMu.Unlock()
 	h.pruned = prunedTopics(cfg, mounted.Owner, log)
 	m.PresetPrune(h.pruned)
 	if len(cfg.StateDirs) > 0 {
@@ -221,6 +263,13 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 		Horizon: h.horizon, Gate: h.Gate,
 	})
 	m.Reg.MustRegister(h.Syncer)
+	defer func() {
+		if err != nil {
+			// A failed build must not leave its collector behind: the next
+			// build (a reload's rollback) registers its own.
+			m.Reg.Unregister(h.Syncer)
+		}
+	}()
 	// The bridge's SPV marker (internal/bridgetrust): honored on POST
 	// /submit only, never on catch-up or replay, which call Submit.
 	trust, err := bridgetrust.Load(cfg.TrustBridgeVerify, cfg.BridgeMarkerKeyFile)
@@ -230,6 +279,14 @@ func build(cfg *config.Config, m *metrics.Metrics, trk *tracker.Bridge, st *stor
 	log.Info("bridge SPV marker", "trusted", trust.Enabled())
 	deps := httpapi.Deps{
 		Submit: pipe, Lookup: eng, Topics: cfg.Topics, Ready: h.ready.Load, Metrics: m, Log: log, Trust: trust,
+		TopicManagers: eng.ListTopicManagers,
+		Reload: func(ctx context.Context) (any, error) {
+			f := h.onReload.Load()
+			if f == nil {
+				return nil, errors.New("this host is not served by a reloader")
+			}
+			return (*f)(ctx)
+		},
 		GASP: &catchup.Server{Engine: eng, Store: st, Carried: cfg.Topics, Topics: gaspTopics, Allow: cfg.GASPAllow,
 			Budget: budget, Metrics: m, Log: log},
 	}
@@ -330,8 +387,9 @@ func (h *Host) Checkpoint(ctx context.Context, name string, blobs bool) (store.C
 // Start runs readiness probing, root reconciliation, retention and GASP
 // catch-up until ctx ends.
 func (h *Host) Start(ctx context.Context) {
+	ctx, h.stop = context.WithCancel(ctx)
 	h.Probe(ctx)
-	go func() {
+	h.spawn(func() {
 		t := time.NewTicker(10 * time.Second)
 		defer t.Stop()
 		for {
@@ -342,18 +400,21 @@ func (h *Host) Start(ctx context.Context) {
 				h.Probe(ctx)
 			}
 		}
-	}()
-	go h.reconciler.Run(ctx)
-	go h.Store.RunRetention(ctx, h.Tracker, h.cfg.RetentionBlocks, h.cfg.RetentionEvery, h.log)
-	go h.Store.RunPrune(ctx, h.pruneOptions(false), h.cfg.AnytxPruneEvery, h.log)
+	})
+	h.spawn(func() { h.reconciler.Run(ctx) })
+	h.spawn(func() { h.Store.RunRetention(ctx, h.Tracker, h.cfg.RetentionBlocks, h.cfg.RetentionEvery, h.log) })
+	h.spawn(func() { h.Store.RunPrune(ctx, h.pruneOptions(false), h.cfg.AnytxPruneEvery, h.log) })
 	if len(h.cfg.GASPPeers) > 0 {
+		// Not waited for by Retire: its submissions wait at the held door and
+		// end (unavailable) once the reload releases it; nothing of it
+		// touches the storage outside that door.
 		go h.Syncer.Run(ctx)
 		if h.cfg.GASPShedURL != "" {
 			w := &catchup.ShedWatch{URL: h.cfg.GASPShedURL, Every: 10 * time.Second, Log: h.log}
-			go w.Run(ctx, h.Syncer.Trigger)
+			h.spawn(func() { w.Run(ctx, h.Syncer.Trigger) })
 		}
 		if h.Gate != nil {
-			go h.Gate.Run(ctx)
+			h.spawn(func() { h.Gate.Run(ctx) })
 		}
 	}
 }
@@ -384,9 +445,49 @@ func (h *Host) Reconcile(ctx context.Context) error { return h.reconciler.Once(c
 // Ready reports the last readiness probe.
 func (h *Host) Ready() bool { return h.ready.Load() }
 
+// spawn runs fn as part of what Start started, which Retire waits for.
+func (h *Host) spawn(fn func()) {
+	h.work.Add(1)
+	go func() {
+		defer h.work.Done()
+		fn()
+	}()
+}
+
+// Config is the configuration the host was built on.
+func (h *Host) Config() *config.Config { return h.cfg }
+
+// Retire stops this host's work without closing the storage, for a reload
+// that builds the next host on the same storage: what Start started, and
+// the modules' background work (at most wait; their rows journals close).
+// Its pipeline should be held by the caller, so nothing is admitted
+// meanwhile. It reports whether the modules stopped in time.
+func (h *Host) Retire(wait time.Duration) bool {
+	if h.stop != nil {
+		h.stop()
+	}
+	deadline := time.Now().Add(wait)
+	ok := h.bg.Stop(wait)
+	// What Start started (retention, prune, reconcile) works on the storage
+	// the next host shares: wait for it, within the same bound.
+	done := make(chan struct{})
+	go func() { h.work.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Until(deadline)):
+		ok = false
+	}
+	h.Metrics.Reg.Unregister(h.Syncer)
+	h.ready.Store(false)
+	return ok
+}
+
 // Close stops the modules' background work, waiting for it (at most 10 s)
 // so that none of it reaches the storage after, and releases storage.
 func (h *Host) Close(context.Context) error {
+	if h.stop != nil {
+		h.stop()
+	}
 	if !h.bg.Stop(10 * time.Second) {
 		h.log.Warn("a module's background work did not stop within 10 s; closing storage")
 	}
