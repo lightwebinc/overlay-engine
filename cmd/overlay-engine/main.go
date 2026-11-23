@@ -86,7 +86,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	dyn, err := config.OpenDynamic(pre.DynamicFile)
+	dyn, err := config.OpenDynamic(pre.DynamicFile, pre.Dynamic)
 	if err != nil {
 		return err
 	}

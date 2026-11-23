@@ -357,30 +357,44 @@ type TopicsResult struct {
 // Put keeps a local application's ask and answers once the reload that
 // serves it is done (POST /admin/topics). Asking again with the same id
 // refreshes its lifetime and replaces its settings.
+//
+// The ask is kept only if the host's settings with it load; and if the
+// reload it shares fails or rolls back, it is taken back (its previous
+// version put back), so an ask that does not build never stays to block the
+// next. The reload's outcome is judged whether or not the caller is still
+// waiting.
 func (r *Reloader) Put(ctx context.Context, ask httpapi.TopicsAsk) (any, error) {
-	if ask.TTLSeconds < 0 {
-		return nil, errors.New("ttl_seconds must be 0 (until withdrawn) or more")
+	if r.dyn == nil {
+		return nil, errors.New("this host takes no dynamic topics (OVERLAY_TOPICS_DYNAMIC_FILE is not set)")
+	}
+	max := r.cur.Load().cfg.Dynamic.MaxTTL
+	if ask.TTLSeconds < 1 || time.Duration(ask.TTLSeconds) > max/time.Second {
+		return nil, fmt.Errorf("ttl_seconds must be 1 to %d", int64(max/time.Second))
 	}
 	now := time.Now().UTC()
-	e := config.DynamicEntry{ID: ask.ID, Settings: ask.Settings, Updated: now}
-	if ask.TTLSeconds > 0 {
-		e.Expires = now.Add(time.Duration(ask.TTLSeconds) * time.Second)
-	}
-	if err := r.dyn.Put(e); err != nil {
+	e := config.DynamicEntry{ID: ask.ID, Settings: ask.Settings, Updated: now, Expires: now.Add(time.Duration(ask.TTLSeconds) * time.Second)}
+	if err := r.dyn.Check(e); err != nil {
 		return nil, err
 	}
-	res, err := r.ReloadSoon(ctx)
-	if res.RolledBack {
-		// The settings with this ask do not build; kept, it would roll back
-		// every later reload and block every other ask. Withdrawn, and the
-		// caller corrects it and asks again. (An ask made in the same second
-		// shares the rollback and is withdrawn too: it asks again.)
-		if _, derr := r.dyn.Delete(e.ID); derr != nil {
-			err = errors.Join(err, derr)
-		}
-		return TopicsResult{Reload: res}, fmt.Errorf("the host's settings with this ask did not build, so it was withdrawn: %w", err)
+	get, err := r.src.Read()
+	if err != nil {
+		return nil, err
 	}
-	return TopicsResult{Entry: &e, Reload: res}, err
+	if _, err := config.LoadFrom(r.dyn.LayerWith(e, get)); err != nil {
+		return nil, fmt.Errorf("the host's settings with this ask do not load, so it was not kept: %w", err)
+	}
+	prev, err := r.dyn.Put(e)
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.ReloadSoon(context.WithoutCancel(ctx))
+	if err != nil || res.RolledBack {
+		if uerr := r.dyn.Undo(e, prev); uerr != nil {
+			err = errors.Join(err, uerr)
+		}
+		return TopicsResult{Reload: res}, fmt.Errorf("the host's settings with this ask did not build, so it was taken back: %w", err)
+	}
+	return TopicsResult{Entry: &e, Reload: res}, nil
 }
 
 // Delete withdraws an ask and answers once the reload is done (DELETE

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,20 +16,37 @@ import (
 )
 
 // Dynamic is the topics a local application asks this host to carry while
-// it uses them (POST /admin/topics): each entry names a topic's settings,
-// list items appended to the keys of the host's own settings
-// (OVERLAY_TOPICS, BSTORE_BUCKETS ...), and an optional lifetime after
-// which, not refreshed, it lapses. It lives in a file the host owns
-// (OVERLAY_TOPICS_DYNAMIC_FILE), so a restart carries what was asked for, and
-// is laid over the settings source at every load and reload.
+// it uses them (POST /admin/topics): each entry names list items to append to
+// the host's own list settings (OVERLAY_TOPICS, BSTORE_BUCKETS ...) and a
+// lifetime after which, not refreshed, it lapses. It lives in a file the host
+// owns (OVERLAY_TOPICS_DYNAMIC_FILE), so a restart carries what was asked
+// for, and is laid over the settings source at every load and reload.
 //
-// It holds no topic state of the engine's: only what was asked, by whom
-// (the entry's id) and until when. The engine's reload turns it into
-// mounted topics, and a bridge that follows the engine announces them.
+// It holds no topic state of the engine's: only what was asked, under which
+// id, until when. The engine's reload turns it into mounted topics, and a
+// bridge that follows the engine announces them.
+//
+// The host decides what an application may touch: only the keys in
+// DynamicOptions.Keys, each a comma list the item is appended to (never a
+// single value an item could corrupt), at most Max entries, each living at
+// most MaxTTL.
 type Dynamic struct {
 	path string
+	opt  DynamicOptions
 	mu   sync.Mutex
 	ents map[string]DynamicEntry
+}
+
+// DynamicOptions bound what applications may ask for.
+type DynamicOptions struct {
+	// Keys are the list settings an entry may append to
+	// (OVERLAY_TOPICS_DYNAMIC_KEYS).
+	Keys []string
+	// Max is the most entries kept (OVERLAY_TOPICS_DYNAMIC_MAX).
+	Max int
+	// MaxTTL is the longest lifetime an entry may ask
+	// (OVERLAY_TOPICS_DYNAMIC_MAX_TTL_SECONDS).
+	MaxTTL time.Duration
 }
 
 // DynamicEntry is one application's ask.
@@ -38,36 +56,24 @@ type DynamicEntry struct {
 	ID string `json:"id"`
 	// Settings are list items appended to the host's settings, by key.
 	Settings map[string][]string `json:"settings"`
-	// Expires is when the entry lapses unless refreshed; zero never.
-	Expires time.Time `json:"expires,omitzero"`
+	// Expires is when the entry lapses unless refreshed.
+	Expires time.Time `json:"expires"`
 	Updated time.Time `json:"updated"`
 }
 
-var (
-	dynKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
-	dynID  = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
-)
-
-// dynAllowed is whether an entry may set key: the topic lists and any
-// module's own settings, never the host's own (storage, ports, peers ...).
-func dynAllowed(key string) bool {
-	switch key {
-	case "OVERLAY_TOPICS", "OVERLAY_ANYTX_TOPICS":
-		return true
-	}
-	return dynKey.MatchString(key) && !strings.HasPrefix(key, "OVERLAY_") && key != "GOMEMLIMIT" && key != "GOGC"
-}
+var dynID = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
 // OpenDynamic reads the file at path, absent being empty. An empty path is a
-// host with no dynamic topics: nil, which every method takes.
-func OpenDynamic(path string) (*Dynamic, error) {
+// host with no dynamic topics: nil, which every method takes. An entry the
+// host's bounds no longer allow is left out, never a host that will not start.
+func OpenDynamic(path string, opt DynamicOptions) (*Dynamic, error) {
 	if path == "" {
 		return nil, nil
 	}
 	if !filepath.IsAbs(path) {
 		return nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE %q must be an absolute path", path)
 	}
-	d := &Dynamic{path: path, ents: map[string]DynamicEntry{}}
+	d := &Dynamic{path: path, opt: opt, ents: map[string]DynamicEntry{}}
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -78,19 +84,23 @@ func OpenDynamic(path string) (*Dynamic, error) {
 	var f struct {
 		Entries []DynamicEntry `json:"entries"`
 	}
-	if err := json.Unmarshal(b, &f); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
 		return nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE %s: %v", path, err)
 	}
 	for _, e := range f.Entries {
-		if err := e.validate(); err != nil {
-			return nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE %s: %v", path, err)
+		if _, dup := d.ents[e.ID]; dup {
+			return nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE %s: entry %s twice", path, e.ID)
 		}
-		d.ents[e.ID] = e
+		if d.validate(e) == nil {
+			d.ents[e.ID] = e
+		}
 	}
 	return d, nil
 }
 
-func (e DynamicEntry) validate() error {
+func (d *Dynamic) validate(e DynamicEntry) error {
 	if !dynID.MatchString(e.ID) {
 		return fmt.Errorf("entry id %q: 1 to 128 of letters, digits, _ . : -", e.ID)
 	}
@@ -98,8 +108,9 @@ func (e DynamicEntry) validate() error {
 		return fmt.Errorf("entry %s names no setting", e.ID)
 	}
 	for k, items := range e.Settings {
-		if !dynAllowed(k) {
-			return fmt.Errorf("entry %s: %s is not a setting an application may set (topics and module settings only)", e.ID, k)
+		if !slices.Contains(d.opt.Keys, k) {
+			return fmt.Errorf("entry %s: %s is not a setting this host lets applications append to (OVERLAY_TOPICS_DYNAMIC_KEYS: %s)",
+				e.ID, k, strings.Join(d.opt.Keys, ","))
 		}
 		if len(items) == 0 {
 			return fmt.Errorf("entry %s: %s has no item", e.ID, k)
@@ -110,30 +121,76 @@ func (e DynamicEntry) validate() error {
 			}
 		}
 	}
+	if !e.Expires.After(e.Updated) || e.Expires.Sub(e.Updated) > d.opt.MaxTTL {
+		return fmt.Errorf("entry %s: a lifetime of 1 s to %s is required", e.ID, d.opt.MaxTTL)
+	}
 	return nil
 }
 
-// Put adds or replaces an entry and writes the file.
-func (d *Dynamic) Put(e DynamicEntry) error {
+// Check is whether e may be kept: the bounds, and room for it.
+func (d *Dynamic) Check(e DynamicEntry) error {
 	if d == nil {
 		return errors.New("this host takes no dynamic topics (OVERLAY_TOPICS_DYNAMIC_FILE is not set)")
 	}
-	if err := e.validate(); err != nil {
+	if err := d.validate(e); err != nil {
 		return err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	prev, had := d.ents[e.ID]
-	d.ents[e.ID] = e
-	if err := d.write(); err != nil {
-		if had {
-			d.ents[e.ID] = prev
-		} else {
-			delete(d.ents, e.ID)
-		}
-		return err
+	return d.roomLocked(e.ID)
+}
+
+func (d *Dynamic) roomLocked(id string) error {
+	if _, ok := d.ents[id]; !ok && len(d.ents) >= d.opt.Max {
+		return fmt.Errorf("this host keeps at most %d asks (OVERLAY_TOPICS_DYNAMIC_MAX)", d.opt.Max)
 	}
 	return nil
+}
+
+// Put adds or replaces an entry and writes the file. It answers the entry it
+// replaced, if any, for Undo.
+func (d *Dynamic) Put(e DynamicEntry) (prev *DynamicEntry, err error) {
+	if err := d.Check(e); err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.roomLocked(e.ID); err != nil {
+		return nil, err
+	}
+	if p, had := d.ents[e.ID]; had {
+		prev = &p
+	}
+	d.ents[e.ID] = e
+	if err := d.write(); err != nil {
+		d.restoreLocked(e.ID, prev)
+		return nil, err
+	}
+	return prev, nil
+}
+
+// Undo takes back the Put that stored e, putting back prev (nil: none), but
+// only if e is still what the id holds: a later Put of the id stands.
+func (d *Dynamic) Undo(e DynamicEntry, prev *DynamicEntry) error {
+	if d == nil {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	cur, ok := d.ents[e.ID]
+	if !ok || !cur.Updated.Equal(e.Updated) {
+		return nil
+	}
+	d.restoreLocked(e.ID, prev)
+	return d.write()
+}
+
+func (d *Dynamic) restoreLocked(id string, prev *DynamicEntry) {
+	if prev == nil {
+		delete(d.ents, id)
+	} else {
+		d.ents[id] = *prev
+	}
 }
 
 // Delete removes an entry and writes the file; it reports whether there was one.
@@ -163,25 +220,25 @@ func (d *Dynamic) Expire(now time.Time) ([]string, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	var gone []string
+	saved := map[string]DynamicEntry{}
 	for id, e := range d.ents {
-		if !e.Expires.IsZero() && !now.Before(e.Expires) {
-			gone = append(gone, id)
+		if !now.Before(e.Expires) {
+			saved[id] = e
+			delete(d.ents, id)
 		}
 	}
-	if len(gone) == 0 {
+	if len(saved) == 0 {
 		return nil, nil
-	}
-	saved := map[string]DynamicEntry{}
-	for _, id := range gone {
-		saved[id] = d.ents[id]
-		delete(d.ents, id)
 	}
 	if err := d.write(); err != nil {
 		for id, e := range saved {
 			d.ents[id] = e
 		}
 		return nil, err
+	}
+	gone := make([]string, 0, len(saved))
+	for id := range saved {
+		gone = append(gone, id)
 	}
 	sort.Strings(gone)
 	return gone, nil
@@ -209,8 +266,21 @@ func (d *Dynamic) Layer(get func(string) string) func(string) string {
 	if d == nil {
 		return get
 	}
+	return layerEntries(d.List(), get)
+}
+
+// LayerWith is Layer as it would be with e put: what a reload would read if
+// e were kept, for checking it first.
+func (d *Dynamic) LayerWith(e DynamicEntry, get func(string) string) func(string) string {
+	ents := slices.DeleteFunc(d.List(), func(x DynamicEntry) bool { return x.ID == e.ID })
+	ents = append(ents, e)
+	sort.Slice(ents, func(i, j int) bool { return ents[i].ID < ents[j].ID })
+	return layerEntries(ents, get)
+}
+
+func layerEntries(ents []DynamicEntry, get func(string) string) func(string) string {
 	add := map[string][]string{}
-	for _, e := range d.List() {
+	for _, e := range ents {
 		keys := make([]string, 0, len(e.Settings))
 		for k := range e.Settings {
 			keys = append(keys, k)
@@ -225,9 +295,8 @@ func (d *Dynamic) Layer(get func(string) string) func(string) string {
 		if len(extra) == 0 {
 			return get(k)
 		}
-		base := get(k)
 		var items []string
-		for _, it := range strings.Split(base, ",") {
+		for _, it := range strings.Split(get(k), ",") {
 			if it = strings.TrimSpace(it); it != "" {
 				items = append(items, it)
 			}
@@ -241,11 +310,12 @@ func (d *Dynamic) Layer(get func(string) string) func(string) string {
 	}
 }
 
-// write saves the entries atomically: a temporary file, synced, renamed.
+// write saves the entries atomically: a temporary file of mode 0600, synced,
+// renamed over the file, and the directory synced.
 func (d *Dynamic) write() error {
 	out := struct {
 		Entries []DynamicEntry `json:"entries"`
-	}{}
+	}{Entries: []DynamicEntry{}}
 	for _, e := range d.ents {
 		out.Entries = append(out.Entries, e)
 	}
@@ -255,20 +325,35 @@ func (d *Dynamic) write() error {
 		return err
 	}
 	tmp := d.path + ".tmp"
+	fail := func(err error) error {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("dynamic topics: %w", err)
+	}
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
-		return fmt.Errorf("dynamic topics: %w", err)
+		return fail(err)
+	}
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return fail(err)
 	}
 	if _, err := f.Write(append(b, '\n')); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("dynamic topics: %w", err)
+		return fail(err)
 	}
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("dynamic topics: %w", err)
+		return fail(err)
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("dynamic topics: %w", err)
+		return fail(err)
 	}
-	return os.Rename(tmp, d.path)
+	if err := os.Rename(tmp, d.path); err != nil {
+		return fail(err)
+	}
+	if dir, err := os.Open(filepath.Dir(d.path)); err == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
+	return nil
 }

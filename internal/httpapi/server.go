@@ -28,6 +28,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -165,7 +166,15 @@ func Handler(d Deps) http.Handler {
 				return
 			}
 			var req TopicsAsk
-			if !adminBody(w, r, &req) {
+			body, err := readBody(w, r, MaxQuestion)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "could not read the request body"})
+				return
+			}
+			dec := json.NewDecoder(bytes.NewReader(body))
+			dec.DisallowUnknownFields() // a misspelled ttl_seconds must not mean "forever"
+			if err := dec.Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the body is not {id, settings, ttl_seconds}: " + err.Error()})
 				return
 			}
 			res, err := d.Dynamic.Put(r.Context(), req)
@@ -632,8 +641,8 @@ func etagMatches(vals []string, etag string) bool {
 type TopicsAsk struct {
 	ID       string              `json:"id"`
 	Settings map[string][]string `json:"settings"`
-	// TTLSeconds is the ask's lifetime, refreshed by asking again; 0 is
-	// until withdrawn.
+	// TTLSeconds is the ask's lifetime, required (1 s up to the host's
+	// OVERLAY_TOPICS_DYNAMIC_MAX_TTL_SECONDS), refreshed by asking again.
 	TTLSeconds int `json:"ttl_seconds"`
 }
 

@@ -35,6 +35,7 @@ func TestDynamicTopics(t *testing.T) {
 		"OVERLAY_STORE_INDEX": "pebble://" + filepath.Join(dir, "index"), "OVERLAY_STORE_BLOBS": "file://" + filepath.Join(dir, "blobs"),
 		"OVERLAY_CHAIN_TRACKER_URL": hdr.URL, "OVERLAY_CHAIN_NETWORK": "all", "OVERLAY_GENESIS_HASH": config.GenesisTest,
 		"OVERLAY_SPV_FINALITY": "ignore", "OVERLAY_TOPICS_DYNAMIC_FILE": filepath.Join(dir, "dynamic.json"),
+		"OVERLAY_TOPICS_DYNAMIC_MAX": "3", "OVERLAY_TOPICS_DYNAMIC_MAX_TTL_SECONDS": "3600",
 	} {
 		t.Setenv(k, v)
 	}
@@ -50,7 +51,7 @@ func TestDynamicTopics(t *testing.T) {
 			t.Fatal(err)
 		}
 		pre, _ := config.LoadFrom(get)
-		dyn, err := config.OpenDynamic(pre.DynamicFile)
+		dyn, err := config.OpenDynamic(pre.DynamicFile, pre.Dynamic)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,7 +87,7 @@ func TestDynamicTopics(t *testing.T) {
 	var wg sync.WaitGroup
 	codes := make([]int, 2)
 	for i, b := range []string{
-		`{"id":"app-b","settings":{"OVERLAY_TOPICS":["tm_b"]}}`,
+		`{"id":"app-b","settings":{"OVERLAY_TOPICS":["tm_b"]},"ttl_seconds":600}`,
 		`{"id":"app-c","settings":{"OVERLAY_TOPICS":["tm_c"]},"ttl_seconds":1}`,
 	} {
 		wg.Add(1)
@@ -106,12 +107,45 @@ func TestDynamicTopics(t *testing.T) {
 	if code, body := r.submit("tm_b", testutil.BEEF(t, f.Spend(t, 0))); code != 200 {
 		t.Fatalf("tm_b after the ask: %d %s", code, body)
 	}
-	// A refused ask changes nothing.
-	if code, _ := ask(r, `{"id":"bad","settings":{"OVERLAY_PORT":["1"]}}`); code != 400 {
-		t.Fatalf("an ask for a host setting: %d", code)
+	// Refused, changing nothing: a host setting, no lifetime, too long a
+	// lifetime, a misspelled field (it must not mean "forever"), and an ask
+	// over the cap (app-b, app-c, then one more fills 3).
+	for name, b := range map[string]string{
+		"a host setting":   `{"id":"bad","settings":{"OVERLAY_PORT":["1"]},"ttl_seconds":60}`,
+		"no lifetime":      `{"id":"bad","settings":{"OVERLAY_TOPICS":["tm_x"]}}`,
+		"too long":         `{"id":"bad","settings":{"OVERLAY_TOPICS":["tm_x"]},"ttl_seconds":7200}`,
+		"misspelled field": `{"id":"bad","settings":{"OVERLAY_TOPICS":["tm_x"]},"ttl":60}`,
+	} {
+		if code, body := ask(r, b); code != 400 {
+			t.Errorf("%s: %d %s", name, code, body)
+		}
+	}
+	if code, _ := ask(r, `{"id":"app-d","settings":{"OVERLAY_TOPICS":["tm_d"]},"ttl_seconds":600}`); code != 200 {
+		t.Fatalf("a third ask: %d", code)
+	}
+	if code, body := ask(r, `{"id":"app-e","settings":{"OVERLAY_TOPICS":["tm_e"]},"ttl_seconds":600}`); code != 400 || !strings.Contains(body, "at most 3") {
+		t.Fatalf("an ask over the cap: %d %s", code, body)
+	}
+	// Loopback callers only: the same ask from another address is refused.
+	req := httptest.NewRequest(http.MethodPost, "/admin/topics", strings.NewReader(`{"id":"remote","settings":{"OVERLAY_TOPICS":["tm_r"]},"ttl_seconds":60}`))
+	req.RemoteAddr = "192.0.2.7:40000"
+	rec := httptest.NewRecorder()
+	rl.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound {
+		t.Fatalf("a non-loopback ask: %d %s", rec.Code, rec.Body)
+	}
+	if _, lst := r.get("/admin/topics"); strings.Contains(lst, "remote") {
+		t.Fatal("a non-loopback ask was kept")
+	}
+	if code, _ := r.post("/admin/topics", "", nil); code != 400 {
+		t.Fatalf("an empty ask: %d", code)
+	}
+	req2, _ := http.NewRequest(http.MethodDelete, r.srv.URL+"/admin/topics/app-d", nil)
+	if resp, err := http.DefaultClient.Do(req2); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("withdraw app-d: %v", err)
 	}
 	// An ask that does not build is withdrawn, and the rest stays served.
-	if code, body := ask(r, `{"id":"orphan","settings":{"OVERLAY_ANYTX_TOPICS":["tm_a"],"OVERLAY_TOPICS":["tm_orphan"]}}`); code != 400 || !strings.Contains(body, "withdrawn") {
+	if code, body := ask(r, `{"id":"orphan","settings":{"OVERLAY_ANYTX_TOPICS":["tm_a"],"OVERLAY_TOPICS":["tm_orphan"]},"ttl_seconds":60}`); code != 400 || !strings.Contains(body, "taken back") {
 		t.Fatalf("an ask that does not build: %d %s", code, body)
 	}
 	_, lst := r.get("/admin/topics")
@@ -142,7 +176,7 @@ func TestDynamicTopics(t *testing.T) {
 		t.Fatalf("GET /admin/topics: %s %v", body, err)
 	}
 	// Withdrawn: gone.
-	req, _ := http.NewRequest(http.MethodDelete, r2.srv.URL+"/admin/topics/app-b", nil)
+	req, _ = http.NewRequest(http.MethodDelete, r2.srv.URL+"/admin/topics/app-b", nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

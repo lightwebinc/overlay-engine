@@ -10,6 +10,9 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_ENV_FILE` | unset | A file of `KEY=VALUE` lines laid over the environment, read at start and at every [reload](#reload). Point it at the unit's EnvironmentFile. |
 | `OVERLAY_TOPICS` | required | Topics carried, comma list. No empty or repeated entry. |
 | `OVERLAY_TOPICS_DYNAMIC_FILE` | unset | An absolute path the host owns (on its data disk) where the topics local applications ask for are kept ([Topics on demand](#topics-on-demand)). Unset: `/admin/topics` refuses asks. |
+| `OVERLAY_TOPICS_DYNAMIC_KEYS` | `OVERLAY_TOPICS,OVERLAY_ANYTX_TOPICS` | The comma-list settings an ask may append to; add a module's list keys (`BSTORE_BUCKETS,BSTORE_SERVED`) to let applications ask for its topics. A host setting (`OVERLAY_*` beyond the two topic lists) is refused. |
+| `OVERLAY_TOPICS_DYNAMIC_MAX` | `64` | The most asks kept. |
+| `OVERLAY_TOPICS_DYNAMIC_MAX_TTL_SECONDS` | `604800` | The longest lifetime an ask may have (7 days). Every ask has one. |
 | `OVERLAY_MODULES` | `anytx` | Compiled-in modules to mount, in order. Every carried topic must be managed by exactly one. |
 | `OVERLAY_ANYTX_TOPICS` | all carried | Topics the `anytx` reference module manages, when another module manages the rest. |
 | `BBOX_*`, `BCHAT_*`, `BORG_*` | see bbox, bchat and borg `docs/host.md` | Read by the `bbox`, `bchat` and `borg` modules when `OVERLAY_MODULES` names them ([modules.md](modules.md), "Mounted modules"): the offices, workspaces or halls, the state directory (local disk), the terms route (`<MODULE>_LISTEN`, prices, payee key, budgets), retention, and the rows journal's group commit window (`<MODULE>_JOURNAL_SYNC_MS`, default 100 ms). |
@@ -112,12 +115,16 @@ refreshed within its lifetime lapses at the next check (every 30 s), and
 the asks. They are kept in `OVERLAY_TOPICS_DYNAMIC_FILE`, so a restart
 carries them.
 
-An ask may set `OVERLAY_TOPICS`, `OVERLAY_ANYTX_TOPICS` and module settings
-(`BSTORE_*`, `BLOGS_*` ...), never the host's own: storage, ports, peers and
-the rest of `OVERLAY_*` are refused. An ask whose settings do not build (a
-topic no module claims) is withdrawn and answered with the error, and the
-host goes on serving what it did; an ask made in the same second shares that
-reload and is withdrawn too, so it asks again.
+An ask may append only to the keys `OVERLAY_TOPICS_DYNAMIC_KEYS` names, each
+a comma list, so it can never set a path, a port or any single value; every
+ask needs `ttl_seconds` (1 s up to the maximum), and the host keeps at most
+`OVERLAY_TOPICS_DYNAMIC_MAX`. A body with a field the route does not know is
+refused, so a misspelled lifetime never means "forever". An ask is kept only
+if the host's settings with it load; if the reload it shares then fails or
+rolls back (a topic no module claims), it is taken back, its previous version
+restored, and answered with the error, while the host goes on serving what it
+did. An ask made in the same second shares that reload and is taken back too:
+it asks again.
 
 ## Responses
 
