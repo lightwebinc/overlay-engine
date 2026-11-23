@@ -81,6 +81,20 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// The topics local applications asked for, laid over the settings.
+	pre, err := config.LoadFrom(get)
+	if err != nil {
+		return err
+	}
+	dyn, dropped, err := config.OpenDynamicDropped(pre.DynamicFile, pre.Dynamic)
+	if err != nil {
+		return err
+	}
+	if len(dropped) > 0 {
+		log.Warn("dynamic topics: asks left out at start (outside the host's bounds, or past OVERLAY_TOPICS_DYNAMIC_MAX); the file loses them at its next write",
+			"ids", dropped)
+	}
+	get = dyn.Layer(get)
 	cfg, err := config.LoadFrom(get)
 	if err != nil {
 		return err
@@ -102,6 +116,11 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	rl := host.NewReloader(ctx, h, src, Version, log, nil)
+	rl.SetDynamic(dyn)
+	if dyn != nil {
+		log.Info("dynamic topics: local applications may ask for topics (/admin/topics)", "file", cfg.DynamicFile, "entries", len(dyn.List()))
+		go rl.RunExpiry(ctx, 30*time.Second)
+	}
 	defer func() {
 		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

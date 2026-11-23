@@ -28,6 +28,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -108,6 +109,9 @@ type Deps struct {
 	// Reload reads the host's topic settings again and rebuilds the host on
 	// them (host Reloader); nil leaves POST /admin/reload unserved.
 	Reload func(ctx context.Context) (any, error)
+	// Dynamic serves the topics local applications ask for (host Reloader);
+	// nil leaves /admin/topics unserved.
+	Dynamic TopicsAdmin
 	// TopicManagers lists the carried topic managers (the engine's
 	// ListTopicManagers); nil leaves GET /listTopicManagers unserved.
 	TopicManagers func() map[string]*overlay.MetaData
@@ -144,6 +148,47 @@ func Handler(d Deps) http.Handler {
 				return
 			}
 			res, err := d.Reload(r.Context())
+			if err != nil {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "result": res})
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+		})
+	}
+	if d.Dynamic != nil {
+		mux.HandleFunc("GET /admin/topics", func(w http.ResponseWriter, r *http.Request) {
+			if local(w, r) {
+				writeJSON(w, http.StatusOK, d.Dynamic.List())
+			}
+		})
+		mux.HandleFunc("POST /admin/topics", func(w http.ResponseWriter, r *http.Request) {
+			if !local(w, r) {
+				return
+			}
+			var req TopicsAsk
+			body, err := readBody(w, r, MaxQuestion)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "could not read the request body"})
+				return
+			}
+			dec := json.NewDecoder(bytes.NewReader(body))
+			dec.DisallowUnknownFields() // a misspelled ttl_seconds must not mean "forever"
+			if err := dec.Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the body is not {id, settings, ttl_seconds}: " + err.Error()})
+				return
+			}
+			res, err := d.Dynamic.Put(r.Context(), req)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "result": res})
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+		})
+		mux.HandleFunc("DELETE /admin/topics/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if !local(w, r) {
+				return
+			}
+			res, err := d.Dynamic.Delete(r.Context(), r.PathValue("id"))
 			if err != nil {
 				writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "result": res})
 				return
@@ -590,4 +635,20 @@ func etagMatches(vals []string, etag string) bool {
 		}
 	}
 	return false
+}
+
+// TopicsAsk is a local application's ask for topics while it uses them.
+type TopicsAsk struct {
+	ID       string              `json:"id"`
+	Settings map[string][]string `json:"settings"`
+	// TTLSeconds is the ask's lifetime, required (1 s up to the host's
+	// OVERLAY_TOPICS_DYNAMIC_MAX_TTL_SECONDS), refreshed by asking again.
+	TTLSeconds int `json:"ttl_seconds"`
+}
+
+// TopicsAdmin is what /admin/topics calls.
+type TopicsAdmin interface {
+	List() any
+	Put(ctx context.Context, ask TopicsAsk) (any, error)
+	Delete(ctx context.Context, id string) (any, error)
 }

@@ -47,6 +47,12 @@ type Config struct {
 	Topics []string
 	// Modules mounted, by registered name (OVERLAY_MODULES, default anytx).
 	Modules []string
+	// DynamicFile is where the topics local applications ask for are kept
+	// (OVERLAY_TOPICS_DYNAMIC_FILE, Dynamic); empty takes none. Dynamic
+	// bounds what they may ask: the list keys, the most entries, the
+	// longest lifetime.
+	DynamicFile string
+	Dynamic     DynamicOptions
 
 	// IndexURL and BlobsURL name the two halves of storage (pkg/store):
 	// pebble:///dir or sqlite:///file.db, and file:///dir.
@@ -187,6 +193,23 @@ func load(get func(string) string) (*Config, error) {
 	errs = append(errs, err)
 	c.Modules, err = list(opt("OVERLAY_MODULES", "anytx"), "OVERLAY_MODULES")
 	errs = append(errs, err)
+	c.DynamicFile = opt("OVERLAY_TOPICS_DYNAMIC_FILE", "")
+	if c.DynamicFile != "" && !filepath.IsAbs(c.DynamicFile) {
+		errs = append(errs, errf("OVERLAY_TOPICS_DYNAMIC_FILE %q must be an absolute path", c.DynamicFile))
+	}
+	c.Dynamic.Keys, err = list(opt("OVERLAY_TOPICS_DYNAMIC_KEYS", "OVERLAY_TOPICS,OVERLAY_ANYTX_TOPICS"), "OVERLAY_TOPICS_DYNAMIC_KEYS")
+	errs = append(errs, err)
+	for _, k := range c.Dynamic.Keys {
+		if strings.HasPrefix(k, "OVERLAY_") && k != "OVERLAY_TOPICS" && k != "OVERLAY_ANYTX_TOPICS" {
+			errs = append(errs, errf("OVERLAY_TOPICS_DYNAMIC_KEYS: %s is a host setting, never an application's", k))
+		}
+	}
+	dmax, err := uintIn(opt("OVERLAY_TOPICS_DYNAMIC_MAX", "64"), "OVERLAY_TOPICS_DYNAMIC_MAX", 1, 100000)
+	errs = append(errs, err)
+	c.Dynamic.Max = int(dmax)
+	dttl, err := uintIn(opt("OVERLAY_TOPICS_DYNAMIC_MAX_TTL_SECONDS", "604800"), "OVERLAY_TOPICS_DYNAMIC_MAX_TTL_SECONDS", 1, 31536000)
+	errs = append(errs, err)
+	c.Dynamic.MaxTTL = time.Duration(dttl) * time.Second
 
 	c.IndexURL, err = req("OVERLAY_STORE_INDEX")
 	if err == nil {

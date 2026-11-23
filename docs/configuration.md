@@ -9,6 +9,10 @@ settings can be read again without a restart ([Reload](#reload)).
 | --- | --- | --- |
 | `OVERLAY_ENV_FILE` | unset | A file of `KEY=VALUE` lines laid over the environment, read at start and at every [reload](#reload). Point it at the unit's EnvironmentFile. |
 | `OVERLAY_TOPICS` | required | Topics carried, comma list. No empty or repeated entry. |
+| `OVERLAY_TOPICS_DYNAMIC_FILE` | unset | An absolute path the host owns (on its data disk) where the topics local applications ask for are kept ([Topics on demand](#topics-on-demand)). Unset: `/admin/topics` refuses asks. |
+| `OVERLAY_TOPICS_DYNAMIC_KEYS` | `OVERLAY_TOPICS,OVERLAY_ANYTX_TOPICS` | The comma-list settings an ask may append to; add a module's list keys (`BSTORE_BUCKETS,BSTORE_SERVED`) to let applications ask for its topics. A host setting (`OVERLAY_*` beyond the two topic lists) is refused. |
+| `OVERLAY_TOPICS_DYNAMIC_MAX` | `64` | The most asks kept. |
+| `OVERLAY_TOPICS_DYNAMIC_MAX_TTL_SECONDS` | `604800` | The longest lifetime an ask may have (7 days). Every ask has one. |
 | `OVERLAY_MODULES` | `anytx` | Compiled-in modules to mount, in order. Every carried topic must be managed by exactly one. |
 | `OVERLAY_ANYTX_TOPICS` | all carried | Topics the `anytx` reference module manages, when another module manages the rest. |
 | `BBOX_*`, `BCHAT_*`, `BORG_*` | see bbox, bchat and borg `docs/host.md` | Read by the `bbox`, `bchat` and `borg` modules when `OVERLAY_MODULES` names them ([modules.md](modules.md), "Mounted modules"): the offices, workspaces or halls, the state directory (local disk), the terms route (`<MODULE>_LISTEN`, prices, payee key, budgets), retention, and the rows journal's group commit window (`<MODULE>_JOURNAL_SYNC_MS`, default 100 ms). |
@@ -88,6 +92,42 @@ environment still holds the value it started with. Without
 `OVERLAY_ENV_FILE` a reload reads the unchanging environment and changes
 nothing.
 
+## Topics on demand
+
+A local application (a storage gateway, a web node) asks the host for a
+topic while it uses it, with no change to the env file:
+
+```
+POST /admin/topics        (loopback only)
+{"id": "site-k", "settings": {"OVERLAY_TOPICS": ["tm_bstore_k", "tm_bstoreblob_k"],
+                              "BSTORE_BUCKETS": ["k"], "BSTORE_SERVED": ["k:<owner>:<id>"]},
+ "ttl_seconds": 86400}
+```
+
+Each item is appended to that setting's comma list for as long as the ask
+stands; the answer comes once the [reload](#reload) that serves it is done,
+and asks made within a second share one reload. A bridge run with
+`-topics-from engine` then announces the topic within its next ask, so the
+edge delivers it (within the account's interest quota). Asking again with the
+same `id` refreshes `ttl_seconds` and replaces the settings; an ask not
+refreshed within its lifetime lapses at the next check (every 30 s), and
+`DELETE /admin/topics/{id}` withdraws it at once. `GET /admin/topics` lists
+the asks. They are kept in `OVERLAY_TOPICS_DYNAMIC_FILE`, so a restart
+carries them.
+
+An ask may append only to the keys `OVERLAY_TOPICS_DYNAMIC_KEYS` names, each
+a comma list, so it can never set a path, a port or any single value; every
+ask needs `ttl_seconds` (1 s up to the maximum), and the host keeps at most
+`OVERLAY_TOPICS_DYNAMIC_MAX`. A body with a field the route does not know is
+refused, so a misspelled lifetime never means "forever". An ask is kept only
+if the host's settings with it load; if the reload it shares then fails or
+rolls back (a topic no module claims), it is dropped (a refresh that fails
+withdraws the ask; it never falls back to an earlier version) and answered
+with the error, while the host goes on serving what it did. An ask made in
+the same second shares that reload and is dropped too: it asks again. A caller
+that stops waiting does not change the outcome. Asks the host's bounds no
+longer allow when it starts are left out and logged.
+
 ## Responses
 
 | Route | Status | When |
@@ -100,6 +140,9 @@ nothing.
 | `POST /lookup` | 200 | `{type: "output-list", outputs: [{beef: [bytes], outputIndex}]}` (BEEF as a JSON byte array, as the TypeScript engine sends it) or `{type: "freeform", result}` |
 | | 400 / 413 | Malformed question, unknown service, lookup error / question over 64 KiB |
 | `GET /listTopicManagers` | 200 | The carried topic managers, `{topic: {name, shortDescription, iconURL, version, informationURL}}`, as overlay-express answers; with an `ETag`, and 304 to a matching `If-None-Match` |
+| `GET /admin/topics` | 200 | From loopback: `{entries, file}`, the asks [on demand](#topics-on-demand) |
+| `POST /admin/topics` | 200 | From loopback: `{id, settings, ttl_seconds}`; answers `{entry, reload}` once the reload is done; 400 for a setting an ask may not set |
+| `DELETE /admin/topics/{id}` | 200 | From loopback: `{removed, reload}` |
 | `POST /admin/reload` | 200 | From loopback: `{changed, added, removed, modules, restart, held_ms}`; 409 with `{error, result}` when the settings do not load or the next layer did not build (`result.rolled_back`) |
 | `POST /admin/checkpoint` | 200 | `{"name": "<one path component>", "blobs": true}` from loopback (`blobs` defaults to true): the manifest with its `dir`, written under `OVERLAY_STORE_BACKUP_DIR` (`pause_ms`: admissions held) |
 | | 403 / 400 / 500 | Not loopback / no name or a malformed body / the checkpoint failed (a name that is not one path component included) |

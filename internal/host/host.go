@@ -62,8 +62,10 @@ type Host struct {
 	// read is every setting the modules read while this host was built,
 	// with the value read: a reload rebuilds when one of them changed.
 	read map[string]string
-	// onReload serves POST /admin/reload once a Reloader serves this host.
+	// onReload serves POST /admin/reload once a Reloader serves this host;
+	// onTopics serves /admin/topics.
 	onReload atomic.Pointer[func(context.Context) (any, error)]
+	onTopics atomic.Pointer[httpapi.TopicsAdmin]
 	bg       *module.Background
 	// stop ends what Start started; nil before Start.
 	stop context.CancelFunc
@@ -280,6 +282,7 @@ func build(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, t
 	deps := httpapi.Deps{
 		Submit: pipe, Lookup: eng, Topics: cfg.Topics, Ready: h.ready.Load, Metrics: m, Log: log, Trust: trust,
 		TopicManagers: eng.ListTopicManagers,
+		Dynamic:       topicsHook{h},
 		Reload: func(ctx context.Context) (any, error) {
 			f := h.onReload.Load()
 			if f == nil {
@@ -509,4 +512,39 @@ func depVersion(path string) string {
 		}
 	}
 	return "unknown"
+}
+
+// topicsHook serves /admin/topics through the Reloader serving the host.
+type topicsHook struct{ h *Host }
+
+func (t topicsHook) admin() (httpapi.TopicsAdmin, error) {
+	a := t.h.onTopics.Load()
+	if a == nil {
+		return nil, errors.New("this host is not served by a reloader")
+	}
+	return *a, nil
+}
+
+func (t topicsHook) List() any {
+	a, err := t.admin()
+	if err != nil {
+		return map[string]string{"error": err.Error()}
+	}
+	return a.List()
+}
+
+func (t topicsHook) Put(ctx context.Context, ask httpapi.TopicsAsk) (any, error) {
+	a, err := t.admin()
+	if err != nil {
+		return nil, err
+	}
+	return a.Put(ctx, ask)
+}
+
+func (t topicsHook) Delete(ctx context.Context, id string) (any, error) {
+	a, err := t.admin()
+	if err != nil {
+		return nil, err
+	}
+	return a.Delete(ctx, id)
 }
