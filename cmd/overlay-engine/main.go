@@ -81,6 +81,16 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// The topics local applications asked for, laid over the settings.
+	pre, err := config.LoadFrom(get)
+	if err != nil {
+		return err
+	}
+	dyn, err := config.OpenDynamic(pre.DynamicFile)
+	if err != nil {
+		return err
+	}
+	get = dyn.Layer(get)
 	cfg, err := config.LoadFrom(get)
 	if err != nil {
 		return err
@@ -102,6 +112,11 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	rl := host.NewReloader(ctx, h, src, Version, log, nil)
+	rl.SetDynamic(dyn)
+	if dyn != nil {
+		log.Info("dynamic topics: local applications may ask for topics (/admin/topics)", "file", cfg.DynamicFile, "entries", len(dyn.List()))
+		go rl.RunExpiry(ctx, 30*time.Second)
+	}
 	defer func() {
 		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

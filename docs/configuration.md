@@ -9,6 +9,7 @@ settings can be read again without a restart ([Reload](#reload)).
 | --- | --- | --- |
 | `OVERLAY_ENV_FILE` | unset | A file of `KEY=VALUE` lines laid over the environment, read at start and at every [reload](#reload). Point it at the unit's EnvironmentFile. |
 | `OVERLAY_TOPICS` | required | Topics carried, comma list. No empty or repeated entry. |
+| `OVERLAY_TOPICS_DYNAMIC_FILE` | unset | An absolute path the host owns (on its data disk) where the topics local applications ask for are kept ([Topics on demand](#topics-on-demand)). Unset: `/admin/topics` refuses asks. |
 | `OVERLAY_MODULES` | `anytx` | Compiled-in modules to mount, in order. Every carried topic must be managed by exactly one. |
 | `OVERLAY_ANYTX_TOPICS` | all carried | Topics the `anytx` reference module manages, when another module manages the rest. |
 | `BBOX_*`, `BCHAT_*`, `BORG_*` | see bbox, bchat and borg `docs/host.md` | Read by the `bbox`, `bchat` and `borg` modules when `OVERLAY_MODULES` names them ([modules.md](modules.md), "Mounted modules"): the offices, workspaces or halls, the state directory (local disk), the terms route (`<MODULE>_LISTEN`, prices, payee key, budgets), retention, and the rows journal's group commit window (`<MODULE>_JOURNAL_SYNC_MS`, default 100 ms). |
@@ -88,6 +89,35 @@ environment still holds the value it started with. Without
 `OVERLAY_ENV_FILE` a reload reads the unchanging environment and changes
 nothing.
 
+## Topics on demand
+
+A local application (a storage gateway, a web node) asks the host for a
+topic while it uses it, with no change to the env file:
+
+```
+POST /admin/topics        (loopback only)
+{"id": "site-k", "settings": {"OVERLAY_TOPICS": ["tm_bstore_k", "tm_bstoreblob_k"],
+                              "BSTORE_BUCKETS": ["k"], "BSTORE_SERVED": ["k:<owner>:<id>"]},
+ "ttl_seconds": 86400}
+```
+
+Each item is appended to that setting's comma list for as long as the ask
+stands; the answer comes once the [reload](#reload) that serves it is done,
+and asks made within a second share one reload. A bridge run with
+`-topics-from engine` then announces the topic within its next ask, so the
+edge delivers it (within the account's interest quota). Asking again with the
+same `id` refreshes `ttl_seconds` and replaces the settings; an ask not
+refreshed within its lifetime lapses at the next check (every 30 s), and
+`DELETE /admin/topics/{id}` withdraws it at once. `GET /admin/topics` lists
+the asks. They are kept in `OVERLAY_TOPICS_DYNAMIC_FILE`, so a restart
+carries them.
+
+An ask may set `OVERLAY_TOPICS`, `OVERLAY_ANYTX_TOPICS` and module settings
+(`BSTORE_*`, `BLOGS_*` ...), never the host's own: storage, ports, peers and
+the rest of `OVERLAY_*` are refused. An ask whose settings do not build (a
+topic no module claims) is kept, and the reload rolls back: correct or
+withdraw it.
+
 ## Responses
 
 | Route | Status | When |
@@ -100,6 +130,9 @@ nothing.
 | `POST /lookup` | 200 | `{type: "output-list", outputs: [{beef: [bytes], outputIndex}]}` (BEEF as a JSON byte array, as the TypeScript engine sends it) or `{type: "freeform", result}` |
 | | 400 / 413 | Malformed question, unknown service, lookup error / question over 64 KiB |
 | `GET /listTopicManagers` | 200 | The carried topic managers, `{topic: {name, shortDescription, iconURL, version, informationURL}}`, as overlay-express answers; with an `ETag`, and 304 to a matching `If-None-Match` |
+| `GET /admin/topics` | 200 | From loopback: `{entries, file}`, the asks [on demand](#topics-on-demand) |
+| `POST /admin/topics` | 200 | From loopback: `{id, settings, ttl_seconds}`; answers `{entry, reload}` once the reload is done; 400 for a setting an ask may not set |
+| `DELETE /admin/topics/{id}` | 200 | From loopback: `{removed, reload}` |
 | `POST /admin/reload` | 200 | From loopback: `{changed, added, removed, modules, restart, held_ms}`; 409 with `{error, result}` when the settings do not load or the next layer did not build (`result.rolled_back`) |
 | `POST /admin/checkpoint` | 200 | `{"name": "<one path component>", "blobs": true}` from loopback (`blobs` defaults to true): the manifest with its `dir`, written under `OVERLAY_STORE_BACKUP_DIR` (`pause_ms`: admissions held) |
 | | 403 / 400 / 500 | Not loopback / no name or a malformed body / the checkpoint failed (a name that is not one path component included) |

@@ -47,6 +47,9 @@ type Config struct {
 	Topics []string
 	// Modules mounted, by registered name (OVERLAY_MODULES, default anytx).
 	Modules []string
+	// DynamicFile is where the topics local applications ask for are kept
+	// (OVERLAY_TOPICS_DYNAMIC_FILE, Dynamic); empty takes none.
+	DynamicFile string
 
 	// IndexURL and BlobsURL name the two halves of storage (pkg/store):
 	// pebble:///dir or sqlite:///file.db, and file:///dir.
@@ -187,6 +190,10 @@ func load(get func(string) string) (*Config, error) {
 	errs = append(errs, err)
 	c.Modules, err = list(opt("OVERLAY_MODULES", "anytx"), "OVERLAY_MODULES")
 	errs = append(errs, err)
+	c.DynamicFile = opt("OVERLAY_TOPICS_DYNAMIC_FILE", "")
+	if c.DynamicFile != "" && !filepath.IsAbs(c.DynamicFile) {
+		errs = append(errs, errf("OVERLAY_TOPICS_DYNAMIC_FILE %q must be an absolute path", c.DynamicFile))
+	}
 
 	c.IndexURL, err = req("OVERLAY_STORE_INDEX")
 	if err == nil {

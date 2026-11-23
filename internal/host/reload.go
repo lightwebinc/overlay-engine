@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
+	"github.com/lightwebinc/overlay-engine/internal/httpapi"
 )
 
 // A Reloader serves one host and, asked to (SIGHUP, POST /admin/reload),
@@ -58,6 +59,84 @@ type Reloader struct {
 	// wire is called with each host built, before it serves, to give it
 	// what the binary adds (the reload route).
 	wire func(*Host)
+
+	// dyn is the topics local applications ask for (config.Dynamic), laid
+	// over src at every reload; nil takes none.
+	dyn *config.Dynamic
+	// soon coalesces the reloads asks call for: asks within CoalesceDynamic
+	// of the first share one reload.
+	soonMu sync.Mutex
+	soon   *pendingReload
+}
+
+// CoalesceDynamic is how long a reload an application's ask calls for waits
+// for others to share it.
+var CoalesceDynamic = time.Second
+
+type pendingReload struct {
+	done chan struct{}
+	res  ReloadResult
+	err  error
+}
+
+// SetDynamic lays dyn over the settings at every later reload.
+func (r *Reloader) SetDynamic(dyn *config.Dynamic) { r.dyn = dyn }
+
+// Dynamic is the topics local applications asked for.
+func (r *Reloader) Dynamic() *config.Dynamic { return r.dyn }
+
+// ReloadSoon runs a reload shared by every caller within CoalesceDynamic of
+// the first, and answers its result once it is done (or ctx ends).
+func (r *Reloader) ReloadSoon(ctx context.Context) (ReloadResult, error) {
+	r.soonMu.Lock()
+	p := r.soon
+	if p == nil {
+		p = &pendingReload{done: make(chan struct{})}
+		r.soon = p
+		time.AfterFunc(CoalesceDynamic, func() {
+			r.soonMu.Lock()
+			r.soon = nil
+			r.soonMu.Unlock()
+			p.res, p.err = r.Reload(r.base)
+			close(p.done)
+		})
+	}
+	r.soonMu.Unlock()
+	select {
+	case <-p.done:
+		return p.res, p.err
+	case <-ctx.Done():
+		return ReloadResult{}, ctx.Err()
+	}
+}
+
+// RunExpiry drops the asks whose lifetime ran out, every interval, with a
+// reload when any did, until ctx ends.
+func (r *Reloader) RunExpiry(ctx context.Context, every time.Duration) {
+	if r.dyn == nil {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		gone, err := r.dyn.Expire(time.Now())
+		if err != nil {
+			r.log.Error("dynamic topics: expiry not saved; tried again next time", "err", err)
+			continue
+		}
+		if len(gone) == 0 {
+			continue
+		}
+		r.log.Info("dynamic topics lapsed: not refreshed within their lifetime", "ids", gone)
+		if _, err := r.ReloadSoon(ctx); err != nil {
+			r.log.Error("dynamic topics: reload after expiry", "err", err)
+		}
+	}
 }
 
 // ReloadResult is what a reload did.
@@ -87,6 +166,8 @@ func NewReloader(base context.Context, h *Host, src *config.Source, version stri
 func (r *Reloader) serve(h *Host) {
 	f := func(ctx context.Context) (any, error) { return r.Reload(ctx) }
 	h.onReload.Store(&f)
+	var ta httpapi.TopicsAdmin = r
+	h.onTopics.Store(&ta)
 	if r.wire != nil {
 		r.wire(h)
 	}
@@ -123,6 +204,9 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 	}
 	old := r.cur.Load()
 	get, err := r.src.Read()
+	if err == nil {
+		get = r.dyn.Layer(get)
+	}
 	if err != nil {
 		r.count("error")
 		return res, err
@@ -249,4 +333,56 @@ func diffTopics(prev, next []string) (added, removed []string) {
 		}
 	}
 	return added, removed
+}
+
+// List answers the asks (GET /admin/topics).
+func (r *Reloader) List() any {
+	return map[string]any{"entries": r.dyn.List(), "file": r.dynFile()}
+}
+
+func (r *Reloader) dynFile() string {
+	if r.dyn == nil {
+		return ""
+	}
+	return r.cur.Load().cfg.DynamicFile
+}
+
+// TopicsResult is what an ask did: the entry kept and the reload it shared.
+type TopicsResult struct {
+	Entry   *config.DynamicEntry `json:"entry,omitempty"`
+	Removed bool                 `json:"removed,omitempty"`
+	Reload  ReloadResult         `json:"reload"`
+}
+
+// Put keeps a local application's ask and answers once the reload that
+// serves it is done (POST /admin/topics). Asking again with the same id
+// refreshes its lifetime and replaces its settings.
+func (r *Reloader) Put(ctx context.Context, ask httpapi.TopicsAsk) (any, error) {
+	if ask.TTLSeconds < 0 {
+		return nil, errors.New("ttl_seconds must be 0 (until withdrawn) or more")
+	}
+	now := time.Now().UTC()
+	e := config.DynamicEntry{ID: ask.ID, Settings: ask.Settings, Updated: now}
+	if ask.TTLSeconds > 0 {
+		e.Expires = now.Add(time.Duration(ask.TTLSeconds) * time.Second)
+	}
+	if err := r.dyn.Put(e); err != nil {
+		return nil, err
+	}
+	res, err := r.ReloadSoon(ctx)
+	return TopicsResult{Entry: &e, Reload: res}, err
+}
+
+// Delete withdraws an ask and answers once the reload is done (DELETE
+// /admin/topics/{id}).
+func (r *Reloader) Delete(ctx context.Context, id string) (any, error) {
+	ok, err := r.dyn.Delete(id)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return TopicsResult{}, nil
+	}
+	res, err := r.ReloadSoon(ctx)
+	return TopicsResult{Removed: true, Reload: res}, err
 }
