@@ -110,6 +110,14 @@ func TestDynamicTopics(t *testing.T) {
 	if code, _ := ask(r, `{"id":"bad","settings":{"OVERLAY_PORT":["1"]}}`); code != 400 {
 		t.Fatalf("an ask for a host setting: %d", code)
 	}
+	// An ask that does not build is withdrawn, and the rest stays served.
+	if code, body := ask(r, `{"id":"orphan","settings":{"OVERLAY_ANYTX_TOPICS":["tm_a"],"OVERLAY_TOPICS":["tm_orphan"]}}`); code != 400 || !strings.Contains(body, "withdrawn") {
+		t.Fatalf("an ask that does not build: %d %s", code, body)
+	}
+	_, lst := r.get("/admin/topics")
+	if strings.Contains(lst, "orphan") || !strings.Contains(listed(r), `"tm_b"`) {
+		t.Fatalf("after a failed ask: %s / %s", lst, listed(r))
+	}
 	// app-c lapses after its second.
 	deadline := time.Now().Add(10 * time.Second)
 	for strings.Contains(listed(r), `"tm_c"`) {

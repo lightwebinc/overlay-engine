@@ -370,6 +370,16 @@ func (r *Reloader) Put(ctx context.Context, ask httpapi.TopicsAsk) (any, error) 
 		return nil, err
 	}
 	res, err := r.ReloadSoon(ctx)
+	if res.RolledBack {
+		// The settings with this ask do not build; kept, it would roll back
+		// every later reload and block every other ask. Withdrawn, and the
+		// caller corrects it and asks again. (An ask made in the same second
+		// shares the rollback and is withdrawn too: it asks again.)
+		if _, derr := r.dyn.Delete(e.ID); derr != nil {
+			err = errors.Join(err, derr)
+		}
+		return TopicsResult{Reload: res}, fmt.Errorf("the host's settings with this ask did not build, so it was withdrawn: %w", err)
+	}
 	return TopicsResult{Entry: &e, Reload: res}, err
 }
 

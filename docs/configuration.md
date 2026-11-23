@@ -115,8 +115,9 @@ carries them.
 An ask may set `OVERLAY_TOPICS`, `OVERLAY_ANYTX_TOPICS` and module settings
 (`BSTORE_*`, `BLOGS_*` ...), never the host's own: storage, ports, peers and
 the rest of `OVERLAY_*` are refused. An ask whose settings do not build (a
-topic no module claims) is kept, and the reload rolls back: correct or
-withdraw it.
+topic no module claims) is withdrawn and answered with the error, and the
+host goes on serving what it did; an ask made in the same second shares that
+reload and is withdrawn too, so it asks again.
 
 ## Responses
 
