@@ -405,7 +405,10 @@ func (h *Host) Start(ctx context.Context) {
 	h.spawn(func() { h.Store.RunRetention(ctx, h.Tracker, h.cfg.RetentionBlocks, h.cfg.RetentionEvery, h.log) })
 	h.spawn(func() { h.Store.RunPrune(ctx, h.pruneOptions(false), h.cfg.AnytxPruneEvery, h.log) })
 	if len(h.cfg.GASPPeers) > 0 {
-		h.spawn(func() { h.Syncer.Run(ctx) })
+		// Not waited for by Retire: its submissions wait at the held door and
+		// end (unavailable) once the reload releases it; nothing of it
+		// touches the storage outside that door.
+		go h.Syncer.Run(ctx)
 		if h.cfg.GASPShedURL != "" {
 			w := &catchup.ShedWatch{URL: h.cfg.GASPShedURL, Every: 10 * time.Second, Log: h.log}
 			h.spawn(func() { w.Run(ctx, h.Syncer.Trigger) })
@@ -463,14 +466,15 @@ func (h *Host) Retire(wait time.Duration) bool {
 	if h.stop != nil {
 		h.stop()
 	}
+	deadline := time.Now().Add(wait)
 	ok := h.bg.Stop(wait)
-	// What Start started (retention, prune, reconcile, catch-up) works on
-	// the storage the next host shares: wait for it, within the same bound.
+	// What Start started (retention, prune, reconcile) works on the storage
+	// the next host shares: wait for it, within the same bound.
 	done := make(chan struct{})
 	go func() { h.work.Wait(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(wait):
+	case <-time.After(time.Until(deadline)):
 		ok = false
 	}
 	h.Metrics.Reg.Unregister(h.Syncer)
@@ -481,6 +485,9 @@ func (h *Host) Retire(wait time.Duration) bool {
 // Close stops the modules' background work, waiting for it (at most 10 s)
 // so that none of it reaches the storage after, and releases storage.
 func (h *Host) Close(context.Context) error {
+	if h.stop != nil {
+		h.stop()
+	}
 	if !h.bg.Stop(10 * time.Second) {
 		h.log.Warn("a module's background work did not stop within 10 s; closing storage")
 	}

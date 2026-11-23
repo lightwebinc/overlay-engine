@@ -71,6 +71,12 @@ func main() {
 }
 
 func run(log *slog.Logger) error {
+	// SIGHUP is caught before anything else, so a reload sent while the host
+	// is still building (a unit restarted and reloaded in one go) waits to be
+	// served rather than ending the process (Go's default for SIGHUP).
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
 	src, get, err := config.NewSource()
 	if err != nil {
 		return err
@@ -122,9 +128,6 @@ func run(log *slog.Logger) error {
 	go func() { errCh <- srv.ListenAndServe() }()
 	// SIGHUP reads the topic settings again: a topic added to or dropped
 	// from OVERLAY_ENV_FILE is served without a restart (host Reloader).
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
-	defer signal.Stop(hup)
 	if src.File() == "" {
 		log.Info("OVERLAY_ENV_FILE is not set: a reload reads the process environment, which does not change, so it changes nothing")
 	} else {
