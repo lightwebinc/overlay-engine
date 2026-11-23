@@ -56,8 +56,10 @@ func TestListTopicManagers(t *testing.T) {
 	if code != 200 || tag == "" || len(m) != 2 || m["tm_a"]["name"] != "A" || m["tm_a"]["shortDescription"] != "a" || m["tm_b"]["name"] != "tm_b" {
 		t.Fatalf("%d %q %v", code, tag, m)
 	}
-	if code, _, _ := get(tag); code != http.StatusNotModified {
-		t.Fatalf("same list, its ETag: %d, want 304", code)
+	for _, v := range []string{tag, "W/" + tag, `"other", ` + tag} {
+		if code, _, _ := get(v); code != http.StatusNotModified {
+			t.Fatalf("same list, If-None-Match %s: %d, want 304", v, code)
+		}
 	}
 	mu.Lock()
 	list["tm_c"] = &overlay.MetaData{Name: "C"}

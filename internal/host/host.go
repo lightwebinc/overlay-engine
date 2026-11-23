@@ -66,7 +66,9 @@ type Host struct {
 	onReload atomic.Pointer[func(context.Context) (any, error)]
 	bg       *module.Background
 	// stop ends what Start started; nil before Start.
-	stop       context.CancelFunc
+	stop context.CancelFunc
+	// work counts what Start started, which Retire waits for.
+	work       sync.WaitGroup
 	reconciler *reconcile.Reconciler
 	ready      atomic.Bool
 	log        *slog.Logger
@@ -261,6 +263,13 @@ func build(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, t
 		Horizon: h.horizon, Gate: h.Gate,
 	})
 	m.Reg.MustRegister(h.Syncer)
+	defer func() {
+		if err != nil {
+			// A failed build must not leave its collector behind: the next
+			// build (a reload's rollback) registers its own.
+			m.Reg.Unregister(h.Syncer)
+		}
+	}()
 	// The bridge's SPV marker (internal/bridgetrust): honored on POST
 	// /submit only, never on catch-up or replay, which call Submit.
 	trust, err := bridgetrust.Load(cfg.TrustBridgeVerify, cfg.BridgeMarkerKeyFile)
@@ -380,7 +389,7 @@ func (h *Host) Checkpoint(ctx context.Context, name string, blobs bool) (store.C
 func (h *Host) Start(ctx context.Context) {
 	ctx, h.stop = context.WithCancel(ctx)
 	h.Probe(ctx)
-	go func() {
+	h.spawn(func() {
 		t := time.NewTicker(10 * time.Second)
 		defer t.Stop()
 		for {
@@ -391,18 +400,18 @@ func (h *Host) Start(ctx context.Context) {
 				h.Probe(ctx)
 			}
 		}
-	}()
-	go h.reconciler.Run(ctx)
-	go h.Store.RunRetention(ctx, h.Tracker, h.cfg.RetentionBlocks, h.cfg.RetentionEvery, h.log)
-	go h.Store.RunPrune(ctx, h.pruneOptions(false), h.cfg.AnytxPruneEvery, h.log)
+	})
+	h.spawn(func() { h.reconciler.Run(ctx) })
+	h.spawn(func() { h.Store.RunRetention(ctx, h.Tracker, h.cfg.RetentionBlocks, h.cfg.RetentionEvery, h.log) })
+	h.spawn(func() { h.Store.RunPrune(ctx, h.pruneOptions(false), h.cfg.AnytxPruneEvery, h.log) })
 	if len(h.cfg.GASPPeers) > 0 {
-		go h.Syncer.Run(ctx)
+		h.spawn(func() { h.Syncer.Run(ctx) })
 		if h.cfg.GASPShedURL != "" {
 			w := &catchup.ShedWatch{URL: h.cfg.GASPShedURL, Every: 10 * time.Second, Log: h.log}
-			go w.Run(ctx, h.Syncer.Trigger)
+			h.spawn(func() { w.Run(ctx, h.Syncer.Trigger) })
 		}
 		if h.Gate != nil {
-			go h.Gate.Run(ctx)
+			h.spawn(func() { h.Gate.Run(ctx) })
 		}
 	}
 }
@@ -433,6 +442,15 @@ func (h *Host) Reconcile(ctx context.Context) error { return h.reconciler.Once(c
 // Ready reports the last readiness probe.
 func (h *Host) Ready() bool { return h.ready.Load() }
 
+// spawn runs fn as part of what Start started, which Retire waits for.
+func (h *Host) spawn(fn func()) {
+	h.work.Add(1)
+	go func() {
+		defer h.work.Done()
+		fn()
+	}()
+}
+
 // Config is the configuration the host was built on.
 func (h *Host) Config() *config.Config { return h.cfg }
 
@@ -446,7 +464,17 @@ func (h *Host) Retire(wait time.Duration) bool {
 		h.stop()
 	}
 	ok := h.bg.Stop(wait)
+	// What Start started (retention, prune, reconcile, catch-up) works on
+	// the storage the next host shares: wait for it, within the same bound.
+	done := make(chan struct{})
+	go func() { h.work.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(wait):
+		ok = false
+	}
 	h.Metrics.Reg.Unregister(h.Syncer)
+	h.ready.Store(false)
 	return ok
 }
 

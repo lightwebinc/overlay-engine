@@ -50,8 +50,9 @@ type Reloader struct {
 	// base is the process's context; each host runs under a child of it.
 	base context.Context
 
-	mu  sync.Mutex // one reload at a time
-	cur atomic.Pointer[Host]
+	mu     sync.Mutex // one reload at a time, and Close
+	closed bool
+	cur    atomic.Pointer[Host]
 	// handler is what the listener serves: the current host's.
 	handler atomic.Pointer[http.Handler]
 	// wire is called with each host built, before it serves, to give it
@@ -102,8 +103,14 @@ func (r *Reloader) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	(*r.handler.Load()).ServeHTTP(w, req)
 }
 
-// Close stops the current host and releases the storage.
-func (r *Reloader) Close(ctx context.Context) error { return r.cur.Load().Close(ctx) }
+// Close stops the current host and releases the storage. It waits for a
+// reload in progress, and a reload after it is refused.
+func (r *Reloader) Close(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+	return r.cur.Load().Close(ctx)
+}
 
 // Reload reads the settings again and, if the topics or the modules'
 // settings changed, builds and serves the next host.
@@ -111,6 +118,9 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var res ReloadResult
+	if r.closed {
+		return res, errors.New("the host is stopping")
+	}
 	old := r.cur.Load()
 	get, err := r.src.Read()
 	if err != nil {
@@ -141,6 +151,8 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 
 	t0 := time.Now()
 	release := old.Pipeline.Hold()
+	defer release() // on every path, a panic included; releasing twice is safe
+	wasReady := old.Ready()
 	if !old.Retire(10 * time.Second) {
 		r.log.Warn("reload: a module's background work did not stop within 10 s; building the next host anyway")
 	}
@@ -149,6 +161,10 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 		r.log.Error("RELOAD FAILED: the next host did not build; serving the previous settings again", "err", err)
 		prev, perr := build(old.cfg, old.getenv, old.Metrics, old.Tracker, old.Store, r.log)
 		if perr != nil {
+			// The old host is retired: its pipeline answers 503 and it is
+			// not ready, so its bridge holds and retries rather than
+			// admitting into modules that have stopped.
+			old.Pipeline.Retire()
 			release()
 			r.count("error")
 			r.log.Error("RELOAD FAILED TWICE: the previous settings did not build either; this host admits nothing until it restarts",
@@ -160,6 +176,10 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 	}
 	h.version = old.version
 	h.Metrics.PresetTopics(h.cfg.Topics)
+	h.Metrics.ForgetTopics(res.Removed)
+	// Ready as the old host was until the next host's first probe (Start),
+	// so a reload does not flap /readyz.
+	h.ready.Store(wasReady)
 	r.serve(h)
 	old.Pipeline.Retire()
 	release()

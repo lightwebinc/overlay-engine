@@ -375,6 +375,17 @@ func New(topics []string) *Metrics {
 	return m
 }
 
+// ForgetTopics removes the per-topic series of topics a reload dropped, so
+// /metrics stops reporting topics the host no longer carries.
+func (m *Metrics) ForgetTopics(topics []string) {
+	for _, t := range topics {
+		m.TopicSubmits.DeleteLabelValues(t)
+		m.Admissions.DeleteLabelValues(t)
+		m.TopicFailures.DeleteLabelValues(t)
+		m.Duplicates.DeleteLabelValues(t)
+	}
+}
+
 // PresetTopics creates the per-topic series of every carried topic: at
 // start, and for a topic a reload adds.
 func (m *Metrics) PresetTopics(topics []string) {

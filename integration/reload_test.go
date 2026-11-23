@@ -225,4 +225,18 @@ func TestReloadUnderLoad(t *testing.T) {
 			t.Errorf("submission %d answered %d", i, c)
 		}
 	}
+	// Each of the four was admitted exactly once, through the reload: two
+	// outputs each, nothing lost, nothing twice.
+	r := &rig{t: t, srv: srv}
+	if got := len(r.lookup(`{"all":true}`).Outputs); got != 8 {
+		t.Fatalf("%d outputs answered after the reload, want 8", got)
+	}
+	// The pipeline the reload replaced answers 503 at its door; the server
+	// now serves the next host.
+	if rl.Host() == h {
+		t.Fatal("the reload did not serve the next host")
+	}
+	if code, _ := r.submit("tm_c", four[0]); code != 200 {
+		t.Fatalf("the topic the reload added: %d", code)
+	}
 }
