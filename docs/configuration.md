@@ -121,10 +121,12 @@ ask needs `ttl_seconds` (1 s up to the maximum), and the host keeps at most
 `OVERLAY_TOPICS_DYNAMIC_MAX`. A body with a field the route does not know is
 refused, so a misspelled lifetime never means "forever". An ask is kept only
 if the host's settings with it load; if the reload it shares then fails or
-rolls back (a topic no module claims), it is taken back, its previous version
-restored, and answered with the error, while the host goes on serving what it
-did. An ask made in the same second shares that reload and is taken back too:
-it asks again.
+rolls back (a topic no module claims), it is dropped (a refresh that fails
+withdraws the ask; it never falls back to an earlier version) and answered
+with the error, while the host goes on serving what it did. An ask made in
+the same second shares that reload and is dropped too: it asks again. A caller
+that stops waiting does not change the outcome. Asks the host's bounds no
+longer allow when it starts are left out and logged.
 
 ## Responses
 

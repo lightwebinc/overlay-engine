@@ -69,27 +69,26 @@ func TestDynamic(t *testing.T) {
 	if _, err := d.Put(entry("third", time.Minute, "OVERLAY_TOPICS", "tm_3b")); err != nil {
 		t.Fatalf("a refresh at the cap: %v", err)
 	}
-	// Undo puts the previous version back, unless the id changed since.
-	e1 := entry("undo", time.Minute, "OVERLAY_TOPICS", "tm_u1")
+	// Drop removes the version it stored, never an earlier one, and leaves
+	// a later version of the id standing.
+	e1 := entry("drop", time.Minute, "OVERLAY_TOPICS", "tm_u1")
 	_, _ = d.Delete("dup")
 	if _, err := d.Put(e1); err != nil {
 		t.Fatal(err)
 	}
-	e2 := entry("undo", time.Minute, "OVERLAY_TOPICS", "tm_u2")
+	e2 := entry("drop", time.Minute, "OVERLAY_TOPICS", "tm_u2")
 	e2.Updated = e1.Updated.Add(time.Millisecond)
-	prev, err := d.Put(e2)
-	if err != nil || prev == nil {
-		t.Fatalf("replace: %v %v", prev, err)
+	if _, err := d.Put(e2); err != nil {
+		t.Fatal(err)
 	}
-	if err := d.Undo(e2, prev); err != nil || !strings.Contains(d.Layer(get)("OVERLAY_TOPICS"), "tm_u1") {
-		t.Fatalf("undo did not put the previous version back: %v %q", err, d.Layer(get)("OVERLAY_TOPICS"))
+	if ok, err := d.Drop(e1); ok || err != nil || !strings.Contains(d.Layer(get)("OVERLAY_TOPICS"), "tm_u2") {
+		t.Fatalf("a drop of a version no longer held changed something: %v %v", ok, err)
 	}
-	if err := d.Undo(e2, nil); err != nil || !strings.Contains(d.Layer(get)("OVERLAY_TOPICS"), "tm_u1") {
-		t.Fatal("undo of a version no longer held changed something")
+	if ok, err := d.Drop(e2); !ok || err != nil || strings.Contains(d.Layer(get)("OVERLAY_TOPICS"), "tm_u") {
+		t.Fatalf("drop: %v %v %q", ok, err, d.Layer(get)("OVERLAY_TOPICS"))
 	}
 	// Expiry.
 	short := entry("short", time.Minute, "OVERLAY_TOPICS", "tm_short")
-	_, _ = d.Delete("undo")
 	if _, err := d.Put(short); err != nil {
 		t.Fatal(err)
 	}

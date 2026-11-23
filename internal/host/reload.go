@@ -383,18 +383,38 @@ func (r *Reloader) Put(ctx context.Context, ask httpapi.TopicsAsk) (any, error) 
 	if _, err := config.LoadFrom(r.dyn.LayerWith(e, get)); err != nil {
 		return nil, fmt.Errorf("the host's settings with this ask do not load, so it was not kept: %w", err)
 	}
-	prev, err := r.dyn.Put(e)
-	if err != nil {
+	if _, err := r.dyn.Put(e); err != nil {
 		return nil, err
 	}
-	res, err := r.ReloadSoon(context.WithoutCancel(ctx))
-	if err != nil || res.RolledBack {
-		if uerr := r.dyn.Undo(e, prev); uerr != nil {
-			err = errors.Join(err, uerr)
-		}
-		return TopicsResult{Reload: res}, fmt.Errorf("the host's settings with this ask did not build, so it was taken back: %w", err)
+	// Judged apart from the caller: a caller who stops waiting cannot leave
+	// a failed ask behind, and a reload that hangs cannot hold the caller.
+	type outcome struct {
+		res TopicsResult
+		err error
 	}
-	return TopicsResult{Entry: &e, Reload: res}, nil
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := r.ReloadSoon(context.Background())
+		if err == nil && !res.RolledBack {
+			done <- outcome{TopicsResult{Entry: &e, Reload: res}, nil}
+			return
+		}
+		// Failed: the ask is dropped (never an earlier version, which may
+		// be the one that failed), and a reload brings what is served back
+		// to the file.
+		if dropped, derr := r.dyn.Drop(e); derr != nil {
+			err = errors.Join(err, derr)
+		} else if dropped {
+			go func() { _, _ = r.ReloadSoon(context.Background()) }()
+		}
+		done <- outcome{TopicsResult{Reload: res}, fmt.Errorf("the host's settings with this ask did not build, so it was dropped: %w", err)}
+	}()
+	select {
+	case o := <-done:
+		return o.res, o.err
+	case <-ctx.Done():
+		return nil, fmt.Errorf("stopped waiting; the ask is kept if the host builds with it: %w", ctx.Err())
+	}
 }
 
 // Delete withdraws an ask and answers once the reload is done (DELETE

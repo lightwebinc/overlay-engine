@@ -86,9 +86,13 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	dyn, err := config.OpenDynamic(pre.DynamicFile, pre.Dynamic)
+	dyn, dropped, err := config.OpenDynamicDropped(pre.DynamicFile, pre.Dynamic)
 	if err != nil {
 		return err
+	}
+	if len(dropped) > 0 {
+		log.Warn("dynamic topics: asks left out at start (outside the host's bounds, or past OVERLAY_TOPICS_DYNAMIC_MAX); the file loses them at its next write",
+			"ids", dropped)
 	}
 	get = dyn.Layer(get)
 	cfg, err := config.LoadFrom(get)

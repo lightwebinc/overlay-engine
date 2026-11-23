@@ -67,19 +67,26 @@ var dynID = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 // host with no dynamic topics: nil, which every method takes. An entry the
 // host's bounds no longer allow is left out, never a host that will not start.
 func OpenDynamic(path string, opt DynamicOptions) (*Dynamic, error) {
+	d, _, err := OpenDynamicDropped(path, opt)
+	return d, err
+}
+
+// OpenDynamicDropped is OpenDynamic, also answering the ids of the entries it
+// left out (out of the host's bounds, or past its count), for the host to log.
+func OpenDynamicDropped(path string, opt DynamicOptions) (*Dynamic, []string, error) {
 	if path == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if !filepath.IsAbs(path) {
-		return nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE %q must be an absolute path", path)
+		return nil, nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE %q must be an absolute path", path)
 	}
 	d := &Dynamic{path: path, opt: opt, ents: map[string]DynamicEntry{}}
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return d, nil
+		return d, nil, nil
 	case err != nil:
-		return nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE: %v", err)
+		return nil, nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE: %v", err)
 	}
 	var f struct {
 		Entries []DynamicEntry `json:"entries"`
@@ -87,17 +94,21 @@ func OpenDynamic(path string, opt DynamicOptions) (*Dynamic, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&f); err != nil {
-		return nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE %s: %v", path, err)
+		return nil, nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE %s: %v", path, err)
 	}
+	sort.Slice(f.Entries, func(i, j int) bool { return f.Entries[i].ID < f.Entries[j].ID })
+	var dropped []string
 	for _, e := range f.Entries {
 		if _, dup := d.ents[e.ID]; dup {
-			return nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE %s: entry %s twice", path, e.ID)
+			return nil, nil, errf("OVERLAY_TOPICS_DYNAMIC_FILE %s: entry %s twice", path, e.ID)
 		}
-		if d.validate(e) == nil {
-			d.ents[e.ID] = e
+		if d.validate(e) != nil || len(d.ents) >= opt.Max {
+			dropped = append(dropped, e.ID)
+			continue
 		}
+		d.ents[e.ID] = e
 	}
-	return d, nil
+	return d, dropped, nil
 }
 
 func (d *Dynamic) validate(e DynamicEntry) error {
@@ -169,20 +180,25 @@ func (d *Dynamic) Put(e DynamicEntry) (prev *DynamicEntry, err error) {
 	return prev, nil
 }
 
-// Undo takes back the Put that stored e, putting back prev (nil: none), but
-// only if e is still what the id holds: a later Put of the id stands.
-func (d *Dynamic) Undo(e DynamicEntry, prev *DynamicEntry) error {
+// Drop removes the entry e stored, if the id still holds it (a later Put of
+// the id stands), and reports whether it did. A failed ask is dropped, never
+// rolled back to an earlier version: that version may be the one that failed.
+func (d *Dynamic) Drop(e DynamicEntry) (bool, error) {
 	if d == nil {
-		return nil
+		return false, nil
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	cur, ok := d.ents[e.ID]
 	if !ok || !cur.Updated.Equal(e.Updated) {
-		return nil
+		return false, nil
 	}
-	d.restoreLocked(e.ID, prev)
-	return d.write()
+	delete(d.ents, e.ID)
+	if err := d.write(); err != nil {
+		d.ents[e.ID] = cur
+		return false, err
+	}
+	return true, nil
 }
 
 func (d *Dynamic) restoreLocked(id string, prev *DynamicEntry) {
