@@ -145,7 +145,7 @@ func TestDynamicTopics(t *testing.T) {
 		t.Fatalf("withdraw app-d: %v", err)
 	}
 	// An ask that does not build is withdrawn, and the rest stays served.
-	if code, body := ask(r, `{"id":"orphan","settings":{"OVERLAY_ANYTX_TOPICS":["tm_a"],"OVERLAY_TOPICS":["tm_orphan"]},"ttl_seconds":60}`); code != 400 || !strings.Contains(body, "taken back") {
+	if code, body := ask(r, `{"id":"orphan","settings":{"OVERLAY_ANYTX_TOPICS":["tm_a"],"OVERLAY_TOPICS":["tm_orphan"]},"ttl_seconds":60}`); code != 400 || !strings.Contains(body, "dropped") {
 		t.Fatalf("an ask that does not build: %d %s", code, body)
 	}
 	_, lst := r.get("/admin/topics")
