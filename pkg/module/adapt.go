@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
@@ -325,15 +326,46 @@ func (m *hostMetrics) Preset(name string, labels map[string]string) {
 	m.counter(name, labels)
 }
 
+// Gauge binds name to fn. A gauge is registered once per registry and reads
+// the function bound last, so a module built again by a reload (host
+// Reloader) reports its new instance rather than the one it replaced.
 func (m *hostMetrics) Gauge(name string, fn func() float64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.gauges[name] || m.reg == nil {
 		return
 	}
-	g := prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: name, Help: "Module gauge " + name + "."}, fn)
+	key := gaugeKey{m.reg, name}
+	gaugesMu.Lock()
+	defer gaugesMu.Unlock()
+	if b, ok := bound[key]; ok {
+		b.fn.Store(&fn)
+		m.gauges[name] = true
+		return
+	}
+	b := &boundGauge{}
+	b.fn.Store(&fn)
+	g := prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: name, Help: "Module gauge " + name + "."}, func() float64 { return (*b.fn.Load())() })
 	if err := m.reg.Register(g); err != nil {
 		return
 	}
+	bound[key] = b
 	m.gauges[name] = true
 }
+
+// gaugeKey is one gauge of one registry.
+type gaugeKey struct {
+	reg  prometheus.Registerer
+	name string
+}
+
+// boundGauge is a registered gauge's function, which a later Gauge of the
+// same name on the same registry replaces.
+type boundGauge struct {
+	fn atomic.Pointer[func() float64]
+}
+
+var (
+	gaugesMu sync.Mutex
+	bound    = map[gaugeKey]*boundGauge{}
+)

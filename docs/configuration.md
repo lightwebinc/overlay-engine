@@ -1,11 +1,13 @@
 # Configuration
 
-All configuration is environment variables, read once at start. Names match
-the TypeScript host's (`OVERLAY_*`) where the meaning is the same. A malformed
-value stops the host with exit status 2 before the port opens.
+All configuration is environment variables, read at start. Names match the
+TypeScript host's (`OVERLAY_*`) where the meaning is the same. A malformed
+value stops the host with exit status 2 before the port opens. The topic
+settings can be read again without a restart ([Reload](#reload)).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `OVERLAY_ENV_FILE` | unset | A file of `KEY=VALUE` lines laid over the environment, read at start and at every [reload](#reload). Point it at the unit's EnvironmentFile. |
 | `OVERLAY_TOPICS` | required | Topics carried, comma list. No empty or repeated entry. |
 | `OVERLAY_MODULES` | `anytx` | Compiled-in modules to mount, in order. Every carried topic must be managed by exactly one. |
 | `OVERLAY_ANYTX_TOPICS` | all carried | Topics the `anytx` reference module manages, when another module manages the rest. |
@@ -54,6 +56,38 @@ value stops the host with exit status 2 before the port opens.
 | `OVERLAY_CATCHUP_HOLD_MAX_SECONDS` | `300` | Longest hold (1 to 86400). Past it catch-up runs under pressure until the pressure ends, so it never starves; keep it under the 15 min of `OverlayEngineCatchUpFailing`. |
 | `OVERLAY_CATCHUP_HOLD_POLL_MS` | `1000` | How often the hold reads the bridge (100 to 60000). An unreadable bridge holds nothing. |
 
+## Reload
+
+`SIGHUP` (`systemctl reload` with `ExecReload=/bin/kill -HUP $MAINPID`) or
+`POST /admin/reload` (loopback only) reads `OVERLAY_ENV_FILE` again. When the
+topics, the modules, or a setting a module reads (`BLOGS_STREAMS`,
+`BSTORE_*` ...) changed, the host builds its next topic layer on the same
+open store and serves it, with no restart: the process, its port, the store
+and the bridge in front stay up, and a bridge run with `-topics-from engine`
+follows within its next ask (`GET /listTopicManagers`).
+
+1. The old layer's admissions are held and its work stopped (each module's
+   rows journal closes).
+2. The next layer is built and its modules restore their indexes, as at a
+   start.
+3. It is served; an admission that waited at the old layer's door answers
+   503 with `Retry-After: 1` and its sender sends it again; the hold ends.
+
+Admissions wait for steps 1 and 2: a module restore, the time a start pays
+for it, logged as `held_ms` and exported as `overlay_go_reload_held_seconds`.
+Lookups go on answering meanwhile. A next layer that does not build (a topic
+no module claims, say) is not served: the previous settings are built again
+and serve, and the reload answers the error (`overlay_go_reloads_total`
+`rolled_back`). Settings other than `OVERLAY_TOPICS`, `OVERLAY_MODULES`, the
+modules' own settings, `OVERLAY_ANYTX_KEEP_TOPICS` and the state directories
+apply at a restart only; a reload names the ones that changed and leaves them
+as they run.
+
+A line removed from the file is a setting removed, even though the unit's
+environment still holds the value it started with. Without
+`OVERLAY_ENV_FILE` a reload reads the unchanging environment and changes
+nothing.
+
 ## Responses
 
 | Route | Status | When |
@@ -65,6 +99,8 @@ value stops the host with exit status 2 before the port opens.
 | | 500 | Anything else from the engine or storage |
 | `POST /lookup` | 200 | `{type: "output-list", outputs: [{beef: [bytes], outputIndex}]}` (BEEF as a JSON byte array, as the TypeScript engine sends it) or `{type: "freeform", result}` |
 | | 400 / 413 | Malformed question, unknown service, lookup error / question over 64 KiB |
+| `GET /listTopicManagers` | 200 | The carried topic managers, `{topic: {name, shortDescription, iconURL, version, informationURL}}`, as overlay-express answers; with an `ETag`, and 304 to a matching `If-None-Match` |
+| `POST /admin/reload` | 200 | From loopback: `{changed, added, removed, modules, restart, held_ms}`; 409 with `{error, result}` when the settings do not load or the next layer did not build (`result.rolled_back`) |
 | `POST /admin/checkpoint` | 200 | `{"name": "<one path component>", "blobs": true}` from loopback (`blobs` defaults to true): the manifest with its `dir`, written under `OVERLAY_STORE_BACKUP_DIR` (`pause_ms`: admissions held) |
 | | 403 / 400 / 500 | Not loopback / no name or a malformed body / the checkpoint failed (a name that is not one path component included) |
 | `POST /admin/gc` | 200 | `{"dry_run": bool, "rowless": bool}` from loopback: what `store gc` found and removed, per class |

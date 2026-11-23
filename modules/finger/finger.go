@@ -11,7 +11,6 @@
 package finger
 
 import (
-	"os"
 	"runtime/debug"
 
 	fingermod "github.com/lightwebinc/bfinger/module"
@@ -37,7 +36,7 @@ func init() {
 
 // New builds the module from the environment.
 func New(h module.Host) (module.Module, error) {
-	m, err := fingermod.New(h.Contract(), os.Getenv)
+	m, err := fingermod.New(h.Contract(), h.Env())
 	if err != nil {
 		return module.Module{}, err
 	}

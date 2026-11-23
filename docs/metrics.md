@@ -67,6 +67,8 @@ the counters):
 | `overlay_go_reconcile_heights_total` | `result` = ok, unknown, error | `ReconcileMerkleRoot` calls (unknown: the header store lacks that height) |
 | `overlay_go_reconcile_tip_height` | | Highest tip reconciled |
 | `overlay_go_ready` | | 1 while storage and the chain tracker answer |
+| `overlay_go_reloads_total` | `result` | reloads of the topic settings ([configuration.md](configuration.md#reload)): `ok`, `unchanged`, `rolled_back` (the next layer did not build; the previous settings serve), `error` (the settings did not load) |
+| `overlay_go_reload_held_seconds` | | how long the last reload that changed something held admissions |
 | `overlay_go_build_info` | `version`, `engine`, `engine_version`, `go_sdk`, `bridge_spv`, `sig_verifier` | Always 1; `sig_verifier` is `OVERLAY_SIG_VERIFIER` (decred or sdk) |
 
 ## Storage

@@ -18,7 +18,6 @@ package borg
 
 import (
 	"context"
-	"os"
 	"runtime/debug"
 
 	borgmod "github.com/lightwebinc/borg/module"
@@ -45,7 +44,7 @@ func init() {
 // New builds the module from the environment and starts its terms route
 // and background tick.
 func New(h module.Host) (module.Module, error) {
-	m, err := borgmod.New(h.Contract(), os.Getenv)
+	m, err := borgmod.New(h.Contract(), h.Env())
 	if err != nil {
 		return module.Module{}, err
 	}

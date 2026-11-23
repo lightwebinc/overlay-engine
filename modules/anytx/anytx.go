@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,7 +46,7 @@ func init() { module.Register(Name, New) }
 // New builds the module for a host.
 func New(h module.Host) (module.Module, error) {
 	topics := h.Topics
-	if v := strings.TrimSpace(os.Getenv("OVERLAY_ANYTX_TOPICS")); v != "" {
+	if v := strings.TrimSpace(h.Env()("OVERLAY_ANYTX_TOPICS")); v != "" {
 		topics = nil
 		for _, t := range strings.Split(v, ",") {
 			if t = strings.TrimSpace(t); t == "" {

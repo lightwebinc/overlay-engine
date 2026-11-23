@@ -14,7 +14,6 @@ package blogs
 
 import (
 	"context"
-	"os"
 	"runtime/debug"
 
 	blogsmod "github.com/lightwebinc/blogs/module"
@@ -41,7 +40,7 @@ func init() {
 // New builds the module from the environment and starts its background
 // tick.
 func New(h module.Host) (module.Module, error) {
-	m, err := blogsmod.New(h.Contract(), os.Getenv)
+	m, err := blogsmod.New(h.Contract(), h.Env())
 	if err != nil {
 		return module.Module{}, err
 	}

@@ -4,10 +4,16 @@
 //	POST /submit   BRC-22: body = BEEF bytes, header x-topics (and the bridge's
 //	               SPV marker, internal/bridgetrust); answers the BARE STEAK map
 //	POST /lookup   BRC-24: {service, query}; answers {type, outputs:[{beef:[bytes], outputIndex}]}
+//	GET  /listTopicManagers
+//	               the topic managers this host carries, name to metadata, as
+//	               overlay-express answers it; with an ETag (a matching
+//	               If-None-Match answers 304). overlay-bridge -topics-from
+//	               engine follows it.
 //	GET  /healthz  liveness
 //	GET  /readyz   storage and the chain tracker both answer
 //	GET  /metrics  Prometheus
 //
+//	POST /admin/reload      read the topic settings again (host Reloader)
 //	POST /admin/checkpoint  store backup: the index, the modules' state, the blobs
 //	POST /admin/gc          store gc (blobs and metas no row refers to)
 //	POST /admin/prune       the anytx retention, now
@@ -23,6 +29,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -97,6 +105,12 @@ type Deps struct {
 	// GASP mounts the GASP peer routes (internal/catchup Server); nil leaves
 	// them unserved.
 	GASP interface{ Register(mux *http.ServeMux) }
+	// Reload reads the host's topic settings again and rebuilds the host on
+	// them (host Reloader); nil leaves POST /admin/reload unserved.
+	Reload func(ctx context.Context) (any, error)
+	// TopicManagers lists the carried topic managers (the engine's
+	// ListTopicManagers); nil leaves GET /listTopicManagers unserved.
+	TopicManagers func() map[string]*overlay.MetaData
 	// Trust judges overlay-bridge's SPV marker on POST /submit; nil is
 	// trust off (a marker counts as disabled and the object is verified in
 	// full).
@@ -121,6 +135,22 @@ func Handler(d Deps) http.Handler {
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Metrics.Reg, promhttp.HandlerOpts{}))
 	mux.HandleFunc("POST /submit", func(w http.ResponseWriter, r *http.Request) { submit(d, carried, w, r) })
 	mux.HandleFunc("POST /lookup", func(w http.ResponseWriter, r *http.Request) { lookupRoute(d, w, r) })
+	if d.TopicManagers != nil {
+		mux.HandleFunc("GET /listTopicManagers", func(w http.ResponseWriter, r *http.Request) { listTopicManagers(d, w, r) })
+	}
+	if d.Reload != nil {
+		mux.HandleFunc("POST /admin/reload", func(w http.ResponseWriter, r *http.Request) {
+			if !local(w, r) {
+				return
+			}
+			res, err := d.Reload(r.Context())
+			if err != nil {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "result": res})
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+		})
+	}
 	if d.Checkpoint != nil {
 		mux.HandleFunc("POST /admin/checkpoint", func(w http.ResponseWriter, r *http.Request) { checkpointRoute(d, w, r) })
 	}
@@ -516,4 +546,34 @@ func statsRoute(d Deps, w http.ResponseWriter, r *http.Request) {
 	files := r.URL.Query().Get("files") == "1"
 	res, err := d.Stats(r.Context(), files)
 	adminAnswer(d, w, "stats", res, true, err)
+}
+
+// listTopicManagers answers the carried topic managers as overlay-express
+// does: a JSON object of topic name to metadata. A manager with no metadata
+// is answered with its name. The ETag is a hash of the body, so a follower
+// asking again with it costs a 304 until the list changes.
+func listTopicManagers(d Deps, w http.ResponseWriter, r *http.Request) {
+	list := d.TopicManagers()
+	out := make(map[string]*overlay.MetaData, len(list))
+	for name, md := range list {
+		if md == nil {
+			md = &overlay.MetaData{Name: name}
+		}
+		out[name] = md
+	}
+	body, err := json.Marshal(out) // map keys sorted: the same list, the same bytes
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	sum := sha256.Sum256(body)
+	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "no-cache")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(body)
 }

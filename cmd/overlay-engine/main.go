@@ -7,7 +7,8 @@
 // It never propagates: no advertiser, no SHIP/SLAP trackers, no broadcaster
 // (ruling D3: the fabric is the propagation).
 //
-//	overlay-engine                 run the host (configuration from the environment)
+//	overlay-engine                 run the host (configuration from the environment and
+//	                               OVERLAY_ENV_FILE; SIGHUP reads the topic settings again)
 //	overlay-engine store <cmd>     inspect, back up or maintain a store (see store.go)
 //	overlay-engine version
 package main
@@ -70,7 +71,11 @@ func main() {
 }
 
 func run(log *slog.Logger) error {
-	cfg, err := config.Load()
+	src, get, err := config.NewSource()
+	if err != nil {
+		return err
+	}
+	cfg, err := config.LoadFrom(get)
 	if err != nil {
 		return err
 	}
@@ -86,14 +91,15 @@ func run(log *slog.Logger) error {
 		startPprof(ctx, cfg.PprofListen, log)
 	}
 
-	h, err := host.New(ctx, cfg, Version, log)
+	h, err := host.NewFrom(ctx, cfg, get, Version, log)
 	if err != nil {
 		return err
 	}
+	rl := host.NewReloader(ctx, h, src, Version, log, nil)
 	defer func() {
 		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = h.Close(cctx)
+		_ = rl.Close(cctx)
 	}()
 	log.Info("engine built: ordinary path, no advertiser, verifier overlay-bridge pkg/spv",
 		"network", cfg.Network, "finality", cfg.Finality, "index", cfg.IndexURL, "blobs", cfg.BlobsURL,
@@ -109,11 +115,33 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              net.JoinHostPort(cfg.Listen, strconv.Itoa(cfg.Port)),
-		Handler:           h.Handler,
+		Handler:           rl,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
+	// SIGHUP reads the topic settings again: a topic added to or dropped
+	// from OVERLAY_ENV_FILE is served without a restart (host Reloader).
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	if src.File() == "" {
+		log.Info("OVERLAY_ENV_FILE is not set: a reload reads the process environment, which does not change, so it changes nothing")
+	} else {
+		log.Info("topic settings reload on SIGHUP or POST /admin/reload", "file", src.File())
+	}
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-hup:
+				if _, err := rl.Reload(ctx); err != nil {
+					log.Error("reload", "err", err)
+				}
+			}
+		}
+	}()
 	log.Info("listening", "addr", srv.Addr, "ready", h.Ready())
 	select {
 	case err := <-errCh:
