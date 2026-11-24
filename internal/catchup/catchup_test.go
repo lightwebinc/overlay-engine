@@ -20,11 +20,11 @@ import (
 )
 
 func TestPolicy(t *testing.T) {
-	g, replay := Topics([]string{"tm_log_lab_x", "tm_bsecret_lab_y", "tm_finger", "tm_bstore_a", "tm_bstoreblob_a", "tm_borg_h", "tm_bchat_w", "tm_bbox_o", "tm_lab_a"})
+	g, replay := Topics([]string{"tm_log_lab_x", "tm_bsecret_lab_y", "tm_finger", "tm_bstore_a", "tm_bstoreblob_a", "tm_borg_h", "tm_bchat_w", "tm_bweb_s", "tm_bbox_o", "tm_lab_a"})
 	if strings.Join(g, ",") != "tm_log_lab_x,tm_finger,tm_bbox_o,tm_lab_a" {
 		t.Fatalf("GASP topics: %v", g)
 	}
-	if len(replay) != 5 || replay["tm_bsecret_lab_y"] != "bsecret spec section 11.6" || replay["tm_bstoreblob_a"] != "bstore spec section 12.6" {
+	if len(replay) != 6 || replay["tm_bweb_s"] != "bweb spec section 8" || replay["tm_bsecret_lab_y"] != "bsecret spec section 11.6" || replay["tm_bstoreblob_a"] != "bstore spec section 12.6" {
 		t.Fatalf("replay-only: %v", replay)
 	}
 }

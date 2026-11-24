@@ -39,6 +39,7 @@ import (
 	_ "github.com/lightwebinc/overlay-engine/modules/borg"
 	_ "github.com/lightwebinc/overlay-engine/modules/bsecret"
 	_ "github.com/lightwebinc/overlay-engine/modules/bstore"
+	_ "github.com/lightwebinc/overlay-engine/modules/bweb"
 	_ "github.com/lightwebinc/overlay-engine/modules/finger"
 )
 

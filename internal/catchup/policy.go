@@ -17,6 +17,7 @@ var replayOnly = []struct{ prefix, rule string }{
 	{"tm_bstoreblob_", "bstore spec section 12.6"},
 	{"tm_borg_", "borg spec section 11.6"},
 	{"tm_bchat_", "bchat spec section 11.6"},
+	{"tm_bweb_", "bweb spec section 8"},
 }
 
 // ReplayOnly reports whether a topic is caught up by its application's own

@@ -21,7 +21,7 @@ bfinger's (`modules/finger`, from `github.com/lightwebinc/bfinger/module`),
 bbox's (`modules/bbox`, from `github.com/lightwebinc/bbox/module`),
 borg's (`modules/borg`, from `github.com/lightwebinc/borg/module`) and
 bchat's (`modules/bchat`, from `github.com/lightwebinc/bchat/module`),
-mounted together with `OVERLAY_MODULES=anytx,bbox,bchat,blogs,borg,bsecret,bstore,finger`
+mounted together with `OVERLAY_MODULES=anytx,bbox,bchat,blogs,borg,bsecret,bstore,bweb,finger`
 ([docs/modules.md](docs/modules.md)). Catch-up: GASP between hosts, pulling
 what a host missed from `OVERLAY_GASP_PEERS` every interval and serving the
 two peer routes, on every topic but the replay-only chains
@@ -45,7 +45,7 @@ make integration      # the whole host end to end, file-backed store, no daemon
 
 ## Private modules
 
-Some modules the host mounts live in private repositories (today bchat).
+Some modules the host mounts live in private repositories (today bchat, bstore and bweb).
 Nothing of theirs is copied here; `go` fetches them from GitHub.
 
 - Locally: your own git credentials for github.com (for example
