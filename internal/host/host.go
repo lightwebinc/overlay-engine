@@ -66,7 +66,8 @@ type Host struct {
 	// onTopics serves /admin/topics.
 	onReload atomic.Pointer[func(context.Context) (any, error)]
 	onTopics atomic.Pointer[httpapi.TopicsAdmin]
-	bg       *module.Background
+	// insts are the module instances mounted; a reload may keep some.
+	insts []*module.Instance
 	// stop ends what Start started; nil before Start.
 	stop context.CancelFunc
 	// work counts what Start started, which Retire waits for.
@@ -114,47 +115,55 @@ func NewFrom(ctx context.Context, cfg *config.Config, getenv func(string) string
 	return h, nil
 }
 
-func build(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, trk *tracker.Bridge, st *store.Store, log *slog.Logger) (_ *Host, err error) {
-	// A host that fails to build stops what its modules started before
-	// the caller closes the storage.
-	bg := module.NewBackground()
+func build(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, trk *tracker.Bridge, st *store.Store, log *slog.Logger) (*Host, error) {
+	return buildReusing(cfg, getenv, m, trk, st, log, nil)
+}
+
+// buildReusing builds a host, keeping the module instances in keep (by name)
+// as they are: their managers, their lookups with their live indexes, and
+// their background work. Only the other modules are built and restored. A
+// host that fails to build stops what it built, never what it was handed.
+func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, trk *tracker.Bridge, st *store.Store, log *slog.Logger, keep map[string]*module.Instance) (_ *Host, err error) {
+	mh := module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log, Getenv: getenv}
+	insts := make([]*module.Instance, 0, len(cfg.Modules))
 	defer func() {
 		if err != nil {
-			bg.Stop(10 * time.Second)
+			for _, inst := range insts {
+				if inst.Fresh {
+					inst.BG.Stop(10 * time.Second)
+				}
+			}
 		}
 	}()
-	// Every setting a module reads is noted with its value, so a reload
-	// knows when one changed.
-	var readMu sync.Mutex
-	read := map[string]string{}
-	building := true
-	recording := func(k string) string {
-		v := getenv(k)
-		readMu.Lock()
-		if building {
-			read[k] = v
+	for _, name := range cfg.Modules {
+		if inst := keep[name]; inst != nil {
+			inst.Fresh = false // restored once, at its first host
+			insts = append(insts, inst)
+			continue
 		}
-		readMu.Unlock()
-		return v
+		inst, err := module.Build(name, mh)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrAssert, err)
+		}
+		insts = append(insts, inst)
 	}
-	defer func() {
-		readMu.Lock()
-		building = false
-		readMu.Unlock()
-	}()
-	mh := module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log, Getenv: recording, Background: bg}
-	mounted, err := module.Mount(cfg.Modules, mh, m)
+	mounted, err := module.Merge(insts, mh, m)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
 	}
-	for name, owner := range mounted.Owner {
-		log.Info("mounted", "name", name, "module", owner)
+	for _, inst := range insts {
+		log.Info("mounted", "module", inst.Name, "topics", len(inst.Module.Topics), "kept", !inst.Fresh)
+	}
+	// Every setting a module read, with its value: a reload compares them.
+	read := map[string]string{}
+	for _, inst := range insts {
+		maps.Copy(read, inst.Reads)
 	}
 	m.PresetModules(cfg.Modules)
 	// A lookup service that keeps its own index rebuilds it from the
 	// unspent rows before the engine serves (the TypeScript host's restore).
 	t0 := time.Now()
-	restored, err := mounted.Restore(context.Background(), mh)
+	restored, err := mounted.Restore(context.Background(), mh) // fresh instances only
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
 	}
@@ -200,9 +209,7 @@ func build(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, t
 	case eng.Advertiser != nil || eng.Broadcaster != nil:
 		return nil, fmt.Errorf("%w: an advertiser or broadcaster is configured; this host never propagates", ErrAssert)
 	}
-	readMu.Lock()
-	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, getenv: getenv, read: maps.Clone(read), log: log, bg: bg}
-	readMu.Unlock()
+	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, getenv: getenv, read: read, log: log, insts: insts}
 	h.pruned = prunedTopics(cfg, mounted.Owner, log)
 	m.PresetPrune(h.pruned)
 	if len(cfg.StateDirs) > 0 {
@@ -409,8 +416,9 @@ func (h *Host) Start(ctx context.Context) {
 	h.spawn(func() { h.Store.RunPrune(ctx, h.pruneOptions(false), h.cfg.AnytxPruneEvery, h.log) })
 	if len(h.cfg.GASPPeers) > 0 {
 		// Not waited for by Retire: its submissions wait at the held door and
-		// end (unavailable) once the reload releases it; nothing of it
-		// touches the storage outside that door.
+		// end (unavailable) once the reload releases it, refused before the
+		// engine, so a module kept by the next host is never notified by this
+		// one's engine; nothing of it touches the storage outside that door.
 		go h.Syncer.Run(ctx)
 		if h.cfg.GASPShedURL != "" {
 			w := &catchup.ShedWatch{URL: h.cfg.GASPShedURL, Every: 10 * time.Second, Log: h.log}
@@ -465,12 +473,22 @@ func (h *Host) Config() *config.Config { return h.cfg }
 // the modules' background work (at most wait; their rows journals close).
 // Its pipeline should be held by the caller, so nothing is admitted
 // meanwhile. It reports whether the modules stopped in time.
-func (h *Host) Retire(wait time.Duration) bool {
+func (h *Host) Retire(wait time.Duration) bool { return h.RetireKeeping(wait, nil) }
+
+// RetireKeeping is Retire leaving the module instances in keep running, for
+// a reload that hands them to the next host: only the others' background
+// work stops.
+func (h *Host) RetireKeeping(wait time.Duration, keep map[string]*module.Instance) bool {
 	if h.stop != nil {
 		h.stop()
 	}
 	deadline := time.Now().Add(wait)
-	ok := h.bg.Stop(wait)
+	ok := true
+	for _, inst := range h.insts {
+		if keep[inst.Name] == nil && !inst.BG.Stop(time.Until(deadline)) {
+			ok = false
+		}
+	}
 	// What Start started (retention, prune, reconcile) works on the storage
 	// the next host shares: wait for it, within the same bound.
 	done := make(chan struct{})
@@ -491,8 +509,11 @@ func (h *Host) Close(context.Context) error {
 	if h.stop != nil {
 		h.stop()
 	}
-	if !h.bg.Stop(10 * time.Second) {
-		h.log.Warn("a module's background work did not stop within 10 s; closing storage")
+	deadline := time.Now().Add(10 * time.Second)
+	for _, inst := range h.insts {
+		if !inst.BG.Stop(time.Until(deadline)) {
+			h.log.Warn("a module's background work did not stop within 10 s; closing storage", "module", inst.Name)
+		}
 	}
 	return h.Store.Close()
 }
@@ -548,3 +569,6 @@ func (t topicsHook) Delete(ctx context.Context, id string) (any, error) {
 	}
 	return a.Delete(ctx, id)
 }
+
+// Instances are the module instances this host mounted.
+func (h *Host) Instances() []*module.Instance { return h.insts }

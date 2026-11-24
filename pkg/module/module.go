@@ -21,7 +21,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,8 +52,16 @@ type Host struct {
 	Log        *slog.Logger
 	// Getenv reads the module's settings: the host's settings source, which
 	// a reload reads afresh (OVERLAY_ENV_FILE). Nil reads the process
-	// environment.
+	// environment. A module reads its settings while it is built: a reload
+	// keeps an instance whose build-time reads are unchanged (Reusable), so a
+	// setting read later is neither compared nor refreshed.
+	//
+	// A module whose topics follow the host's list reads it through
+	// CarriedTopics, never the Topics field, so a change of the list builds it
+	// again.
 	Getenv func(string) string
+	// usedTopics is set by CarriedTopics, for Build.
+	usedTopics *bool
 	// Background is the life of the module's background work (a terms
 	// route, a retention tick): its context ends when the host closes, and
 	// the host waits for what Go started before it closes its storage. Nil
@@ -71,6 +81,16 @@ type Background struct {
 func NewBackground() *Background {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Background{ctx: ctx, cancel: cancel}
+}
+
+// CarriedTopics is Topics, for a module whose topics follow the host's list
+// (anytx): reading it through here marks the module to be built again when
+// the list changes (Instance.Reusable).
+func (h Host) CarriedTopics() []string {
+	if h.usedTopics != nil {
+		*h.usedTopics = true
+	}
+	return h.Topics
 }
 
 // Env is the settings reader a module is built with: Getenv, else the
@@ -184,6 +204,8 @@ type Mounted struct {
 	Replayers map[string]bmodule.Replayer
 	// Prechecks are, by topic, the managers that are Prechecker.
 	Prechecks map[string]Prechecker
+	// Instances are the modules mounted, in order.
+	Instances []*Instance
 }
 
 // Prechecker is a contract topic manager whose verdict reads nothing the
@@ -199,14 +221,180 @@ type Prechecker interface {
 	Precheck(ctx context.Context) context.Context
 }
 
-// Mount builds the named modules in order and merges them. It refuses rather
-// than resolves every conflict, and it refuses a carried topic with no
-// manager: a host must never admit a topic under a manager nobody chose.
-//   - a name not registered;
+// Instance is one built module: what its factory returned, the life of its
+// background work, and what it read to be built. A reload keeps an instance
+// whose settings did not change (Reusable), with its in-memory index and its
+// background work running, and builds only the others.
+type Instance struct {
+	Name   string
+	Module Module
+	BG     *Background
+	// Reads are the settings the factory read, with the values read.
+	Reads map[string]string
+	// UsedTopics: the factory read the host's topic list (CarriedTopics).
+	UsedTopics bool
+	// Fresh: built for this host, so its lookups restore their indexes;
+	// false for an instance kept from the previous host.
+	Fresh bool
+}
+
+// Build builds one registered module with a background life of its own and
+// a record of the settings it read.
+func Build(name string, h Host) (*Instance, error) {
+	mu.Lock()
+	f, ok := registry[name]
+	mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("module %q is not compiled into this binary (have: %v)", name, Registered())
+	}
+	inst := &Instance{Name: name, BG: NewBackground(), Reads: map[string]string{}, Fresh: true}
+	var readMu sync.Mutex
+	building := true
+	get := h.Env()
+	h.Getenv = func(k string) string {
+		v := get(k)
+		readMu.Lock()
+		if building {
+			inst.Reads[k] = v
+		}
+		readMu.Unlock()
+		return v
+	}
+	h.Background = inst.BG
+	h.usedTopics = &inst.UsedTopics
+	mod, err := f(h)
+	readMu.Lock()
+	building = false
+	readMu.Unlock()
+	if err != nil {
+		inst.BG.Stop(10 * time.Second)
+		return nil, fmt.Errorf("module %q: %w", name, err)
+	}
+	inst.Module = mod
+	return inst, nil
+}
+
+// Reusable is whether the instance would be built the same now: every
+// setting it read reads the same through get, and, if it read the host's
+// topic list (CarriedTopics), the list is the same.
+//
+// OVERLAY_TOPICS, read by an app module, is compared only over the module's
+// own family: the carried topics under a prefix of the topics it claims or
+// under a longer word starting with it (tm_bstore_ also covers tm_bstoreblob_,
+// so an unconfigured bucket's blob topic rebuilds bstore and is refused as a
+// restart would), the topic itself for one with no further part (tm_finger),
+// and any topic with the name of one it claims (a bucket's blob topic arriving
+// beside its records topic). Errors are toward rebuilding. The app modules read the list only to check that
+// every carried topic of their family is one they were configured for
+// (bbox, bchat, blogs, borg, bsecret, bstore, bfinger at their pinned
+// versions), so a topic of another family cannot change what they build. A
+// module that claims nothing is compared over the whole list.
+func (i *Instance) Reusable(get func(string) string, topicsChanged bool) bool {
+	if i.UsedTopics && topicsChanged {
+		return false
+	}
+	for k, v := range i.Reads {
+		now := get(k)
+		if k == "OVERLAY_TOPICS" {
+			if fams, names := i.families(); len(fams) > 0 {
+				if !slices.Equal(familyOf(v, fams, names), familyOf(now, fams, names)) {
+					return false
+				}
+				continue
+			}
+		}
+		if now != v {
+			return false
+		}
+	}
+	return true
+}
+
+// families are the prefixes of the topics the instance claims (tm_<word>_
+// for a topic with more after its word, the topic itself otherwise) and the
+// names after those prefixes (a bucket, a stream). A listed topic with one of
+// those names under another prefix is the module's too: bstore mounts a
+// bucket's tm_bstoreblob_ topic when the list carries it beside the bucket's
+// tm_bstore_ topic, so a blob topic that arrives later must rebuild it.
+func (i *Instance) families() (prefixes, names []string) {
+	for t := range i.Module.Topics {
+		f, name := splitTopic(t)
+		if !slices.Contains(prefixes, f) {
+			prefixes = append(prefixes, f)
+		}
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return prefixes, names
+}
+
+// splitTopic is a topic's family prefix and the name after it: tm_bstore_ and
+// web_k for tm_bstore_web_k; the topic itself and "" for tm_finger.
+func splitTopic(t string) (prefix, name string) {
+	if rest, ok := strings.CutPrefix(t, "tm_"); ok {
+		if k := strings.IndexByte(rest, '_'); k >= 0 {
+			return "tm_" + rest[:k+1], rest[k+1:]
+		}
+	}
+	return t, ""
+}
+
+// familyOf is the comma list's items that are the module's: under one of its
+// prefixes or a longer word starting with one (equal to one with no trailing
+// underscore), or with one of its names under any prefix; sorted.
+func familyOf(list string, prefixes, names []string) []string {
+	var out []string
+	for _, t := range strings.Split(list, ",") {
+		t = strings.TrimSpace(t)
+		mine := false
+		for _, f := range prefixes {
+			if t == f || (strings.HasSuffix(f, "_") && strings.HasPrefix(t, strings.TrimSuffix(f, "_"))) {
+				mine = true
+				break
+			}
+		}
+		if _, name := splitTopic(t); !mine && name != "" && slices.Contains(names, name) {
+			mine = true
+		}
+		if mine {
+			out = append(out, t)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Mount builds the named modules in order and merges them.
+func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
+	insts := make([]*Instance, 0, len(names))
+	stop := func() {
+		for _, x := range insts {
+			x.BG.Stop(10 * time.Second)
+		}
+	}
+	for _, name := range names {
+		inst, err := Build(name, h)
+		if err != nil {
+			stop()
+			return nil, err
+		}
+		insts = append(insts, inst)
+	}
+	mounted, err := Merge(insts, h, m)
+	if err != nil {
+		stop()
+	}
+	return mounted, err
+}
+
+// Merge makes the instances, in order, one mount for the engine. It refuses
+// rather than resolves every conflict, and it refuses a carried topic with
+// no manager: a host must never admit a topic under a manager nobody chose.
 //   - a topic outside h.Topics, or claimed by two modules;
 //   - a lookup name claimed by two modules;
 //   - a carried topic no module claims.
-func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
+func Merge(insts []*Instance, h Host, m *metrics.Metrics) (*Mounted, error) {
 	carried := map[string]bool{}
 	for _, t := range h.Topics {
 		carried[t] = true
@@ -214,19 +402,10 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 	out := &Mounted{
 		TopicManagers: map[string]engine.TopicManager{}, LookupServices: map[string]engine.LookupService{},
 		Owner: map[string]string{}, Restorers: map[string]bmodule.Restorer{}, RestoreTopics: map[string][]string{},
-		Replayers: map[string]bmodule.Replayer{}, Prechecks: map[string]Prechecker{},
+		Replayers: map[string]bmodule.Replayer{}, Prechecks: map[string]Prechecker{}, Instances: insts,
 	}
-	for _, name := range names {
-		mu.Lock()
-		f, ok := registry[name]
-		mu.Unlock()
-		if !ok {
-			return nil, fmt.Errorf("module %q is not compiled into this binary (have: %v)", name, Registered())
-		}
-		mod, err := f(h)
-		if err != nil {
-			return nil, fmt.Errorf("module %q: %w", name, err)
-		}
+	for _, inst := range insts {
+		name, mod := inst.Name, inst.Module
 		for topic, tm := range mod.Topics {
 			if !carried[topic] {
 				return nil, fmt.Errorf("module %q claims topic %q, which this host does not carry", name, topic)
@@ -268,7 +447,8 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 			}
 			out.LookupServices[ls] = LookupService(svc)
 			out.Owner[ls] = name
-			if r, ok := svc.(bmodule.Restorer); ok {
+			// Only a fresh instance restores: a kept one's index is live.
+			if r, ok := svc.(bmodule.Restorer); ok && inst.Fresh {
 				out.Restorers[ls] = r
 				own := make([]string, 0, len(mod.Topics))
 				for topic := range mod.Topics {

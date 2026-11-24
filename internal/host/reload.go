@@ -15,6 +15,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/httpapi"
+	"github.com/lightwebinc/overlay-engine/pkg/module"
 )
 
 // A Reloader serves one host and, asked to (SIGHUP, POST /admin/reload),
@@ -145,6 +146,9 @@ type ReloadResult struct {
 	Added   []string `json:"added,omitempty"`
 	Removed []string `json:"removed,omitempty"`
 	Modules []string `json:"modules,omitempty"`
+	// Rebuilt are the modules stopped, built and restored; the others were
+	// kept as they ran.
+	Rebuilt []string `json:"rebuilt,omitempty"`
 	// Restart names settings that changed and need a restart to apply.
 	Restart []string `json:"restart,omitempty"`
 	// HeldMS is how long admissions waited.
@@ -233,17 +237,32 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 	res.Added, res.Removed = diffTopics(old.cfg.Topics, apply.Topics)
 	res.Modules = apply.Modules
 
+	// Keep every module whose settings did not change, with its live index
+	// and its background work: only the others stop, build and restore.
+	keep := map[string]*module.Instance{}
+	topicsChanged := !slices.Equal(old.cfg.Topics, apply.Topics)
+	for _, inst := range old.insts {
+		if slices.Contains(apply.Modules, inst.Name) && inst.Reusable(get, topicsChanged) {
+			keep[inst.Name] = inst
+		}
+	}
+	for _, inst := range old.insts {
+		if keep[inst.Name] == nil {
+			res.Rebuilt = append(res.Rebuilt, inst.Name)
+		}
+	}
 	t0 := time.Now()
 	release := old.Pipeline.Hold()
 	defer release() // on every path, a panic included; releasing twice is safe
 	wasReady := old.Ready()
-	if !old.Retire(10 * time.Second) {
+	if !old.RetireKeeping(10*time.Second, keep) {
 		r.log.Warn("reload: a module's background work did not stop within 10 s; building the next host anyway")
 	}
-	h, err := build(&apply, get, old.Metrics, old.Tracker, old.Store, r.log)
+	h, err := buildReusing(&apply, get, old.Metrics, old.Tracker, old.Store, r.log, keep)
 	if err != nil {
 		r.log.Error("RELOAD FAILED: the next host did not build; serving the previous settings again", "err", err)
-		prev, perr := build(old.cfg, old.getenv, old.Metrics, old.Tracker, old.Store, r.log)
+		// The kept instances run on; only what was stopped is built again.
+		prev, perr := buildReusing(old.cfg, old.getenv, old.Metrics, old.Tracker, old.Store, r.log, keep)
 		if perr != nil {
 			// The old host is retired: its pipeline answers 503 and it is
 			// not ready, so its bridge holds and retries rather than
@@ -256,7 +275,7 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 			return res, errors.Join(err, perr)
 		}
 		h, res.RolledBack = prev, true
-		res.Added, res.Removed, res.Modules = nil, nil, nil
+		res.Added, res.Removed, res.Modules, res.Rebuilt = nil, nil, nil, nil
 	}
 	h.version = old.version
 	h.Metrics.PresetTopics(h.cfg.Topics)
@@ -276,7 +295,7 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 	}
 	r.count("ok")
 	h.Metrics.ReloadHeld.Set(time.Since(t0).Seconds())
-	r.log.Info("reloaded: topics and modules from the settings", "added", res.Added, "removed", res.Removed,
+	r.log.Info("reloaded: topics and modules from the settings", "added", res.Added, "removed", res.Removed, "rebuilt", res.Rebuilt,
 		"topics", len(h.cfg.Topics), "modules", h.cfg.Modules, "held_ms", res.HeldMS)
 	return res, nil
 }
