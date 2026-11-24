@@ -70,6 +70,21 @@ Rules a module keeps:
   engine serves (the outbox note of go-engine-migration.md §13 belonged to
   the MongoDB skeleton). Anything else it needs at restore (a spent funding
   output, another topic's row) it reads through the seam's `FindOutput`.
+- A module whose index is costly to restore can take a change of some of
+  its settings in place on a reload. Its factory calls
+  `module.Host.TakeChanges(keys, changer)`:
+
+  | Part | What it does |
+  | --- | --- |
+  | `keys` | The settings it can change in place; a change to any other setting builds the module afresh |
+  | the changer | Turns the new settings into a `module.Change`, or returns nil to be built afresh, or an error to refuse the reload. It must not change the module |
+  | `Change.Module` | The module under the new settings, merged as a build is. The engine reads only the module's topics and lookup names from it |
+  | `Change.Apply` | Runs under the admission hold and is handed the unspent rows of `Change.Topics` (the topics the change adds) |
+
+  The engine keeps the module's background work and in-memory index. A
+  failed `Apply`, or a next layer that fails to build after it ran, builds
+  the module afresh. The `inplace` module in `integration/inplace_test.go`
+  is the reference.
 - An object catch-up brings from a peer ([catch-up.md](catch-up.md)) takes
   the same path: the manager sees it as a submission (the bytes in
   `Submission(ctx)` are the transaction with the ancestry SPV needs, as
