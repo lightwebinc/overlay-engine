@@ -70,6 +70,35 @@ Rules a module keeps:
   engine serves (the outbox note of go-engine-migration.md §13 belonged to
   the MongoDB skeleton). Anything else it needs at restore (a spent funding
   output, another topic's row) it reads through the seam's `FindOutput`.
+- A module whose index is costly to restore can take a change of some of
+  its settings in place on a reload. Its factory calls
+  `module.Host.TakeChanges(keys, changer)`:
+
+  | Part | What it does |
+  | --- | --- |
+  | `keys` | The settings it can change in place; a change to any other setting builds the module afresh |
+  | the changer | Turns the new settings into a `module.Change`, or returns nil to be built afresh, or an error to refuse the reload. It must not change the module |
+  | `Change.Module` | The module under the new settings, merged as a build is. The engine reads only the module's topics and lookup names from it |
+  | `Change.Topics` | The topics the change adds. Each must be managed by `Change.Module` and not by the module as it runs; otherwise the engine builds the module afresh, so it never hands a module rows it already holds |
+  | `Change.Apply` | Is handed the unspent rows of `Change.Topics`, and forgets on its own what it held for the topics `Change.Module` no longer manages: the engine names no removed topic |
+
+  The engine keeps the module's background work and in-memory index. A
+  failed `Apply`, or a next layer that fails to build after it ran, builds
+  the module afresh.
+
+  Admissions are held from before the rows are read until `Apply` returns,
+  so no admission reaches the module meanwhile. Everything else runs
+  concurrently with `Apply`, and the module must make its change safe
+  against it:
+
+  - lookups, which the previous layer goes on answering;
+  - a topic manager's `Precheck`, which the pipeline runs before the
+    hold's gate;
+  - the module's own background work.
+
+  The `inplace` module in `integration/inplace_test.go` is the reference:
+  its changer compares with what the last `Apply` made the module and
+  changes nothing itself.
 - An object catch-up brings from a peer ([catch-up.md](catch-up.md)) takes
   the same path: the manager sees it as a submission (the bytes in
   `Submission(ctx)` are the transaction with the ancestry SPV needs, as

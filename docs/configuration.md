@@ -77,11 +77,18 @@ follows within its next ask (`GET /listTopicManagers`).
    the others stop (their rows journals close).
 2. The next layer is built around the kept modules; only the rebuilt ones
    restore their indexes. Adding a topic for anytx restores nothing; adding a
-   bucket restores bstore alone. The answer lists `rebuilt`.
+   bucket restores bstore alone. The answer lists `rebuilt`. A module that
+   says it takes a change of some of its settings in place
+   (`module.Host.TakeChanges`) is neither stopped nor restored when only
+   those changed: it keeps its index and its background work and applies the
+   change itself, handed only the unspent rows of the topics the change adds.
+   The answer lists it under `in_place`. Any other change of its settings
+   rebuilds it. If the next layer then fails to build, a module whose change
+   already ran is built afresh with the previous settings.
 3. It is served; an admission that waited at the old layer's door answers
    503 with `Retry-After: 1` and its sender sends it again; the hold ends.
 
-Admissions wait for steps 1 and 2: the restore of the rebuilt modules only, logged as `held_ms` and exported as `overlay_go_reload_held_seconds`.
+Admissions wait for steps 1 and 2: the restore of the rebuilt modules and the changes applied in place, logged as `held_ms` and exported as `overlay_go_reload_held_seconds`. A module whose settings a reload would refuse to build fails the reload before anything is held: nothing changes.
 Lookups go on answering meanwhile. A next layer that does not build (a topic
 no module claims, say) is not served: the previous settings are built again
 and serve, and the reload answers the error (`overlay_go_reloads_total`

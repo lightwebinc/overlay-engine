@@ -173,6 +173,16 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 	if len(restored) > 0 {
 		log.Info("module restore done", "lookups", len(restored), "took", time.Since(t0).Round(time.Millisecond))
 	}
+	// A module that took a change of settings in place (Instance.Changed)
+	// applies it now: after the merge held, before the engine serves.
+	t1 := time.Now()
+	changed, err := mounted.ApplyChanges(context.Background(), mh)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAssert, err)
+	}
+	for name, n := range changed {
+		log.Info("changed in place", "module", name, "indexed", n, "took", time.Since(t1).Round(time.Millisecond))
+	}
 	sync := make(map[string]engine.SyncConfiguration, len(cfg.Topics))
 	for _, t := range cfg.Topics {
 		sync[t] = engine.SyncConfiguration{Type: engine.SyncConfigurationNone}

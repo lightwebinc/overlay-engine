@@ -62,6 +62,8 @@ type Host struct {
 	Getenv func(string) string
 	// usedTopics is set by CarriedTopics, for Build.
 	usedTopics *bool
+	// changes is set by TakeChanges, for Build.
+	changes *changes
 	// Background is the life of the module's background work (a terms
 	// route, a retention tick): its context ends when the host closes, and
 	// the host waits for what Go started before it closes its storage. Nil
@@ -91,6 +93,57 @@ func (h Host) CarriedTopics() []string {
 		*h.usedTopics = true
 	}
 	return h.Topics
+}
+
+// Change is a change of settings that a built module takes in place on a
+// reload, without being built again (TakeChanges).
+type Change interface {
+	// Module is the module under the new settings. The host merges it
+	// before Apply, and Apply runs only if the merge holds.
+	Module() Module
+	// Topics are the topics the change adds, whose unspent rows Apply is
+	// handed, read the way a restore reads them. Each must be managed by
+	// Module and not by the module as it runs: the host builds the module
+	// afresh otherwise, so it never hands a module rows it already holds.
+	Topics() []string
+	// Apply makes the change. It forgets what the module held for the
+	// topics Module no longer manages (the host tells it nothing of them),
+	// and takes in the rows of Topics.
+	//
+	// The host holds admissions from before it reads the rows until Apply
+	// returns, so no admission reaches the module meanwhile. Everything else
+	// may run concurrently with Apply, and the module must make its change
+	// safe against it: lookups (the previous layer goes on answering them),
+	// a topic manager's Precheck (the pipeline runs it before the hold's
+	// gate), and the module's own background work, which is not stopped.
+	//
+	// A failed Apply may leave the module half changed, so the host then
+	// builds it afresh.
+	Apply(ctx context.Context, rows []bmodule.Output, seam bmodule.RestoreStorage) (int, error)
+}
+
+// Changer turns new settings into a Change. It returns nil when it cannot
+// take them in place, and the host then builds the module afresh. It
+// returns an error for settings a new build would refuse; the reload then
+// fails and nothing changes. It must not change the module: only Apply does.
+type Changer func(getenv func(string) string) (Change, error)
+
+type changes struct {
+	keys []string
+	fn   Changer
+}
+
+// TakeChanges says the module can take, in place, a change of the settings
+// in keys and nothing else: a reload that changes only those calls fn
+// instead of building the module again. The module keeps its background
+// work and its in-memory index, so the time a change takes is the change's
+// own, not a restore of everything the module holds. Any other change, and
+// a module that reads the host's list (CarriedTopics) when the list
+// changes, is built afresh.
+func (h Host) TakeChanges(keys []string, fn Changer) {
+	if h.changes != nil {
+		*h.changes = changes{keys: slices.Clone(keys), fn: fn}
+	}
 }
 
 // Env is the settings reader a module is built with: Getenv, else the
@@ -236,6 +289,58 @@ type Instance struct {
 	// Fresh: built for this host, so its lookups restore their indexes;
 	// false for an instance kept from the previous host.
 	Fresh bool
+	// changes: what the module said it takes in place (TakeChanges).
+	changes changes
+	// pending is the change a reload applies to this instance, and applied
+	// says it ran (ApplyChanges).
+	pending Change
+	applied bool
+}
+
+// Applied is whether a change was applied to the instance: the module's
+// state is the new settings', whatever its Module says.
+func (i *Instance) Applied() bool { return i.applied }
+
+// Changed is the instance as it is under the settings get reads, taken in
+// place: nil when the change is not one the module takes (Reusable is false
+// and a setting outside the module's TakeChanges keys changed, or the module
+// returned nil), else a new Instance sharing this one's background work,
+// with the change pending for ApplyChanges. An error is settings a new
+// build would refuse. The instance itself is never changed.
+func (i *Instance) Changed(get func(string) string, topicsChanged bool) (*Instance, error) {
+	if i.changes.fn == nil || (i.UsedTopics && topicsChanged) {
+		return nil, nil
+	}
+	for k, v := range i.Reads {
+		if !i.sameRead(k, v, get(k)) && !slices.Contains(i.changes.keys, k) {
+			return nil, nil
+		}
+	}
+	reads := map[string]string{}
+	var mu sync.Mutex
+	rec := func(k string) string {
+		v := get(k)
+		mu.Lock()
+		reads[k] = v
+		mu.Unlock()
+		return v
+	}
+	ch, err := i.changes.fn(rec)
+	if err != nil || ch == nil {
+		return nil, err
+	}
+	next := ch.Module()
+	for _, t := range ch.Topics() {
+		if next.Topics[t] == nil || i.Module.Topics[t] != nil {
+			return nil, nil // not a topic the change adds: built afresh
+		}
+	}
+	for k := range i.Reads {
+		if _, ok := reads[k]; !ok {
+			reads[k] = get(k)
+		}
+	}
+	return &Instance{Name: i.Name, Module: next, BG: i.BG, Reads: reads, UsedTopics: i.UsedTopics, changes: i.changes, pending: ch}, nil
 }
 
 // Build builds one registered module with a background life of its own and
@@ -262,6 +367,7 @@ func Build(name string, h Host) (*Instance, error) {
 	}
 	h.Background = inst.BG
 	h.usedTopics = &inst.UsedTopics
+	h.changes = &inst.changes
 	mod, err := f(h)
 	readMu.Lock()
 	building = false
@@ -294,20 +400,22 @@ func (i *Instance) Reusable(get func(string) string, topicsChanged bool) bool {
 		return false
 	}
 	for k, v := range i.Reads {
-		now := get(k)
-		if k == "OVERLAY_TOPICS" {
-			if fams, names := i.families(); len(fams) > 0 {
-				if !slices.Equal(familyOf(v, fams, names), familyOf(now, fams, names)) {
-					return false
-				}
-				continue
-			}
-		}
-		if now != v {
+		if !i.sameRead(k, v, get(k)) {
 			return false
 		}
 	}
 	return true
+}
+
+// sameRead is whether a setting the instance read reads the same now:
+// OVERLAY_TOPICS over the module's own family (Reusable), any other exactly.
+func (i *Instance) sameRead(k, was, now string) bool {
+	if k == "OVERLAY_TOPICS" {
+		if fams, names := i.families(); len(fams) > 0 {
+			return slices.Equal(familyOf(was, fams, names), familyOf(now, fams, names))
+		}
+	}
+	return now == was
 }
 
 // families are the prefixes of the topics the instance claims (tm_<word>_
@@ -494,26 +602,11 @@ func (mt *Mounted) Restore(ctx context.Context, h Host) (map[string]int, error) 
 		if !read[topic] {
 			continue
 		}
-		var since float64
-		for {
-			outs, err := h.Storage.FindUTXOsForTopic(ctx, topic, since, restorePage, true)
-			if err != nil {
-				return nil, fmt.Errorf("restore: read %s: %w", topic, err)
-			}
-			for _, o := range outs {
-				row, err := Output(o)
-				if err != nil {
-					return nil, fmt.Errorf("restore: %s %s: %w", topic, o.Outpoint.String(), err)
-				}
-				byTopic[topic] = append(byTopic[topic], *row)
-				// The next page starts past this row: a page is from its
-				// score inclusive, and scores are whole microseconds.
-				since = max(since, o.Score+1)
-			}
-			if len(outs) < restorePage {
-				break
-			}
+		rows, err := unspent(ctx, h.Storage, topic)
+		if err != nil {
+			return nil, err
 		}
+		byTopic[topic] = rows
 	}
 	counts := make(map[string]int, len(mt.Restorers))
 	seam := &restoreStorage{st: h.Storage}
@@ -533,6 +626,59 @@ func (mt *Mounted) Restore(ctx context.Context, h Host) (map[string]int, error) 
 			return nil, fmt.Errorf("restore %s: %w", name, err)
 		}
 		counts[name] = n
+	}
+	return counts, nil
+}
+
+// unspent are a topic's unspent rows, with their BEEF, in pages.
+func unspent(ctx context.Context, st engine.Storage, topic string) ([]bmodule.Output, error) {
+	var out []bmodule.Output
+	var since float64
+	for {
+		outs, err := st.FindUTXOsForTopic(ctx, topic, since, restorePage, true)
+		if err != nil {
+			return nil, fmt.Errorf("restore: read %s: %w", topic, err)
+		}
+		for _, o := range outs {
+			row, err := Output(o)
+			if err != nil {
+				return nil, fmt.Errorf("restore: %s %s: %w", topic, o.Outpoint.String(), err)
+			}
+			out = append(out, *row)
+			// The next page starts past this row: a page is from its
+			// score inclusive, and scores are whole microseconds.
+			since = max(since, o.Score+1)
+		}
+		if len(outs) < restorePage {
+			return out, nil
+		}
+	}
+}
+
+// ApplyChanges applies the changes pending on the mounted instances
+// (Instance.Changed), each with its topics' unspent rows, and returns the
+// count each indexed. It runs where Restore does: after the merge held and
+// before the engine serves.
+func (mt *Mounted) ApplyChanges(ctx context.Context, h Host) (map[string]int, error) {
+	counts := map[string]int{}
+	for _, inst := range mt.Instances {
+		if inst.pending == nil || inst.applied {
+			continue
+		}
+		var rows []bmodule.Output
+		for _, topic := range inst.pending.Topics() {
+			r, err := unspent(ctx, h.Storage, topic)
+			if err != nil {
+				return nil, fmt.Errorf("module %q: %w", inst.Name, err)
+			}
+			rows = append(rows, r...)
+		}
+		inst.applied = true
+		n, err := inst.pending.Apply(ctx, rows, &restoreStorage{st: h.Storage})
+		if err != nil {
+			return nil, fmt.Errorf("module %q: change in place: %w", inst.Name, err)
+		}
+		counts[inst.Name] = n
 	}
 	return counts, nil
 }
