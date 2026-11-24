@@ -76,13 +76,15 @@ follows within its next ask (`GET /listTopicManagers`).
    managers, its lookups with their live indexes, its background work. Only
    the others stop (their rows journals close).
 2. The next layer is built around the kept modules; only the rebuilt ones
-   restore their indexes. Adding a topic for anytx restores nothing; adding a
-   bucket restores bstore alone. The answer lists `rebuilt`. A module that
+   restore their indexes. Adding a topic for anytx restores nothing, and nor
+   does adding or dropping a bstore bucket (below). The answer lists `rebuilt`. A module that
    says it takes a change of some of its settings in place
    (`module.Host.TakeChanges`) is neither stopped nor restored when only
    those changed: it keeps its index and its background work and applies the
    change itself, handed only the unspent rows of the topics the change adds.
-   The answer lists it under `in_place`. Any other change of its settings
+   The answer lists it under `in_place`. bstore takes `BSTORE_BUCKETS`,
+   `BSTORE_SERVED` and `OVERLAY_TOPICS` this way: the other buckets keep their
+   index, and an added bucket is indexed from its own rows alone. Any other change of its settings
    rebuilds it. If the next layer then fails to build, a module whose change
    already ran is built afresh with the previous settings.
 3. It is served; an admission that waited at the old layer's door answers

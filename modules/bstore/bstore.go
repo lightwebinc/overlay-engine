@@ -27,7 +27,15 @@ const Name = bstoremod.Name
 
 // bstore's records manager decides a submission before the topic's lock
 // (pkg/module Prechecker) and finishes it under the lock.
-var _ module.Prechecker = (*bstoremod.RecordsTopicManager)(nil)
+var (
+	_ module.Prechecker = (*bstoremod.RecordsTopicManager)(nil)
+	_ module.Change     = (*bstoremod.BucketChange)(nil)
+)
+
+// ChangeKeys are the settings a reload changes without building bstore
+// again: the buckets, their served chains and the topics carried. The
+// module itself refuses any other difference (Mounted.Change).
+var ChangeKeys = []string{"BSTORE_BUCKETS", "BSTORE_SERVED", "OVERLAY_TOPICS"}
 
 func init() { module.Register(Name, New) }
 
@@ -42,6 +50,16 @@ func New(h module.Host) (module.Module, error) {
 		if err := m.Start(ctx); err != nil && h.Log != nil {
 			h.Log.Error("bstore terms route stopped", "err", err)
 		}
+	})
+	// A bucket added or dropped is taken in place: the other buckets keep
+	// their index, so a reload holds admissions for the changed bucket's
+	// rows alone, not a restore of every bucket.
+	h.TakeChanges(ChangeKeys, func(get func(string) string) (module.Change, error) {
+		c, err := m.Change(get)
+		if err != nil || c == nil {
+			return nil, err
+		}
+		return c, nil
 	})
 	return m.Module, nil
 }
