@@ -275,7 +275,7 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 			return res, errors.Join(err, perr)
 		}
 		h, res.RolledBack = prev, true
-		res.Added, res.Removed, res.Modules = nil, nil, nil
+		res.Added, res.Removed, res.Modules, res.Rebuilt = nil, nil, nil, nil
 	}
 	h.version = old.version
 	h.Metrics.PresetTopics(h.cfg.Topics)

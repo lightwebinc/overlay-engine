@@ -21,7 +21,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,7 +52,13 @@ type Host struct {
 	Log        *slog.Logger
 	// Getenv reads the module's settings: the host's settings source, which
 	// a reload reads afresh (OVERLAY_ENV_FILE). Nil reads the process
-	// environment.
+	// environment. A module reads its settings while it is built: a reload
+	// keeps an instance whose build-time reads are unchanged (Reusable), so a
+	// setting read later is neither compared nor refreshed.
+	//
+	// A module whose topics follow the host's list reads it through
+	// CarriedTopics, never the Topics field, so a change of the list builds it
+	// again.
 	Getenv func(string) string
 	// usedTopics is set by CarriedTopics, for Build.
 	usedTopics *bool
@@ -268,33 +276,93 @@ func Build(name string, h Host) (*Instance, error) {
 
 // Reusable is whether the instance would be built the same now: every
 // setting it read reads the same through get, and, if it read the host's
-// topic list, the list is the same.
+// topic list (CarriedTopics), the list is the same.
+//
+// OVERLAY_TOPICS, read by an app module, is compared only over the module's
+// own family: the carried topics with a prefix of the topics it claims
+// (tm_bstore_ and tm_bstoreblob_ for bstore; the topic itself for one with no
+// further part, tm_finger). The app modules read the list only to check that
+// every carried topic of their family is one they were configured for
+// (bbox, bchat, blogs, borg, bsecret, bstore, bfinger at their pinned
+// versions), so a topic of another family cannot change what they build. A
+// module that claims nothing is compared over the whole list.
 func (i *Instance) Reusable(get func(string) string, topicsChanged bool) bool {
 	if i.UsedTopics && topicsChanged {
 		return false
 	}
 	for k, v := range i.Reads {
-		if get(k) != v {
+		now := get(k)
+		if k == "OVERLAY_TOPICS" {
+			if fams := i.families(); len(fams) > 0 {
+				if !slices.Equal(familyOf(v, fams), familyOf(now, fams)) {
+					return false
+				}
+				continue
+			}
+		}
+		if now != v {
 			return false
 		}
 	}
 	return true
 }
 
+// families are the prefixes of the topics the instance claims: tm_<word>_
+// for a topic with more after its word, the topic itself otherwise.
+func (i *Instance) families() []string {
+	var out []string
+	for t := range i.Module.Topics {
+		f := t
+		if rest, ok := strings.CutPrefix(t, "tm_"); ok {
+			if k := strings.IndexByte(rest, '_'); k >= 0 {
+				f = "tm_" + rest[:k+1]
+			}
+		}
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// familyOf is the comma list's items that are a family's: equal to one that
+// has no trailing underscore, or starting with one that has; sorted.
+func familyOf(list string, fams []string) []string {
+	var out []string
+	for _, t := range strings.Split(list, ",") {
+		t = strings.TrimSpace(t)
+		for _, f := range fams {
+			if t == f || (strings.HasSuffix(f, "_") && strings.HasPrefix(t, f)) {
+				out = append(out, t)
+				break
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // Mount builds the named modules in order and merges them.
 func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 	insts := make([]*Instance, 0, len(names))
+	stop := func() {
+		for _, x := range insts {
+			x.BG.Stop(10 * time.Second)
+		}
+	}
 	for _, name := range names {
 		inst, err := Build(name, h)
 		if err != nil {
-			for _, x := range insts {
-				x.BG.Stop(10 * time.Second)
-			}
+			stop()
 			return nil, err
 		}
 		insts = append(insts, inst)
 	}
-	return Merge(insts, h, m)
+	mounted, err := Merge(insts, h, m)
+	if err != nil {
+		stop()
+	}
+	return mounted, err
 }
 
 // Merge makes the instances, in order, one mount for the engine. It refuses

@@ -137,9 +137,8 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 	}()
 	for _, name := range cfg.Modules {
 		if inst := keep[name]; inst != nil {
-			kept := *inst
-			kept.Fresh = false
-			insts = append(insts, &kept)
+			inst.Fresh = false // restored once, at its first host
+			insts = append(insts, inst)
 			continue
 		}
 		inst, err := module.Build(name, mh)
@@ -417,8 +416,9 @@ func (h *Host) Start(ctx context.Context) {
 	h.spawn(func() { h.Store.RunPrune(ctx, h.pruneOptions(false), h.cfg.AnytxPruneEvery, h.log) })
 	if len(h.cfg.GASPPeers) > 0 {
 		// Not waited for by Retire: its submissions wait at the held door and
-		// end (unavailable) once the reload releases it; nothing of it
-		// touches the storage outside that door.
+		// end (unavailable) once the reload releases it, refused before the
+		// engine, so a module kept by the next host is never notified by this
+		// one's engine; nothing of it touches the storage outside that door.
 		go h.Syncer.Run(ctx)
 		if h.cfg.GASPShedURL != "" {
 			w := &catchup.ShedWatch{URL: h.cfg.GASPShedURL, Every: 10 * time.Second, Log: h.log}

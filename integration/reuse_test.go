@@ -37,18 +37,25 @@ func (probeLookup) Restore(context.Context, []bmodule.Output, bmodule.RestoreSto
 }
 
 func init() {
+	// Like the app modules, the probe reads OVERLAY_TOPICS and claims the
+	// carried topics of its family (tm_p_*).
 	module.Register("probe", func(h module.Host) (module.Module, error) {
 		probeBuilds.Add(1)
-		topic := h.Env()("PROBE_TOPIC")
 		h.Go(func(ctx context.Context) {
 			probeRunning.Add(1)
 			<-ctx.Done()
 			probeRunning.Add(-1)
 		})
-		return module.Module{
-			Topics:  map[string]bmodule.TopicManager{topic: anytx.Manager{Topic: topic}},
-			Lookups: map[string]bmodule.LookupService{"ls_probe": probeLookup{&anytx.Lookup{Storage: h.Storage, Topics: []string{topic}}}},
-		}, nil
+		mod := module.Module{Topics: map[string]bmodule.TopicManager{}}
+		var mine []string
+		for _, t := range strings.Split(h.Env()("OVERLAY_TOPICS"), ",") {
+			if strings.HasPrefix(t, "tm_p_") {
+				mod.Topics[t] = anytx.Manager{Topic: t}
+				mine = append(mine, t)
+			}
+		}
+		mod.Lookups = map[string]bmodule.LookupService{"ls_probe": probeLookup{&anytx.Lookup{Storage: h.Storage, Topics: mine}}}
+		return mod, nil
 	})
 }
 
@@ -74,7 +81,7 @@ func TestReloadKeepsUnchangedModules(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("OVERLAY_TOPICS=tm_a,tm_p\nOVERLAY_MODULES=anytx,probe\nOVERLAY_ANYTX_TOPICS=tm_a\nPROBE_TOPIC=tm_p\n")
+	write("OVERLAY_TOPICS=tm_a,tm_p_1\nOVERLAY_MODULES=anytx,probe\nOVERLAY_ANYTX_TOPICS=tm_a\n")
 	t.Setenv("OVERLAY_ENV_FILE", envf)
 	src, get, err := config.NewSource()
 	if err != nil {
@@ -110,8 +117,9 @@ func TestReloadKeepsUnchangedModules(t *testing.T) {
 		t.Fatalf("start: builds %d restores %d", b, rs)
 	}
 
-	// A topic for anytx: anytx is rebuilt, the probe is kept.
-	write("OVERLAY_TOPICS=tm_a,tm_b,tm_p\nOVERLAY_MODULES=anytx,probe\nOVERLAY_ANYTX_TOPICS=tm_a,tm_b\nPROBE_TOPIC=tm_p\n")
+	// A topic for anytx: OVERLAY_TOPICS changes, but not in the probe's
+	// family, so anytx is rebuilt and the probe is kept.
+	write("OVERLAY_TOPICS=tm_a,tm_b,tm_p_1\nOVERLAY_MODULES=anytx,probe\nOVERLAY_ANYTX_TOPICS=tm_a,tm_b\n")
 	res, err := rl.Reload(t.Context())
 	if err != nil || !res.Changed {
 		t.Fatalf("reload: %+v %v", res, err)
@@ -126,28 +134,28 @@ func TestReloadKeepsUnchangedModules(t *testing.T) {
 	if code, body := r.submit("tm_b", testutil.BEEF(t, f.Spend(t, 0))); code != 200 {
 		t.Fatalf("tm_b after the reload: %d %s", code, body)
 	}
-	if code, body := r.submit("tm_p", testutil.BEEF(t, f.Spend(t, 1))); code != 200 || !strings.Contains(body, "tm_p") {
+	if code, body := r.submit("tm_p_1", testutil.BEEF(t, f.Spend(t, 1))); code != 200 || !strings.Contains(body, "tm_p_1") {
 		t.Fatalf("the kept probe topic after the reload: %d %s", code, body)
 	}
 
-	// The probe's own setting: exactly the probe is rebuilt, its old
+	// A topic of the probe's family: exactly the probe is rebuilt, its old
 	// background stopped and its index restored again.
-	write("OVERLAY_TOPICS=tm_a,tm_b,tm_q\nOVERLAY_MODULES=anytx,probe\nOVERLAY_ANYTX_TOPICS=tm_a,tm_b\nPROBE_TOPIC=tm_q\n")
+	write("OVERLAY_TOPICS=tm_a,tm_b,tm_p_1,tm_p_2\nOVERLAY_MODULES=anytx,probe\nOVERLAY_ANYTX_TOPICS=tm_a,tm_b\n")
 	res, err = rl.Reload(t.Context())
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
 	if b, rs := probeBuilds.Load(), probeRestores.Load(); b != 2 || rs != 2 {
-		t.Fatalf("the probe's setting changed: builds %d restores %d, want 2 and 2", b, rs)
+		t.Fatalf("a topic of the probe's family: builds %d restores %d, want 2 and 2", b, rs)
 	}
 	waitRunning(1)
-	if got := strings.Join(res.Rebuilt, ","); !strings.Contains(got, "probe") {
-		t.Fatalf("rebuilt %v, want the probe", res.Rebuilt)
+	if strings.Join(res.Rebuilt, ",") != "probe" {
+		t.Fatalf("rebuilt %v, want [probe]", res.Rebuilt)
 	}
 
 	// A rollback keeps what it can: a file that does not build is undone
 	// with the probe still kept.
-	write("OVERLAY_TOPICS=tm_a,tm_b,tm_q,tm_orphan\nOVERLAY_MODULES=anytx,probe\nOVERLAY_ANYTX_TOPICS=tm_a,tm_b\nPROBE_TOPIC=tm_q\n")
+	write("OVERLAY_TOPICS=tm_a,tm_b,tm_p_1,tm_p_2,tm_orphan\nOVERLAY_MODULES=anytx,probe\nOVERLAY_ANYTX_TOPICS=tm_a,tm_b\n")
 	if res, err := rl.Reload(t.Context()); err == nil || !res.RolledBack {
 		t.Fatalf("a file that does not build: %+v %v", res, err)
 	}
@@ -155,7 +163,7 @@ func TestReloadKeepsUnchangedModules(t *testing.T) {
 		t.Fatalf("a rollback rebuilt the probe: builds %d", b)
 	}
 	waitRunning(1)
-	if code, _ := r.submit("tm_q", testutil.BEEF(t, f.Spend(t, 2))); code != 200 {
-		t.Fatalf("tm_q after the rollback: %d", code)
+	if code, _ := r.submit("tm_p_2", testutil.BEEF(t, f.Spend(t, 2))); code != 200 {
+		t.Fatalf("tm_p_2 after the rollback: %d", code)
 	}
 }
