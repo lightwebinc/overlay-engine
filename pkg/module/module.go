@@ -279,9 +279,12 @@ func Build(name string, h Host) (*Instance, error) {
 // topic list (CarriedTopics), the list is the same.
 //
 // OVERLAY_TOPICS, read by an app module, is compared only over the module's
-// own family: the carried topics with a prefix of the topics it claims
-// (tm_bstore_ and tm_bstoreblob_ for bstore; the topic itself for one with no
-// further part, tm_finger). The app modules read the list only to check that
+// own family: the carried topics under a prefix of the topics it claims or
+// under a longer word starting with it (tm_bstore_ also covers tm_bstoreblob_,
+// so an unconfigured bucket's blob topic rebuilds bstore and is refused as a
+// restart would), the topic itself for one with no further part (tm_finger),
+// and any topic with the name of one it claims (a bucket's blob topic arriving
+// beside its records topic). Errors are toward rebuilding. The app modules read the list only to check that
 // every carried topic of their family is one they were configured for
 // (bbox, bchat, blogs, borg, bsecret, bstore, bfinger at their pinned
 // versions), so a topic of another family cannot change what they build. A
@@ -338,15 +341,15 @@ func splitTopic(t string) (prefix, name string) {
 }
 
 // familyOf is the comma list's items that are the module's: under one of its
-// prefixes (equal to one with no trailing underscore), or with one of its
-// names under any prefix; sorted.
+// prefixes or a longer word starting with one (equal to one with no trailing
+// underscore), or with one of its names under any prefix; sorted.
 func familyOf(list string, prefixes, names []string) []string {
 	var out []string
 	for _, t := range strings.Split(list, ",") {
 		t = strings.TrimSpace(t)
 		mine := false
 		for _, f := range prefixes {
-			if t == f || (strings.HasSuffix(f, "_") && strings.HasPrefix(t, f)) {
+			if t == f || (strings.HasSuffix(f, "_") && strings.HasPrefix(t, strings.TrimSuffix(f, "_"))) {
 				mine = true
 				break
 			}

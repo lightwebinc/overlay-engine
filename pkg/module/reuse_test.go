@@ -40,6 +40,11 @@ func TestReusable(t *testing.T) {
 	if !recs.Reusable(func(string) string { return "tm_a,tm_b,tm_bstore_k" }, true) {
 		t.Fatal("another family's topic rebuilt bstore")
 	}
+	// An unconfigured bucket's blob topic rebuilds bstore, so the build
+	// refuses it as a restart would.
+	if recs.Reusable(func(string) string { return "tm_a,tm_bstore_k,tm_bstoreblob_z" }, true) {
+		t.Fatal("an unconfigured bucket's blob topic kept bstore")
+	}
 	// A module that read the host's list follows any change of it.
 	follows := &Instance{UsedTopics: true, Reads: map[string]string{}}
 	if follows.Reusable(get, true) || !follows.Reusable(get, false) {
