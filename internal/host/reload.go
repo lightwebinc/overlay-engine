@@ -149,6 +149,9 @@ type ReloadResult struct {
 	// Rebuilt are the modules stopped, built and restored; the others were
 	// kept as they ran.
 	Rebuilt []string `json:"rebuilt,omitempty"`
+	// InPlace are the modules that took the change without being built
+	// again (TakeChanges): their running index changed by the change alone.
+	InPlace []string `json:"in_place,omitempty"`
 	// Restart names settings that changed and need a restart to apply.
 	Restart []string `json:"restart,omitempty"`
 	// HeldMS is how long admissions waited.
@@ -238,16 +241,34 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 	res.Modules = apply.Modules
 
 	// Keep every module whose settings did not change, with its live index
-	// and its background work: only the others stop, build and restore.
+	// and its background work, and let a module that takes the change in
+	// place (TakeChanges) do so: only the others stop, build and restore.
+	// keep holds the instances as they run, for a rollback; nextInsts what the
+	// next host is built with, which for a module changed in place is a new
+	// instance sharing the running one's background work.
 	keep := map[string]*module.Instance{}
+	nextInsts := map[string]*module.Instance{}
 	topicsChanged := !slices.Equal(old.cfg.Topics, apply.Topics)
 	for _, inst := range old.insts {
-		if slices.Contains(apply.Modules, inst.Name) && inst.Reusable(get, topicsChanged) {
-			keep[inst.Name] = inst
+		if !slices.Contains(apply.Modules, inst.Name) {
+			continue
+		}
+		if inst.Reusable(get, topicsChanged) {
+			keep[inst.Name], nextInsts[inst.Name] = inst, inst
+			continue
+		}
+		nx, err := inst.Changed(get, topicsChanged)
+		if err != nil {
+			r.count("error")
+			return ReloadResult{}, fmt.Errorf("the settings do not load in module %q; nothing changed: %w", inst.Name, err)
+		}
+		if nx != nil {
+			keep[inst.Name], nextInsts[inst.Name] = inst, nx
+			res.InPlace = append(res.InPlace, inst.Name)
 		}
 	}
 	for _, inst := range old.insts {
-		if keep[inst.Name] == nil {
+		if nextInsts[inst.Name] == nil {
 			res.Rebuilt = append(res.Rebuilt, inst.Name)
 		}
 	}
@@ -255,14 +276,24 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 	release := old.Pipeline.Hold()
 	defer release() // on every path, a panic included; releasing twice is safe
 	wasReady := old.Ready()
-	if !old.RetireKeeping(10*time.Second, keep) {
+	if !old.RetireKeeping(10*time.Second, nextInsts) {
 		r.log.Warn("reload: a module's background work did not stop within 10 s; building the next host anyway")
 	}
-	h, err := buildReusing(&apply, get, old.Metrics, old.Tracker, old.Store, r.log, keep)
+	h, err := buildReusing(&apply, get, old.Metrics, old.Tracker, old.Store, r.log, nextInsts)
 	if err != nil {
 		r.log.Error("RELOAD FAILED: the next host did not build; serving the previous settings again", "err", err)
-		// The kept instances run on; only what was stopped is built again.
-		prev, perr := buildReusing(old.cfg, old.getenv, old.Metrics, old.Tracker, old.Store, r.log, keep)
+		// The kept instances run on; only what was stopped is built again. A
+		// module whose change in place ran holds the new settings' state, so
+		// it is stopped and built afresh too.
+		back := map[string]*module.Instance{}
+		for name, inst := range keep {
+			if nx := nextInsts[name]; nx != inst && nx.Applied() {
+				inst.BG.Stop(10 * time.Second)
+				continue
+			}
+			back[name] = inst
+		}
+		prev, perr := buildReusing(old.cfg, old.getenv, old.Metrics, old.Tracker, old.Store, r.log, back)
 		if perr != nil {
 			// The old host is retired: its pipeline answers 503 and it is
 			// not ready, so its bridge holds and retries rather than
@@ -275,7 +306,7 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 			return res, errors.Join(err, perr)
 		}
 		h, res.RolledBack = prev, true
-		res.Added, res.Removed, res.Modules, res.Rebuilt = nil, nil, nil, nil
+		res.Added, res.Removed, res.Modules, res.Rebuilt, res.InPlace = nil, nil, nil, nil, nil
 	}
 	h.version = old.version
 	h.Metrics.PresetTopics(h.cfg.Topics)
@@ -295,7 +326,7 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 	}
 	r.count("ok")
 	h.Metrics.ReloadHeld.Set(time.Since(t0).Seconds())
-	r.log.Info("reloaded: topics and modules from the settings", "added", res.Added, "removed", res.Removed, "rebuilt", res.Rebuilt,
+	r.log.Info("reloaded: topics and modules from the settings", "added", res.Added, "removed", res.Removed, "rebuilt", res.Rebuilt, "in_place", res.InPlace,
 		"topics", len(h.cfg.Topics), "modules", h.cfg.Modules, "held_ms", res.HeldMS)
 	return res, nil
 }
