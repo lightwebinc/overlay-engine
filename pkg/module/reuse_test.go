@@ -28,6 +28,18 @@ func TestReusable(t *testing.T) {
 	if inst.Reusable(get, true) {
 		t.Fatal("a changed setting kept the module")
 	}
+	// bstore with a bucket's records topic only: the bucket's blob topic,
+	// arriving later, is its (it mounts a blob manager for it).
+	recs := &Instance{
+		Module: Module{Topics: map[string]bmodule.TopicManager{"tm_bstore_k": nil}},
+		Reads:  map[string]string{"OVERLAY_TOPICS": "tm_a,tm_bstore_k"},
+	}
+	if recs.Reusable(func(string) string { return "tm_a,tm_bstore_k,tm_bstoreblob_k" }, true) {
+		t.Fatal("a bucket's blob topic arriving later kept bstore")
+	}
+	if !recs.Reusable(func(string) string { return "tm_a,tm_b,tm_bstore_k" }, true) {
+		t.Fatal("another family's topic rebuilt bstore")
+	}
 	// A module that read the host's list follows any change of it.
 	follows := &Instance{UsedTopics: true, Reads: map[string]string{}}
 	if follows.Reusable(get, true) || !follows.Reusable(get, false) {

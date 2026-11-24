@@ -293,8 +293,8 @@ func (i *Instance) Reusable(get func(string) string, topicsChanged bool) bool {
 	for k, v := range i.Reads {
 		now := get(k)
 		if k == "OVERLAY_TOPICS" {
-			if fams := i.families(); len(fams) > 0 {
-				if !slices.Equal(familyOf(v, fams), familyOf(now, fams)) {
+			if fams, names := i.families(); len(fams) > 0 {
+				if !slices.Equal(familyOf(v, fams, names), familyOf(now, fams, names)) {
 					return false
 				}
 				continue
@@ -307,35 +307,55 @@ func (i *Instance) Reusable(get func(string) string, topicsChanged bool) bool {
 	return true
 }
 
-// families are the prefixes of the topics the instance claims: tm_<word>_
-// for a topic with more after its word, the topic itself otherwise.
-func (i *Instance) families() []string {
-	var out []string
+// families are the prefixes of the topics the instance claims (tm_<word>_
+// for a topic with more after its word, the topic itself otherwise) and the
+// names after those prefixes (a bucket, a stream). A listed topic with one of
+// those names under another prefix is the module's too: bstore mounts a
+// bucket's tm_bstoreblob_ topic when the list carries it beside the bucket's
+// tm_bstore_ topic, so a blob topic that arrives later must rebuild it.
+func (i *Instance) families() (prefixes, names []string) {
 	for t := range i.Module.Topics {
-		f := t
-		if rest, ok := strings.CutPrefix(t, "tm_"); ok {
-			if k := strings.IndexByte(rest, '_'); k >= 0 {
-				f = "tm_" + rest[:k+1]
-			}
+		f, name := splitTopic(t)
+		if !slices.Contains(prefixes, f) {
+			prefixes = append(prefixes, f)
 		}
-		if !slices.Contains(out, f) {
-			out = append(out, f)
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	}
-	return out
+	return prefixes, names
 }
 
-// familyOf is the comma list's items that are a family's: equal to one that
-// has no trailing underscore, or starting with one that has; sorted.
-func familyOf(list string, fams []string) []string {
+// splitTopic is a topic's family prefix and the name after it: tm_bstore_ and
+// web_k for tm_bstore_web_k; the topic itself and "" for tm_finger.
+func splitTopic(t string) (prefix, name string) {
+	if rest, ok := strings.CutPrefix(t, "tm_"); ok {
+		if k := strings.IndexByte(rest, '_'); k >= 0 {
+			return "tm_" + rest[:k+1], rest[k+1:]
+		}
+	}
+	return t, ""
+}
+
+// familyOf is the comma list's items that are the module's: under one of its
+// prefixes (equal to one with no trailing underscore), or with one of its
+// names under any prefix; sorted.
+func familyOf(list string, prefixes, names []string) []string {
 	var out []string
 	for _, t := range strings.Split(list, ",") {
 		t = strings.TrimSpace(t)
-		for _, f := range fams {
+		mine := false
+		for _, f := range prefixes {
 			if t == f || (strings.HasSuffix(f, "_") && strings.HasPrefix(t, f)) {
-				out = append(out, t)
+				mine = true
 				break
 			}
+		}
+		if _, name := splitTopic(t); !mine && name != "" && slices.Contains(names, name) {
+			mine = true
+		}
+		if mine {
+			out = append(out, t)
 		}
 	}
 	sort.Strings(out)
