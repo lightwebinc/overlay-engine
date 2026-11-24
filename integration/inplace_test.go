@@ -26,18 +26,42 @@ import (
 )
 
 // The in-place module claims tm_ip_<item> for each item of IP_ITEMS and
-// takes a change of IP_ITEMS and OVERLAY_TOPICS in place: Apply indexes the
-// rows of the added items' topics. IP_OTHER is a setting it cannot take in
-// place. An item "fail" makes Apply fail; an item "bad" is refused by the
-// changer, as a new build refuses it.
+// takes a change of IP_ITEMS and OVERLAY_TOPICS in place, as a module with an
+// index of its own does: it holds the outpoints of its topics (restored,
+// admitted, or handed to Apply), Apply forgets the topics it no longer
+// manages and takes in the added ones' rows, and a row handed to it twice
+// is counted as a duplicate. IP_OTHER is a setting it cannot take in place.
+// An item "fail" makes Apply fail; an item "bad" is refused by the changer,
+// as a new build refuses it. The changer changes nothing: it compares with
+// what the last Apply (or the build) made the module.
 var (
-	ipBuilds, ipRestores, ipApplies, ipRunning atomic.Int32
-	ipMu                                       sync.Mutex
-	ipRows                                     []string // topics of the rows the last Apply was handed
+	ipBuilds, ipRestores, ipApplies, ipRunning, ipDups atomic.Int32
+	ipMu                                               sync.Mutex
+	ipRows                                             []string // topics of the rows the last Apply was handed
+	ipAdded                                            []string // items the last Apply added
 )
 
+// ipState is one built module's index and the items it manages.
+type ipState struct {
+	mu    sync.Mutex
+	items []string
+	held  map[string]map[string]bool // topic -> outpoints
+}
+
+func (st *ipState) hold(topic, op string) {
+	if st.held[topic] == nil {
+		st.held[topic] = map[string]bool{}
+	}
+	if st.held[topic][op] {
+		ipDups.Add(1)
+	}
+	st.held[topic][op] = true
+}
+
 type ipChange struct {
+	st    *ipState
 	mod   module.Module
+	next  []string
 	added []string
 }
 
@@ -55,8 +79,20 @@ func (c *ipChange) Apply(_ context.Context, rows []bmodule.Output, _ bmodule.Res
 	if slices.Contains(c.added, "fail") {
 		return 0, errors.New("apply failed")
 	}
+	st := c.st
+	st.mu.Lock()
+	for topic := range st.held {
+		if c.mod.Topics[topic] == nil {
+			delete(st.held, topic) // no longer managed: forgotten
+		}
+	}
+	for _, r := range rows {
+		st.hold(r.Topic, r.Outpoint.String())
+	}
+	st.items = c.next
+	st.mu.Unlock()
 	ipMu.Lock()
-	ipRows = nil
+	ipRows, ipAdded = nil, slices.Clone(c.added)
 	for _, r := range rows {
 		ipRows = append(ipRows, r.Topic)
 	}
@@ -64,11 +100,26 @@ func (c *ipChange) Apply(_ context.Context, rows []bmodule.Output, _ bmodule.Res
 	return len(rows), nil
 }
 
-type ipLookup struct{ *anyLookup }
+type ipLookup struct {
+	*anyLookup
+	st *ipState
+}
 
-func (ipLookup) Restore(context.Context, []bmodule.Output, bmodule.RestoreStorage) (int, error) {
+func (l ipLookup) Restore(_ context.Context, rows []bmodule.Output, _ bmodule.RestoreStorage) (int, error) {
 	ipRestores.Add(1)
-	return 0, nil
+	l.st.mu.Lock()
+	defer l.st.mu.Unlock()
+	for _, r := range rows {
+		l.st.hold(r.Topic, r.Outpoint.String())
+	}
+	return len(rows), nil
+}
+
+func (l ipLookup) OutputAdmittedByTopic(ctx context.Context, p *bmodule.OutputAdmittedByTopic) error {
+	l.st.mu.Lock()
+	l.st.hold(p.Topic, p.Outpoint.String())
+	l.st.mu.Unlock()
+	return l.anyLookup.OutputAdmittedByTopic(ctx, p)
 }
 
 func ipItems(get func(string) string) ([]string, error) {
@@ -100,26 +151,28 @@ func init() {
 			<-ctx.Done()
 			ipRunning.Add(-1)
 		})
+		st := &ipState{items: items, held: map[string]map[string]bool{}}
 		mod := module.Module{Topics: map[string]bmodule.TopicManager{}}
 		for _, it := range items {
 			mod.Topics["tm_ip_"+it] = anytx.Manager{Topic: "tm_ip_" + it}
 		}
-		mod.Lookups = map[string]bmodule.LookupService{"ls_ip": ipLookup{&anytx.Lookup{Storage: h.Storage}}}
-		cur := items
+		mod.Lookups = map[string]bmodule.LookupService{"ls_ip": ipLookup{anyLookup: &anytx.Lookup{Storage: h.Storage}, st: st}}
 		h.TakeChanges([]string{"IP_ITEMS", "OVERLAY_TOPICS"}, func(get func(string) string) (module.Change, error) {
 			next, err := ipItems(get)
 			if err != nil {
 				return nil, err
 			}
 			_ = get("OVERLAY_TOPICS")
-			ch := &ipChange{mod: module.Module{Topics: map[string]bmodule.TopicManager{}, Lookups: mod.Lookups}}
+			st.mu.Lock()
+			cur := slices.Clone(st.items)
+			st.mu.Unlock()
+			ch := &ipChange{st: st, next: next, mod: module.Module{Topics: map[string]bmodule.TopicManager{}, Lookups: mod.Lookups}}
 			for _, it := range next {
 				ch.mod.Topics["tm_ip_"+it] = anytx.Manager{Topic: "tm_ip_" + it}
 				if !slices.Contains(cur, it) {
 					ch.added = append(ch.added, it)
 				}
 			}
-			cur = next // a test module: the change is taken as soon as asked
 			return ch, nil
 		})
 		return mod, nil
@@ -144,9 +197,9 @@ func TestReloadTakesChangesInPlace(t *testing.T) {
 		t.Setenv(k, v)
 	}
 	envf := filepath.Join(dir, "host.env")
-	write := func(items, other string) {
+	write := func(items, other string, extra ...string) {
 		t.Helper()
-		var ts []string
+		ts := slices.Clone(extra)
 		for _, it := range strings.Split(items, ",") {
 			if it != "" {
 				ts = append(ts, "tm_ip_"+it)
@@ -231,6 +284,30 @@ func TestReloadTakesChangesInPlace(t *testing.T) {
 	if len(rows) == 0 || slices.ContainsFunc(rows, func(tp string) bool { return tp != "tm_ip_y" }) {
 		t.Fatalf("Apply was handed %v, want the rows of tm_ip_y alone", rows)
 	}
+	if n := ipDups.Load(); n != 0 {
+		t.Fatalf("a row was handed to the module %d times over what it held", n)
+	}
+
+	// The next layer fails to merge after the module's changer ran (a topic
+	// no module claims): rolled back, the module kept as it ran, nothing
+	// applied. The next reload adds the item from what the module holds.
+	write("x,y,z", "1", "tm_orphan")
+	if res, err := rl.Reload(t.Context()); err == nil || !res.RolledBack {
+		t.Fatalf("a merge that fails: %+v %v", res, err)
+	}
+	counts(1, 1, 3)
+	waitRunning(1)
+	write("x,y,z", "1")
+	if res := reload(); !slices.Equal(res.InPlace, []string{"inplace"}) {
+		t.Fatalf("in place %v", res.InPlace)
+	}
+	counts(1, 1, 4)
+	ipMu.Lock()
+	added := slices.Clone(ipAdded)
+	ipMu.Unlock()
+	if !slices.Equal(added, []string{"z"}) {
+		t.Fatalf("after a failed merge the change added %v, want [z]", added)
+	}
 
 	// A setting outside the module's keys: built and restored again.
 	write("x,y", "2")
@@ -238,7 +315,7 @@ func TestReloadTakesChangesInPlace(t *testing.T) {
 	if len(res.InPlace) != 0 || !slices.Equal(res.Rebuilt, []string{"inplace"}) {
 		t.Fatalf("in place %v rebuilt %v", res.InPlace, res.Rebuilt)
 	}
-	counts(2, 2, 3)
+	counts(2, 2, 4)
 	waitRunning(1)
 
 	// Settings the module refuses: the reload fails and nothing changes.
@@ -246,7 +323,7 @@ func TestReloadTakesChangesInPlace(t *testing.T) {
 	if _, err := rl.Reload(t.Context()); err == nil || !strings.Contains(err.Error(), "nothing changed") {
 		t.Fatalf("a refused item: %v", err)
 	}
-	counts(2, 2, 3)
+	counts(2, 2, 4)
 	waitRunning(1)
 	if code, _ := r.submit("tm_ip_y", testutil.BEEF(t, f.Spend(t, 1))); code != 200 {
 		t.Fatalf("serving after a refused reload: %d", code)
@@ -259,12 +336,15 @@ func TestReloadTakesChangesInPlace(t *testing.T) {
 	if err == nil || !res.RolledBack {
 		t.Fatalf("a failed apply: %+v %v", res, err)
 	}
-	counts(3, 3, 4)
+	counts(3, 3, 5)
 	waitRunning(1)
 	if code, _ := r.submit("tm_ip_fail", testutil.BEEF(t, f.Spend(t, 2))); code == 200 {
 		t.Fatal("the topic of a failed change is carried")
 	}
 	if code, _ := r.submit("tm_ip_y", testutil.BEEF(t, f.Spend(t, 3))); code != 200 {
 		t.Fatalf("serving after the rollback: %d", code)
+	}
+	if n := ipDups.Load(); n != 0 {
+		t.Fatalf("a row was handed to the module %d times over what it held", n)
 	}
 }

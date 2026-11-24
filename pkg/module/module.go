@@ -101,12 +101,24 @@ type Change interface {
 	// Module is the module under the new settings. The host merges it
 	// before Apply, and Apply runs only if the merge holds.
 	Module() Module
-	// Topics are the topics whose unspent rows Apply needs, read the way a
-	// restore reads them.
+	// Topics are the topics the change adds, whose unspent rows Apply is
+	// handed, read the way a restore reads them. Each must be managed by
+	// Module and not by the module as it runs: the host builds the module
+	// afresh otherwise, so it never hands a module rows it already holds.
 	Topics() []string
-	// Apply makes the change, under the host's admission hold, with no
-	// admission in flight. A failed Apply leaves the module half changed,
-	// so the host then builds it afresh.
+	// Apply makes the change. It forgets what the module held for the
+	// topics Module no longer manages (the host tells it nothing of them),
+	// and takes in the rows of Topics.
+	//
+	// The host holds admissions from before it reads the rows until Apply
+	// returns, so no admission reaches the module meanwhile. Everything else
+	// may run concurrently with Apply, and the module must make its change
+	// safe against it: lookups (the previous layer goes on answering them),
+	// a topic manager's Precheck (the pipeline runs it before the hold's
+	// gate), and the module's own background work, which is not stopped.
+	//
+	// A failed Apply may leave the module half changed, so the host then
+	// builds it afresh.
 	Apply(ctx context.Context, rows []bmodule.Output, seam bmodule.RestoreStorage) (int, error)
 }
 
@@ -300,7 +312,7 @@ func (i *Instance) Changed(get func(string) string, topicsChanged bool) (*Instan
 		return nil, nil
 	}
 	for k, v := range i.Reads {
-		if get(k) != v && !slices.Contains(i.changes.keys, k) {
+		if !i.sameRead(k, v, get(k)) && !slices.Contains(i.changes.keys, k) {
 			return nil, nil
 		}
 	}
@@ -317,12 +329,18 @@ func (i *Instance) Changed(get func(string) string, topicsChanged bool) (*Instan
 	if err != nil || ch == nil {
 		return nil, err
 	}
+	next := ch.Module()
+	for _, t := range ch.Topics() {
+		if next.Topics[t] == nil || i.Module.Topics[t] != nil {
+			return nil, nil // not a topic the change adds: built afresh
+		}
+	}
 	for k := range i.Reads {
 		if _, ok := reads[k]; !ok {
 			reads[k] = get(k)
 		}
 	}
-	return &Instance{Name: i.Name, Module: ch.Module(), BG: i.BG, Reads: reads, UsedTopics: i.UsedTopics, changes: i.changes, pending: ch}, nil
+	return &Instance{Name: i.Name, Module: next, BG: i.BG, Reads: reads, UsedTopics: i.UsedTopics, changes: i.changes, pending: ch}, nil
 }
 
 // Build builds one registered module with a background life of its own and
@@ -382,20 +400,22 @@ func (i *Instance) Reusable(get func(string) string, topicsChanged bool) bool {
 		return false
 	}
 	for k, v := range i.Reads {
-		now := get(k)
-		if k == "OVERLAY_TOPICS" {
-			if fams, names := i.families(); len(fams) > 0 {
-				if !slices.Equal(familyOf(v, fams, names), familyOf(now, fams, names)) {
-					return false
-				}
-				continue
-			}
-		}
-		if now != v {
+		if !i.sameRead(k, v, get(k)) {
 			return false
 		}
 	}
 	return true
+}
+
+// sameRead is whether a setting the instance read reads the same now:
+// OVERLAY_TOPICS over the module's own family (Reusable), any other exactly.
+func (i *Instance) sameRead(k, was, now string) bool {
+	if k == "OVERLAY_TOPICS" {
+		if fams, names := i.families(); len(fams) > 0 {
+			return slices.Equal(familyOf(was, fams, names), familyOf(now, fams, names))
+		}
+	}
+	return now == was
 }
 
 // families are the prefixes of the topics the instance claims (tm_<word>_

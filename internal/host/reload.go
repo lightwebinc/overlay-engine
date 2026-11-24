@@ -288,7 +288,10 @@ func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
 		back := map[string]*module.Instance{}
 		for name, inst := range keep {
 			if nx := nextInsts[name]; nx != inst && nx.Applied() {
-				inst.BG.Stop(10 * time.Second)
+				if !inst.BG.Stop(10 * time.Second) {
+					r.log.Warn("reload: a module changed in place did not stop its background work within 10 s; building it afresh anyway",
+						"module", name)
+				}
 				continue
 			}
 			back[name] = inst
