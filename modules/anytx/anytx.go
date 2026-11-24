@@ -45,7 +45,7 @@ func init() { module.Register(Name, New) }
 
 // New builds the module for a host.
 func New(h module.Host) (module.Module, error) {
-	topics := h.Topics
+	topics := h.CarriedTopics()
 	if v := strings.TrimSpace(h.Env()("OVERLAY_ANYTX_TOPICS")); v != "" {
 		topics = nil
 		for _, t := range strings.Split(v, ",") {

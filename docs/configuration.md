@@ -70,15 +70,18 @@ open store and serves it, with no restart: the process, its port, the store
 and the bridge in front stay up, and a bridge run with `-topics-from engine`
 follows within its next ask (`GET /listTopicManagers`).
 
-1. The old layer's admissions are held and its work stopped (each module's
-   rows journal closes).
-2. The next layer is built and its modules restore their indexes, as at a
-   start.
+1. The old layer's admissions are held and its work stopped. A module whose
+   own settings did not change (every setting it read reads the same; for
+   anytx, which follows the topic list, the list too) is kept as it runs: its
+   managers, its lookups with their live indexes, its background work. Only
+   the others stop (their rows journals close).
+2. The next layer is built around the kept modules; only the rebuilt ones
+   restore their indexes. Adding a topic for anytx restores nothing; adding a
+   bucket restores bstore alone. The answer lists `rebuilt`.
 3. It is served; an admission that waited at the old layer's door answers
    503 with `Retry-After: 1` and its sender sends it again; the hold ends.
 
-Admissions wait for steps 1 and 2: a module restore, the time a start pays
-for it, logged as `held_ms` and exported as `overlay_go_reload_held_seconds`.
+Admissions wait for steps 1 and 2: the restore of the rebuilt modules only, logged as `held_ms` and exported as `overlay_go_reload_held_seconds`.
 Lookups go on answering meanwhile. A next layer that does not build (a topic
 no module claims, say) is not served: the previous settings are built again
 and serve, and the reload answers the error (`overlay_go_reloads_total`

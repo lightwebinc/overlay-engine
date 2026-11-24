@@ -52,6 +52,8 @@ type Host struct {
 	// a reload reads afresh (OVERLAY_ENV_FILE). Nil reads the process
 	// environment.
 	Getenv func(string) string
+	// usedTopics is set by CarriedTopics, for Build.
+	usedTopics *bool
 	// Background is the life of the module's background work (a terms
 	// route, a retention tick): its context ends when the host closes, and
 	// the host waits for what Go started before it closes its storage. Nil
@@ -71,6 +73,16 @@ type Background struct {
 func NewBackground() *Background {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Background{ctx: ctx, cancel: cancel}
+}
+
+// CarriedTopics is Topics, for a module whose topics follow the host's list
+// (anytx): reading it through here marks the module to be built again when
+// the list changes (Instance.Reusable).
+func (h Host) CarriedTopics() []string {
+	if h.usedTopics != nil {
+		*h.usedTopics = true
+	}
+	return h.Topics
 }
 
 // Env is the settings reader a module is built with: Getenv, else the
@@ -184,6 +196,8 @@ type Mounted struct {
 	Replayers map[string]bmodule.Replayer
 	// Prechecks are, by topic, the managers that are Prechecker.
 	Prechecks map[string]Prechecker
+	// Instances are the modules mounted, in order.
+	Instances []*Instance
 }
 
 // Prechecker is a contract topic manager whose verdict reads nothing the
@@ -199,14 +213,97 @@ type Prechecker interface {
 	Precheck(ctx context.Context) context.Context
 }
 
-// Mount builds the named modules in order and merges them. It refuses rather
-// than resolves every conflict, and it refuses a carried topic with no
-// manager: a host must never admit a topic under a manager nobody chose.
-//   - a name not registered;
+// Instance is one built module: what its factory returned, the life of its
+// background work, and what it read to be built. A reload keeps an instance
+// whose settings did not change (Reusable), with its in-memory index and its
+// background work running, and builds only the others.
+type Instance struct {
+	Name   string
+	Module Module
+	BG     *Background
+	// Reads are the settings the factory read, with the values read.
+	Reads map[string]string
+	// UsedTopics: the factory read the host's topic list (CarriedTopics).
+	UsedTopics bool
+	// Fresh: built for this host, so its lookups restore their indexes;
+	// false for an instance kept from the previous host.
+	Fresh bool
+}
+
+// Build builds one registered module with a background life of its own and
+// a record of the settings it read.
+func Build(name string, h Host) (*Instance, error) {
+	mu.Lock()
+	f, ok := registry[name]
+	mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("module %q is not compiled into this binary (have: %v)", name, Registered())
+	}
+	inst := &Instance{Name: name, BG: NewBackground(), Reads: map[string]string{}, Fresh: true}
+	var readMu sync.Mutex
+	building := true
+	get := h.Env()
+	h.Getenv = func(k string) string {
+		v := get(k)
+		readMu.Lock()
+		if building {
+			inst.Reads[k] = v
+		}
+		readMu.Unlock()
+		return v
+	}
+	h.Background = inst.BG
+	h.usedTopics = &inst.UsedTopics
+	mod, err := f(h)
+	readMu.Lock()
+	building = false
+	readMu.Unlock()
+	if err != nil {
+		inst.BG.Stop(10 * time.Second)
+		return nil, fmt.Errorf("module %q: %w", name, err)
+	}
+	inst.Module = mod
+	return inst, nil
+}
+
+// Reusable is whether the instance would be built the same now: every
+// setting it read reads the same through get, and, if it read the host's
+// topic list, the list is the same.
+func (i *Instance) Reusable(get func(string) string, topicsChanged bool) bool {
+	if i.UsedTopics && topicsChanged {
+		return false
+	}
+	for k, v := range i.Reads {
+		if get(k) != v {
+			return false
+		}
+	}
+	return true
+}
+
+// Mount builds the named modules in order and merges them.
+func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
+	insts := make([]*Instance, 0, len(names))
+	for _, name := range names {
+		inst, err := Build(name, h)
+		if err != nil {
+			for _, x := range insts {
+				x.BG.Stop(10 * time.Second)
+			}
+			return nil, err
+		}
+		insts = append(insts, inst)
+	}
+	return Merge(insts, h, m)
+}
+
+// Merge makes the instances, in order, one mount for the engine. It refuses
+// rather than resolves every conflict, and it refuses a carried topic with
+// no manager: a host must never admit a topic under a manager nobody chose.
 //   - a topic outside h.Topics, or claimed by two modules;
 //   - a lookup name claimed by two modules;
 //   - a carried topic no module claims.
-func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
+func Merge(insts []*Instance, h Host, m *metrics.Metrics) (*Mounted, error) {
 	carried := map[string]bool{}
 	for _, t := range h.Topics {
 		carried[t] = true
@@ -214,19 +311,10 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 	out := &Mounted{
 		TopicManagers: map[string]engine.TopicManager{}, LookupServices: map[string]engine.LookupService{},
 		Owner: map[string]string{}, Restorers: map[string]bmodule.Restorer{}, RestoreTopics: map[string][]string{},
-		Replayers: map[string]bmodule.Replayer{}, Prechecks: map[string]Prechecker{},
+		Replayers: map[string]bmodule.Replayer{}, Prechecks: map[string]Prechecker{}, Instances: insts,
 	}
-	for _, name := range names {
-		mu.Lock()
-		f, ok := registry[name]
-		mu.Unlock()
-		if !ok {
-			return nil, fmt.Errorf("module %q is not compiled into this binary (have: %v)", name, Registered())
-		}
-		mod, err := f(h)
-		if err != nil {
-			return nil, fmt.Errorf("module %q: %w", name, err)
-		}
+	for _, inst := range insts {
+		name, mod := inst.Name, inst.Module
 		for topic, tm := range mod.Topics {
 			if !carried[topic] {
 				return nil, fmt.Errorf("module %q claims topic %q, which this host does not carry", name, topic)
@@ -268,7 +356,8 @@ func Mount(names []string, h Host, m *metrics.Metrics) (*Mounted, error) {
 			}
 			out.LookupServices[ls] = LookupService(svc)
 			out.Owner[ls] = name
-			if r, ok := svc.(bmodule.Restorer); ok {
+			// Only a fresh instance restores: a kept one's index is live.
+			if r, ok := svc.(bmodule.Restorer); ok && inst.Fresh {
 				out.Restorers[ls] = r
 				own := make([]string, 0, len(mod.Topics))
 				for topic := range mod.Topics {
