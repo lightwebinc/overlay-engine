@@ -73,8 +73,8 @@ github.com/lightwebinc/bbox v0.6.9 h1:O+r12LiBdR13Tu+pqG+vBor11/+TNi5dWS7zK2CQUd
 github.com/lightwebinc/bbox v0.6.9/go.mod h1:izk6uJNCu9FnpcJy3dVzN4hOi1u/CKtO8gDQzJUudqs=
 github.com/lightwebinc/bchat v0.12.4 h1:ERvpQFPDWREppBNo5XPN+vsJPk2EZ/X2ARIt+I8wQ0U=
 github.com/lightwebinc/bchat v0.12.4/go.mod h1:L03ao74we5rucVGzxEI3ISdYk6amjJEhMk7Y7xKnoPA=
-github.com/lightwebinc/bcommon v0.38.0 h1:jxwSjPvD0FfCQOf0U/4dNSarbYDD34mNa5Qlu0Q8Eek=
-github.com/lightwebinc/bcommon v0.38.0/go.mod h1:7W6qvoNbvyWjqjx6rczAtFP3yG63jx7wy3UtA5iXJ64=
+github.com/lightwebinc/bcommon v0.39.0 h1:Lk+szKQTmKpOc2Rzgh1IbhFONGgXE5lSzqdDH08UQTE=
+github.com/lightwebinc/bcommon v0.39.0/go.mod h1:7W6qvoNbvyWjqjx6rczAtFP3yG63jx7wy3UtA5iXJ64=
 github.com/lightwebinc/bfinger v0.8.6 h1:bBNM/ZpUu6tHjTGjKZkT6czfZW1/17AZmsb3/QzKJhQ=
 github.com/lightwebinc/bfinger v0.8.6/go.mod h1:tDzWjmzJuwWvLpqaP7BC2W9g/6d6GblcSQF87QG6ONg=
 github.com/lightwebinc/blogs v0.6.5 h1:kzlFcQL5Se9J6p2t1e2i80kvWsHVBlOyiUQhwHuHop0=
@@ -83,8 +83,8 @@ github.com/lightwebinc/borg v0.7.7 h1:14bqkocA8ffeH4IzAvrP11364ZTqg37ct5zNhvCmwD
 github.com/lightwebinc/borg v0.7.7/go.mod h1:ppoTmDuCTRQb4SIG8rbtY1uYPv8WEcM5pRfliI4ge/c=
 github.com/lightwebinc/bsecret v0.6.6 h1:ivAMcyAVtVlzoBszuiTjTCgdbXJ1QiN8sgQyag+E2s8=
 github.com/lightwebinc/bsecret v0.6.6/go.mod h1:CYbwK5aZzotitaSBO7ZVKoL82i5k5Y9wL69Py7mAvRg=
-github.com/lightwebinc/bstore v0.32.0 h1:SpM4iR3sGoZDDTimCUBKqHHsL+AskejCohfjG9SAl4s=
-github.com/lightwebinc/bstore v0.32.0/go.mod h1:e/RjAAQFk2/TSueEwfrigQynDQ/SNgUtszhstWFzzQI=
+github.com/lightwebinc/bstore v0.33.0 h1:lH9EagInZuowRcylpIczV/6c5nybqKsb2c3o8GDq4Cw=
+github.com/lightwebinc/bstore v0.33.0/go.mod h1:CJHdCcpTliBEg8XDHgwbhdkpKvTUewyxfwLRmq0/pBI=
 github.com/lightwebinc/bweb v0.2.0 h1:0znUYiYzJrQOL7YmEVOCBXsRbjIPqWlzNJN4Di51H+g=
 github.com/lightwebinc/bweb v0.2.0/go.mod h1:9peNdVnx79VdDwgs48SzIcpYYJbaNlzqEgIZ/COTCyE=
 github.com/lightwebinc/overlay-bridge v0.16.2 h1:aiWq79mM1TUD8BjENmo3lN9PbEmL+/zb2xWBUlnmAEM=
