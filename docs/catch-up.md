@@ -15,6 +15,7 @@ on every topic it carries, in one of two ways by topic:
 | every carried topic but those below (blogs, bfinger, bbox, the lab load topics) | GASP pulls (BRC-88's sync in the shape the shipped engines speak) | "A pull" |
 | `tm_bsecret_*`, `tm_bstore_*`, `tm_borg_*`, `tm_bchat_*` | ordered replay by the application's module, through its own lookup questions (ruling R-o) | "Ordered replay" |
 | `tm_bstoreblob_*` | nothing to repair (no host admits a piece) | |
+| `tm_bweb_*` | none: a site's records arrive as published, through interest (bweb spec section 8); bweb has no replayer yet | |
 
 Propagation stays on the plane: catch-up only repairs.
 

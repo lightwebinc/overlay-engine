@@ -87,7 +87,8 @@ Rules a module keeps:
   topic applied (`Applied`), and answers objects to submit, in order, each
   token in the BEEF of the token and its parent, bounded per call and
   resumed by a cursor; `bcommon/replay` is the walk it is built on. bsecret,
-  bstore, borg and bchat implement it.
+  bstore, borg and bchat implement it; bweb is replay-only without one
+  (its records arrive through interest), so its topics are not repaired.
 - A manager that decides on the wire form reads the submission's bytes as
   they arrived from `bcommon/module.Submission(ctx)`; the pipeline puts them
   there, because the engine hands a manager a parsed BEEF merged with what
@@ -128,8 +129,8 @@ Rules a module keeps:
 | `finger` | `tm_finger` | `ls_finger` (no priced class, so no terms route) | `github.com/lightwebinc/bfinger/module`, registered by `modules/finger`; no configuration (a host that mounts it must carry `tm_finger`); its index is in memory, rebuilt from the store at start |
 
 `OVERLAY_MODULES=anytx,bbox,bchat,blogs,borg,bsecret,bstore,bweb,finger` with `OVERLAY_ANYTX_TOPICS`
-naming every carried topic but the `tm_bbox_`, `tm_bchat_`, `tm_borg_`, `tm_log_`, `tm_bsecret_`, `tm_bstore_`
-and `tm_bstoreblob_` ones and `tm_finger` mounts all eight. A topic anytx managed before
+naming every carried topic but the `tm_bbox_`, `tm_bchat_`, `tm_borg_`, `tm_log_`, `tm_bsecret_`, `tm_bstore_`,
+`tm_bstoreblob_` and `tm_bweb_` ones and `tm_finger` mounts all nine. A topic anytx managed before
 (its rows are anytx's admissions) is handed to an application module with
 `overlay-engine store drop-topic` while the engine is stopped, then leveled
 by replay through `/submit` ([storage.md](storage.md)). anytx admits every
