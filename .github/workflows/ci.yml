@@ -23,7 +23,7 @@ jobs:
       licences-check: true
       # Private module repositories this build fetches, read through a
       # per-job token of the read-only CI App (README "Private modules").
-      private-modules: bstore,bchat
+      private-modules: bstore,bchat,bweb
     secrets:
       private-modules-app-id: ${{ secrets.INFRA_APP_ID }}
       private-modules-app-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}

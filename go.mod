@@ -1,6 +1,6 @@
 module github.com/lightwebinc/overlay-engine
 
-go 1.27.2
+go 1.27.4
 
 require (
 	github.com/bsv-blockchain/go-overlay-services v1.3.9
@@ -8,12 +8,13 @@ require (
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.6.9
 	github.com/lightwebinc/bchat v0.12.4
-	github.com/lightwebinc/bcommon v0.35.1
+	github.com/lightwebinc/bcommon v0.38.0
 	github.com/lightwebinc/bfinger v0.8.6
 	github.com/lightwebinc/blogs v0.6.5
 	github.com/lightwebinc/borg v0.7.7
 	github.com/lightwebinc/bsecret v0.6.6
-	github.com/lightwebinc/bstore v0.29.0
+	github.com/lightwebinc/bstore v0.32.0
+	github.com/lightwebinc/bweb v0.2.0
 	github.com/lightwebinc/overlay-bridge v0.16.2
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.62.0
