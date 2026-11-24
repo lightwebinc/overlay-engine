@@ -28,8 +28,8 @@ const (
 	MaxPage     = 10_000
 )
 
-// Engine is what the peer routes ask of the engine: the fork's two GASP
-// providers, unmodified.
+// Engine is what the peer routes ask of the engine: upstream's two GASP
+// providers.
 type Engine interface {
 	ProvideForeignSyncResponse(ctx context.Context, req *gasp.InitialRequest, topic string) (*gasp.InitialResponse, error)
 	ProvideForeignGASPNode(ctx context.Context, graphID, outpoint *transaction.Outpoint, topic string) (*gasp.Node, error)

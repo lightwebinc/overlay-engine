@@ -4,8 +4,8 @@
 // and each object's work counted for R2.
 //
 // Verification runs here, before the engine, on the raw bytes, and the engine
-// is told so through the context: its Verifier (the fork's one patch, see
-// third_party/FORK.md) accepts a transaction this pipeline already verified
+// is told so through the context: its Verifier (Engine.Verifier, in
+// go-overlay-services from v1.3.10) accepts a transaction this pipeline already verified
 // and verifies anything else itself, with the same verifier. There is one Go
 // verifier in the stack and it runs once per object.
 //

@@ -1,5 +1,5 @@
 // Command overlay-engine is the Go overlay host: go-overlay-services' engine
-// (pinned, one-patch fork) on this repository's own storage (pkg/store: a
+// (a pinned release, unmodified) on this repository's own storage (pkg/store: a
 // Pebble or SQLite index and BEEF blobs as files), with overlay-bridge's
 // pkg/spv as the only verifier and the bridge's header store as the chain
 // tracker. It replaces the TypeScript host (overlay-blueprints) path for path.

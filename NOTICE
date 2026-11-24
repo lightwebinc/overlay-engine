@@ -15,16 +15,6 @@ This product includes software developed at Lightweb Inc. and licensed
 under the Apache License, Version 2.0 (see LICENSE).
 
 =========================================================================
-Modified Third-Party Software
-
-third_party/go-overlay-services is github.com/bsv-blockchain/go-overlay-services
-v1.3.9, reduced to the packages this host builds and modified by Lightweb
-Inc. in one place (pkg/core/engine/engine.go: an optional Verifier field).
-See third_party/FORK.md and third_party/go-overlay-services.patch. Its
-license, the Apache License 2.0, and its NOTICE and PATENTS files are
-reproduced unmodified beside it in third_party/go-overlay-services/.
-
-=========================================================================
 Third-Party Standards
 
   BRC-22:  Overlay Network Data Synchronization
@@ -52,8 +42,8 @@ every license a binary built here links, generated from the import closure.
   github.com/prometheus/client_golang            Apache License 2.0
 
 go-sdk is under the Apache License 2.0 from v1.7.5 and
-go-overlay-services (the fork under third_party/) from v1.3.9, the
-versions this host builds on. Earlier versions of both were under the
+go-overlay-services from v1.3.9; this host builds on later versions of
+both, unmodified. Earlier versions of both were under the
 Open BSV License Version 5, whose grant was revocable and limited to the
 BSV Blockchains; those terms do not apply to these versions.
 
@@ -145,8 +135,8 @@ and dcrd publish it, is:
 
 go-sdk and go-overlay-services each also ship a PATENTS file, in which
 BSV Association states that it holds no patent rights and undertakes not
-to assert any against a user of the software. go-sdk's travels with its
-source; go-overlay-services' is in third_party/go-overlay-services/.
+to assert any against a user of the software. Each travels with its
+module's source.
 
 =========================================================================
 Third-Party Data

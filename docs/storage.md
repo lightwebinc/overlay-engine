@@ -14,7 +14,7 @@ lookup, unlinked by retention), each behind a URL.
 The store implements the engine's plain `Storage` interface and nothing more:
 the engine runs its ordinary admission path, so a duplicate answers empty
 arrays for the topic exactly as the TypeScript host does. Upstream's
-`pkg/storage/mongodb` stays in the fork, unused.
+`pkg/storage/mongodb` is not built into this host.
 
 ## What is stored
 

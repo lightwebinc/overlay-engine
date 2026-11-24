@@ -1,7 +1,7 @@
 # overlay-engine
 
 The Go overlay host: [go-overlay-services](https://github.com/bsv-blockchain/go-overlay-services)
-v1.3.9 (one-patch fork) on its own storage (a Pebble or SQLite index and BEEF
+v1.3.10, unmodified, on its own storage (a Pebble or SQLite index and BEEF
 blobs as files, `pkg/store`), with
 [overlay-bridge](https://github.com/lightwebinc/overlay-bridge) `pkg/spv` as the
 only verifier and the bridge's header store as the chain tracker. It replaces
@@ -41,7 +41,6 @@ make integration      # the whole host end to end, file-backed store, no daemon
 - [docs/modules.md](docs/modules.md): writing a topic manager / lookup module
 - [docs/bridge-trust.md](docs/bridge-trust.md): the bridge's SPV marker, what an accepted one skips (the scripts) and what still runs
 - Upstream behavior the host works around or records: 1bsv-ops `docs/integration/overlay/go-engine-migration.md` §13
-- [third_party/FORK.md](third_party/FORK.md): the one-patch engine fork
 
 ## Private modules
 
