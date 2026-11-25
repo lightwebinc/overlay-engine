@@ -3454,8 +3454,8 @@ Copyright 2026 Lightweb Inc. (https://lightweb.net)
 bchat is team chat on the BSV blockchain's overlay hosts. Every message
 is a record its author signs and publishes once, numbered in the
 author's own sequence in its channel, and every host of the workspace
-receives the same bytes. A workspace belongs to a borg organisation and
-is a chain of mined tokens only the organisation signs: its channels,
+receives the same bytes. A workspace belongs to a borg organization and
+is a chain of mined tokens only the organization signs: its channels,
 its moderation, and one interval anchor at a time, a root per channel
 over every author's range, so two hosts or an export and a host are
 compared by one root. A private channel's messages are encrypted under
@@ -3532,48 +3532,84 @@ This product includes third-party software, distributed under the terms
 of their respective licenses. Each dependency retains its own copyright;
 this notice does not modify those licenses.
 
+  charm.land/bubbletea/v2                      MIT License
   github.com/bsv-blockchain/go-sdk             Apache License 2.0
+  github.com/charmbracelet/colorprofile        MIT License
+  github.com/charmbracelet/ultraviolet         MIT License
+  github.com/charmbracelet/x/ansi              MIT License
+  github.com/charmbracelet/x/term              MIT License
+  github.com/charmbracelet/x/termios           MIT License
+  github.com/charmbracelet/x/windows           MIT License
+  github.com/clipperhouse/displaywidth         MIT License
+  github.com/clipperhouse/uax29/v2             MIT License
   github.com/lightwebinc/bbox                  Apache License 2.0
   github.com/lightwebinc/bcommon               Apache License 2.0
+  github.com/lightwebinc/bcommon/devkit        Apache License 2.0
   github.com/lightwebinc/borg                  Apache License 2.0
+  github.com/lucasb-eyer/go-colorful           MIT License
+  github.com/mattn/go-runewidth                MIT License
   github.com/mrz1836/go-whatsonchain           MIT License
+  github.com/muesli/cancelreader               MIT License
   github.com/pkg/errors                        BSD License
+  github.com/rivo/uniseg                       MIT License
   github.com/stretchr/testify                  MIT License
+  github.com/xo/terminfo                       MIT License
   go.yaml.in/yaml/v3                           MIT License, Apache License 2.0
   golang.org/x/crypto                          BSD License
   golang.org/x/net                             BSD License
+  golang.org/x/sync                            BSD License
+  golang.org/x/sys                             BSD License
 
-Four DIRECT dependencies, github.com/bsv-blockchain/go-sdk,
-github.com/lightwebinc/bcommon, github.com/lightwebinc/borg and
-github.com/lightwebinc/bbox, are a rule this repository enforces in CI.
-bcommon is Lightweb Inc.'s library of the generic building blocks bchat
-is made from; borg is Lightweb Inc.'s organisation and group contract,
-whose reader packages bchat imports; and bbox is Lightweb Inc.'s
-messagebox contract, whose envelope, sending and reading packages bchat
-imports; all three are Apache-2.0. go-sdk brings the other six with it,
-and a statically linked binary contains them whether they were asked for
-directly or not. The command image also carries the borg command, built
-from the same borg module.
+Eight DIRECT dependencies are a rule this repository enforces in CI:
+github.com/bsv-blockchain/go-sdk, github.com/lightwebinc/bcommon and its
+devkit, github.com/lightwebinc/borg, github.com/lightwebinc/bbox,
+charm.land/bubbletea/v2 and github.com/charmbracelet/x/ansi for the
+terminal client (bchat tui), and golang.org/x/sys for bchatd's socket
+(peer credentials). bcommon is Lightweb Inc.'s library of the generic
+building blocks bchat is made from, and its devkit is the local stand-in
+chain, linked only into the devchain and vectors commands; borg is
+Lightweb Inc.'s organization and group contract, whose reader packages
+bchat imports; and bbox is Lightweb Inc.'s messagebox contract, whose
+envelope, sending and reading packages bchat imports; all four are
+Apache-2.0. go-sdk brings six of the others with it (go-whatsonchain,
+pkg/errors, testify, go.yaml.in/yaml/v3 through testify, x/crypto and
+x/net), Bubble Tea and its ansi package bring the other thirteen (all
+MIT but golang.org/x/sync, which is BSD), and a statically linked binary
+contains them whether they were asked for directly or not. The command
+image also carries the borg command, built from the same borg module.
 
-The overlay host module under host/ is a separate npm package, and what
-is deployed from it is one file, host/bundle/bchat-module.js. That file
-contains the module's own code and the TypeScript code of
-@lightwebinc/bcommon, the npm package of the same library, which is
-Lightweb Inc.'s and Apache-2.0; its attribution notice is the one
-reproduced below for github.com/lightwebinc/bcommon. It contains no other
-third-party code: its build fails if any input lies outside host/src/ and
-that package. @bsv/sdk is not in it. The file imports @bsv/sdk by bare
-specifier from the overlay host's own installation, so the obligation for
-@bsv/sdk belongs to whoever installs it, which is the host operator. The
-host image built from host/Dockerfile adds the file, with the borg and
-bbox host modules built from the module archives go.mod pins, to a
-reference overlay host image, whose own licence files travel in that
-image. The web client under host/src/web carries copies of borg's and
-bbox's TypeScript record code at the pinned tags, Apache-2.0, whose
-notices are reproduced below.
+The overlay host module and the web client under host/ are a separate
+npm package. What is deployed of the module is one file,
+host/bundle/bchat-module.js. That file contains the module's own code and
+the TypeScript code of @lightwebinc/bcommon, the npm package of the same
+library, which is Lightweb Inc.'s and Apache-2.0; its attribution notice
+is the one reproduced below for github.com/lightwebinc/bcommon. It
+contains no other third-party code: its build fails if any input lies
+outside host/src/ and that package. @bsv/sdk is not in it. The file
+imports @bsv/sdk by bare specifier from the overlay host's own
+installation, so the obligation for @bsv/sdk belongs to whoever installs
+it, which is the host operator. The host image built from host/Dockerfile
+adds the file, with the borg and bbox host modules built from the module
+archives go.mod pins, to a reference overlay host image, whose own
+license files travel in that image.
 
-The npm @bsv packages are under the Open BSV License Version 6, whose
-attribution is "© BSV Association" without the comma.
+The web client's pages are built differently: each inlines the npm code
+it runs. The local helper's page (host/bundle/web) inlines @bsv/sdk and
+@lightwebinc/bcommon. The hosted page (host/bundle/hosted) also inlines
+@lightwebinc/borg-host and @lightwebinc/bbox-host, the TypeScript codec
+packages of borg and bbox at the tags go.mod pins, vendored under
+host/vendor (Apache-2.0; their attribution notices are the ones
+reproduced below for github.com/lightwebinc/borg and
+github.com/lightwebinc/bbox), @noble/ciphers (MIT), and buffer (MIT) with
+base64-js (MIT) and ieee754 (BSD), which give the page the Buffer borg's
+codec calls. The license texts of that production tree are in
+host/LICENSE-THIRD-PARTY, GENERATED from it (CI checks it); the build
+copies it beside each page, and the host image carries it as
+/usr/share/doc/bchat/LICENSE-THIRD-PARTY-npm.
+
+The npm @bsv/sdk the pages inline, 2.7.1, is under the Open BSV License
+Version 6, whose attribution is "© BSV Association" without the comma
+and which limits use to the BSV Blockchains.
 
 go-sdk is under the Apache License 2.0 from v1.7.5, the version bchat
 builds on. Earlier versions were under the Open BSV License Version 5,
@@ -3583,12 +3619,13 @@ do not apply to v1.7.5.
 The full text of every module's license above is reproduced verbatim in
 LICENSE-THIRD-PARTY, which is GENERATED from what the binaries actually
 link (make licences checks it) rather than maintained by hand. It ships
-with every image. The ISC License, which no module ships, is reproduced
-in this notice instead.
+with every release archive and every image. The ISC License, which no
+module ships, is reproduced in this notice instead.
 
 Section 4(d) of the Apache License asks for more than its text: where a
-module ships a NOTICE file, its attribution notices travel too. Five of
-the modules above ship one, and their attribution notices are these:
+module ships a NOTICE file, its attribution notices travel too. Six of
+the modules above ship one (bcommon's devkit ships bcommon's), and their
+attribution notices are these:
 
   go.yaml.in/yaml/v3
     Copyright 2011-2016 Canonical Ltd.

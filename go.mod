@@ -12,7 +12,7 @@ require (
 	github.com/bsv-blockchain/go-sdk v1.7.8
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.7.1
-	github.com/lightwebinc/bchat v0.12.4
+	github.com/lightwebinc/bchat v0.12.6
 	github.com/lightwebinc/bcommon v0.40.0
 	github.com/lightwebinc/bfinger v0.9.1
 	github.com/lightwebinc/blogs v0.7.1
