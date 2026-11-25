@@ -3139,6 +3139,7 @@ this notice does not modify those licenses.
 
   github.com/bsv-blockchain/go-sdk             Apache License 2.0
   github.com/lightwebinc/bcommon               Apache License 2.0
+  github.com/lightwebinc/bcommon/devkit        Apache License 2.0
   github.com/mrz1836/go-whatsonchain           MIT License
   github.com/pkg/errors                        BSD License
   github.com/stretchr/testify                  MIT License
@@ -3146,11 +3147,13 @@ this notice does not modify those licenses.
   golang.org/x/crypto                          BSD License
   golang.org/x/net                             BSD License
 
-Two DIRECT dependencies, github.com/bsv-blockchain/go-sdk and
-github.com/lightwebinc/bcommon, are a rule this repository enforces in
-CI. bcommon is Lightweb Inc.'s library of the generic building blocks
-bbox is made from, published separately under Apache-2.0. go-sdk brings
-the other six with it, and a statically linked binary contains them
+Three DIRECT dependencies, github.com/bsv-blockchain/go-sdk,
+github.com/lightwebinc/bcommon and github.com/lightwebinc/bcommon/devkit,
+are a rule this repository enforces in CI. bcommon is Lightweb Inc.'s
+library of the generic building blocks bbox is made from, published
+separately under Apache-2.0; its devkit is the local stand-in chain,
+linked only into the devchain and vectors commands. go-sdk brings the
+other six with it, and a statically linked binary contains them
 whether they were asked for directly or not.
 
 The overlay host module under host/ is a separate npm package, and what
@@ -3169,10 +3172,10 @@ overlay host image, whose own licence files travel in that image.
 The npm @bsv packages are under the Open BSV License Version 6, whose
 attribution is "© BSV Association" without the comma.
 
-go-sdk is under the Apache License 2.0 from v1.7.5, the version bbox
-builds on. Earlier versions were under the Open BSV License Version 5,
+go-sdk is under the Apache License 2.0 from v1.7.5; bbox builds on
+v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
-do not apply to v1.7.5.
+do not apply from v1.7.5.
 
 The full text of every module's license above is reproduced verbatim in
 LICENSE-THIRD-PARTY, which is GENERATED from what the binaries actually
@@ -3181,8 +3184,9 @@ with every image. The ISC License, which no module ships, is reproduced
 in this notice instead.
 
 Section 4(d) of the Apache License asks for more than its text: where a
-module ships a NOTICE file, its attribution notices travel too. Three of
-the modules above ship one, and their attribution notices are these:
+module ships a NOTICE file, its attribution notices travel too. Four of
+the modules above ship one (bcommon's devkit ships bcommon's), and their
+attribution notices are these:
 
   go.yaml.in/yaml/v3
     Copyright 2011-2016 Canonical Ltd.
@@ -3975,10 +3979,10 @@ linked binary contains them whether they were asked for directly or not.
 The list is every module reachable from this library's packages; a binary
 that imports only some of those packages may link fewer.
 
-go-sdk is under the Apache License 2.0 from v1.7.5, the version this
-library builds on. Earlier versions were under the Open BSV License
+go-sdk is under the Apache License 2.0 from v1.7.5; this library builds
+on v1.7.8. Versions before v1.7.5 were under the Open BSV License
 Version 5, whose grant was revocable and limited to the BSV Blockchains;
-those terms do not apply to v1.7.5. A reader carrying this notice to a
+those terms do not apply from v1.7.5. A reader carrying this notice to a
 repository pinned below v1.7.5 must check which applies there rather than
 assume.
 
@@ -4367,10 +4371,10 @@ npm @bsv/sdk at the version the host names is under the Open BSV License
 Version 6, whose attribution is "© BSV Association" and which limits use
 to the BSV Blockchains.
 
-go-sdk is under the Apache License 2.0 from v1.7.5, the version bfinger
-builds on. Earlier versions were under the Open BSV License Version 5,
+go-sdk is under the Apache License 2.0 from v1.7.5; bfinger builds on
+v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
-do not apply to v1.7.5. A reader carrying this notice to a repository
+do not apply from v1.7.5. A reader carrying this notice to a repository
 pinned below v1.7.5 must check which applies there rather than assume.
 
 The full text of every license above is reproduced verbatim in
@@ -4720,11 +4724,12 @@ this notice does not modify those licenses.
   go.yaml.in/yaml/v3                           MIT License, Apache License 2.0
   golang.org/x/crypto                          BSD License
 
-Two DIRECT dependencies, github.com/bsv-blockchain/go-sdk and
-github.com/lightwebinc/bcommon, are a rule this repository enforces in
-CI. bcommon is Lightweb Inc.'s library of the generic building blocks
-blogs is made from, published separately under Apache-2.0; its devkit
-module is linked only into the development chain and the vector tool.
+Three DIRECT dependencies, github.com/bsv-blockchain/go-sdk,
+github.com/lightwebinc/bcommon and github.com/lightwebinc/bcommon/devkit,
+are a rule this repository enforces in CI. bcommon is Lightweb Inc.'s
+library of the generic building blocks blogs is made from, published
+separately under Apache-2.0; its devkit is the local stand-in chain,
+linked only into the devchain and vectors commands.
 go-sdk brings the other five with it, and a statically linked binary
 contains them whether they were asked for directly or not.
 
@@ -4745,10 +4750,10 @@ The npm @bsv/sdk at the version the host module names is under the Open
 BSV License Version 6, whose attribution is "© BSV Association" and which
 limits use to the BSV Blockchains.
 
-go-sdk is under the Apache License 2.0 from v1.7.5, the version blogs
-builds on. Earlier versions were under the Open BSV License Version 5,
+go-sdk is under the Apache License 2.0 from v1.7.5; blogs builds on
+v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
-do not apply to v1.7.5. A reader carrying this notice to a repository
+do not apply from v1.7.5. A reader carrying this notice to a repository
 pinned below v1.7.5 must check which applies there rather than assume.
 
 The full text of every license above is reproduced verbatim in
@@ -5118,10 +5123,10 @@ linked only into the devchain and vectors commands. go-sdk brings the
 others with it, and a statically linked binary contains them whether
 they were asked for directly or not.
 
-go-sdk is under the Apache License 2.0 from v1.7.5, the version borg
-builds on. Earlier versions were under the Open BSV License Version 5,
+go-sdk is under the Apache License 2.0 from v1.7.5; borg builds on
+v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
-do not apply to v1.7.5.
+do not apply from v1.7.5.
 
 The overlay host module under host/ is a separate npm package, and what
 is deployed from it is one file, host/bundle/borg-module.js. That file
@@ -5509,10 +5514,10 @@ bsecret imports; both are Apache-2.0. go-sdk brings the other six with
 it, and a statically linked binary contains them whether they were asked
 for directly or not.
 
-go-sdk is under the Apache License 2.0 from v1.7.5, the version bsecret
-builds on. Earlier versions were under the Open BSV License Version 5,
+go-sdk is under the Apache License 2.0 from v1.7.5; bsecret builds on
+v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
-do not apply to v1.7.5.
+do not apply from v1.7.5.
 
 The overlay host module under host/ is a separate npm package, and what
 is deployed from it is one file, host/bundle/bsecret-module.js. That file
@@ -5864,10 +5869,10 @@ which inlines bcommon and imports the host's own @bsv/sdk).
 =========================================================================
 Third-Party Software
 
-go-sdk is under the Apache License 2.0 from v1.7.5, the version bstore
-builds on. Earlier versions were under the Open BSV License Version 5,
+go-sdk is under the Apache License 2.0 from v1.7.5; bstore builds on
+v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
-do not apply to v1.7.5.
+do not apply from v1.7.5.
 
 LICENSE-THIRD-PARTY is GENERATED from what the binaries link (make
 licences checks it) and holds every Go module's licence text. Section
@@ -6443,14 +6448,16 @@ receives a binary and static linking discards the files they live in.
   github.com/prometheus/client_golang         Apache License 2.0
   google.golang.org/protobuf                  BSD 3-Clause License
 
-go-sdk is under the Apache License 2.0 from v1.7.5, the version
-overlay-bridge builds on. Earlier versions were under the Open BSV
+go-sdk is under the Apache License 2.0 from v1.7.5; overlay-bridge
+builds on v1.7.8. Versions before v1.7.5 were under the Open BSV
 License Version 5, whose grant was revocable and limited to the BSV
-Blockchains; those terms do not apply to v1.7.5.
+Blockchains; those terms do not apply from v1.7.5.
 
 Section 4(d) of the Apache License asks for more than its text: where a
-module ships a NOTICE file, its attribution notices travel too. go-sdk
-ships one, and its attribution notices are these:
+module ships a NOTICE file, its attribution notices travel too.
+LICENSE-THIRD-PARTY reproduces the NOTICE of every linked module that
+ships one, after that module's license. go-sdk's is repeated here,
+because it names licenses whose text go-sdk does not ship:
 
   github.com/bsv-blockchain/go-sdk
     go-sdk
