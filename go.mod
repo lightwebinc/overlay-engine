@@ -18,8 +18,8 @@ require (
 	github.com/lightwebinc/blogs v0.7.1
 	github.com/lightwebinc/borg v0.8.1
 	github.com/lightwebinc/bsecret v0.7.1
-	github.com/lightwebinc/bstore v0.34.1
-	github.com/lightwebinc/bweb v0.4.1
+	github.com/lightwebinc/bstore v0.35.1
+	github.com/lightwebinc/bweb v0.5.1
 	github.com/lightwebinc/overlay-bridge v0.18.1
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.62.0
