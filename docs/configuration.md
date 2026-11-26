@@ -145,7 +145,8 @@ longer allow when it starts are left out and logged.
 | Route | Status | When |
 | --- | --- | --- |
 | `POST /submit` | 200 | The bare STEAK map, `{topic: {outputsToAdmit, coinsToRetain, coinsRemoved?}}`; a duplicate answers empty arrays for the topic, as the TypeScript host does |
-| | 400 | Bad `x-topics`, a topic not carried, empty body, unparsable BEEF, SPV or fee refusal |
+| | 400 | Bad `x-topics`, a topic not carried, empty body, unparsable BEEF, SPV or fee refusal, or a topic manager's refusal (an error that implements `pkg/module` `Refusal`) |
+| | 500 | Any other failure of the engine or a topic manager: a fault of this host, not a verdict on the object |
 | | 413 | Body over 64 MiB |
 | | 503 + `Retry-After` | SPV reached no verdict (tracker down, header not yet received, deadline) or storage did not settle in time. Not a verdict on the object: send it again. |
 | | 500 | Anything else from the engine or storage |

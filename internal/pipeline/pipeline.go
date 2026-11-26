@@ -63,6 +63,22 @@ func (e *Error) Unwrap() error { return e.Err }
 
 func fail(k Kind, err error) error { return &Error{Kind: k, Err: err} }
 
+// engineFailure classifies an error of the engine's part of a submission.
+func engineFailure(err error) error {
+	var rf module.Refusal
+	switch {
+	case errors.Is(err, engine.ErrUnknownTopic):
+		return fail(KindMalformed, err)
+	case errors.Is(err, context.DeadlineExceeded):
+		// Storage could not settle it now; not a verdict on the object.
+		return fail(KindUnavailable, err)
+	case errors.As(err, &rf) && rf.Refused():
+		// A topic manager's verdict on the object (pkg/module Refusal).
+		return fail(KindRefused, err)
+	}
+	return fail(KindError, err)
+}
+
 // KindOf returns the kind of err, KindError for anything unclassified.
 func KindOf(err error) Kind {
 	var e *Error
@@ -312,14 +328,7 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 	}
 	steak, err := p.Engine.SubmitParsedBeef(ectx, beef, txid, topics, atomic, nil, engine.SubmitModeCurrent, nil)
 	if err != nil {
-		switch {
-		case errors.Is(err, engine.ErrUnknownTopic):
-			return nil, fail(KindMalformed, err)
-		case errors.Is(err, context.DeadlineExceeded):
-			// Storage could not settle it now; not a verdict on the object.
-			return nil, fail(KindUnavailable, err)
-		}
-		return nil, fail(KindError, err)
+		return nil, engineFailure(err)
 	}
 	for _, t := range topics {
 		p.Metrics.TopicSubmits.WithLabelValues(t).Inc()
