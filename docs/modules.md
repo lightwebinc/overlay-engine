@@ -116,7 +116,7 @@ Rules a module keeps:
   topic applied (`Applied`), and answers objects to submit, in order, each
   token in the BEEF of the token and its parent, bounded per call and
   resumed by a cursor; `bcommon/replay` is the walk it is built on. bsecret,
-  bstore, borg and bchat implement it; bweb is replay-only without one
+  bstore, borg and bchat implement it; bweb and bdns are replay-only without one
   (its records arrive through interest), so its topics are not repaired.
 - A manager that decides on the wire form reads the submission's bytes as
   they arrived from `bcommon/module.Submission(ctx)`; the pipeline puts them
@@ -154,12 +154,13 @@ Rules a module keeps:
 | `blogs` | `tm_log_<stream>` for each stream in `BLOGS_STREAMS` | `ls_log` (no priced class, so no terms route) | `github.com/lightwebinc/blogs/module`, registered by `modules/blogs`; configured by the same `BLOGS_` variables as the TypeScript module (blogs `docs/host.md`), with `BLOGS_STATE_DIR` (retention only) on the host's local disk |
 | `bsecret` | `tm_bsecret_<crypt>` for each crypt in `BSECRET_CRYPTS` | `ls_bsecret`, and its terms route on `BSECRET_LISTEN` | `github.com/lightwebinc/bsecret/module`, registered by `modules/bsecret`; configured by the same `BSECRET_` variables as the TypeScript module (bsecret `docs/host.md`), with `BSECRET_STATE_DIR` on the host's local disk, and `BSECRET_JOURNAL_SYNC_MS`, its rows journal's group commit window (default 100 ms) |
 | `bstore` | `tm_bstore_<bucket>` for each bucket in `BSTORE_BUCKETS`, and `tm_bstoreblob_<bucket>` where `OVERLAY_TOPICS` names one (refuses everything) | `ls_bstore`, and its terms route on `BSTORE_LISTEN` (8294 on a Go host) | `github.com/lightwebinc/bstore/module`, registered by `modules/bstore`; configured by the same `BSTORE_` variables as the TypeScript module (bstore `docs/host.md`), with `BSTORE_STATE_DIR` on the host's local disk, and `BSTORE_JOURNAL_SYNC_MS`, its rows journal's group commit window (default 100 ms) |
+| `bdns` | `tm_bdns_<z>` for each record set or origin in `BDNS_ZONES` (identifiers, lower-case hex) | `ls_bdns`, through `/lookup` | `github.com/lightwebinc/bdns/module`, registered by `modules/bdns`; proofs checked against `BDNS_HEADERS_URL` (or `OVERLAY_CHAIN_TRACKER_URL` when it is a URL); `BDNS_MAX_BEEF`; a bdns topic is never synchronized (`OVERLAY_SYNC_PEERS` naming one is refused) |
 | `bweb` | `tm_bweb_<site>` for each site in `BWEB_SITES` (site ids, lower-case hex) | `ls_bweb`, through `/lookup` | `github.com/lightwebinc/bweb/module`, registered by `modules/bweb`; proofs checked against `BWEB_HEADERS_URL` (or `OVERLAY_CHAIN_TRACKER_URL` when it is a URL); `BWEB_MAX_BEEF`; a bweb topic is never synchronized (`OVERLAY_SYNC_PEERS` naming one is refused) |
 | `finger` | `tm_finger` | `ls_finger` (no priced class, so no terms route) | `github.com/lightwebinc/bfinger/module`, registered by `modules/finger`; no configuration (a host that mounts it must carry `tm_finger`); its index is in memory, rebuilt from the store at start |
 
-`OVERLAY_MODULES=anytx,bbox,bchat,blogs,borg,bsecret,bstore,bweb,finger` with `OVERLAY_ANYTX_TOPICS`
-naming every carried topic but the `tm_bbox_`, `tm_bchat_`, `tm_borg_`, `tm_log_`, `tm_bsecret_`, `tm_bstore_`,
-`tm_bstoreblob_` and `tm_bweb_` ones and `tm_finger` mounts all nine. A topic anytx managed before
+`OVERLAY_MODULES=anytx,bbox,bchat,bdns,blogs,borg,bsecret,bstore,bweb,finger` with `OVERLAY_ANYTX_TOPICS`
+naming every carried topic but the `tm_bbox_`, `tm_bchat_`, `tm_bdns_`, `tm_borg_`, `tm_log_`, `tm_bsecret_`, `tm_bstore_`,
+`tm_bstoreblob_` and `tm_bweb_` ones and `tm_finger` mounts all ten. A topic anytx managed before
 (its rows are anytx's admissions) is handed to an application module with
 `overlay-engine store drop-topic` while the engine is stopped, then leveled
 by replay through `/submit` ([storage.md](storage.md)). anytx admits every
