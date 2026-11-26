@@ -3,6 +3,8 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -315,5 +317,30 @@ func TestPrecheckBeforeTheLock(t *testing.T) {
 	}
 	if pc.calls != 1 {
 		t.Fatalf("a refused object was prechecked")
+	}
+}
+
+type refusal struct{ refused bool }
+
+func (r refusal) Error() string { return "app: refused, reason: detail" }
+func (r refusal) Refused() bool { return r.refused }
+
+// TestEngineFailureKinds: a topic manager's Refusal is a refusal (400), any
+// other manager error a host error (500), wrapped or not.
+func TestEngineFailureKinds(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want Kind
+	}{
+		{refusal{true}, KindRefused},
+		{fmt.Errorf("identify: %w", refusal{true}), KindRefused},
+		{refusal{false}, KindError},
+		{errors.New("storage read failed"), KindError},
+		{engine.ErrUnknownTopic, KindMalformed},
+		{context.DeadlineExceeded, KindUnavailable},
+	} {
+		if got := KindOf(engineFailure(c.err)); got != c.want {
+			t.Fatalf("%v: %s, want %s", c.err, got, c.want)
+		}
 	}
 }

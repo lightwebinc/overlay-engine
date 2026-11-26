@@ -18,6 +18,7 @@ package module
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -706,7 +707,16 @@ func (t *timedManager) IdentifyAdmissibleOutputs(ctx context.Context, beef *tran
 	start := time.Now()
 	ai, err := t.TopicManager.IdentifyAdmissibleOutputs(ctx, beef, txid, previousCoins)
 	metrics.StagesFrom(ctx).Add(metrics.StageAdmit, time.Since(start))
-	if err != nil {
+	var rf Refusal
+	switch {
+	case err == nil:
+	case errors.As(err, &rf) && rf.Refused():
+		// A verdict on the object, not a failure: counted as a refused
+		// submission (overlay_go_submits_total), not here.
+		if t.log != nil {
+			t.log.Info("topic refused the object", "topic", t.topic, "txid", txid.String(), "err", err)
+		}
+	default:
 		t.m.TopicFailures.WithLabelValues(t.topic).Inc()
 		if t.log != nil {
 			t.log.Warn("topic admission failed", "topic", t.topic, "txid", txid.String(), "err", err)

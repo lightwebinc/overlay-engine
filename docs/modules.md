@@ -118,6 +118,10 @@ Rules a module keeps:
   resumed by a cursor; `bcommon/replay` is the walk it is built on. bsecret,
   bstore, borg and bchat implement it; bweb and bdns are replay-only without one
   (its records arrive through interest), so its topics are not repaired.
+- **A refusal** is an error a topic manager returns that implements
+  `module.Refusal` (`Refused() bool` true): `/submit` answers it 400 and
+  counts it `refused`. Any other error a manager returns is answered 500, a
+  fault of the host.
 - A manager that decides on the wire form reads the submission's bytes as
   they arrived from `bcommon/module.Submission(ctx)`; the pipeline puts them
   there, because the engine hands a manager a parsed BEEF merged with what
