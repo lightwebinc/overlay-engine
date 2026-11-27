@@ -77,8 +77,8 @@ github.com/lightwebinc/bchat v0.12.6 h1:AgqoFQwDHWm08HXGH2MIaOEIx+YhO/ucrD410oxK
 github.com/lightwebinc/bchat v0.12.6/go.mod h1:L03ao74we5rucVGzxEI3ISdYk6amjJEhMk7Y7xKnoPA=
 github.com/lightwebinc/bcommon v0.40.0 h1:rSJfZ/33OoIxYm7fyQ35uXPNwmzurz0x7wdJxIR8RlI=
 github.com/lightwebinc/bcommon v0.40.0/go.mod h1:kMoIVqhef5gwW8HaYP/m8k/0xs2r18ZQKEArMRGRKxU=
-github.com/lightwebinc/bdns v0.4.0 h1:hrOMHmvqhf4H+hcBb84dI4CScI0ZsFhKfExojWJPr0g=
-github.com/lightwebinc/bdns v0.4.0/go.mod h1:5yoRjR2kw8T+c6GS25y8x1dIPz4pzspAQRAE8R2rpg8=
+github.com/lightwebinc/bdns v0.4.1 h1:G9ga1ExXqnmIFV1kWUB+UrpXQmWkOUcb4YM9Hu/c7Ew=
+github.com/lightwebinc/bdns v0.4.1/go.mod h1:grk9jGhTvpmbxUjEMbzTMjmIVLUkvSi7fLrNWS+ldOA=
 github.com/lightwebinc/bfinger v0.9.1 h1:Z5kiBd6zbAQ+FmM/5lkA/0KZOp8rnVz3j3ci3vafOB0=
 github.com/lightwebinc/bfinger v0.9.1/go.mod h1:yk9DEy4MzKKBb0pfJ98Zebo5wvxt8RimG5S5t+2fRWk=
 github.com/lightwebinc/blogs v0.7.1 h1:Ym8evKTsY3Vhbgja2R0rVypBbdDCHjYaIqFA00f7wKw=
