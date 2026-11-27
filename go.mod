@@ -23,7 +23,7 @@ require (
 	github.com/lightwebinc/bweb v0.8.0
 	github.com/lightwebinc/overlay-bridge v0.18.1
 	github.com/prometheus/client_golang v1.25.0
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.63.0
 )
 
 require (
