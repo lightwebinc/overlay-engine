@@ -1,2 +1,8 @@
 /overlay-engine
 /dist/
+/bin/
+*.test
+*.out
+*.log
+go.work
+go.work.sum
