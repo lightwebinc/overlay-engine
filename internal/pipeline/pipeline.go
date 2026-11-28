@@ -1,7 +1,7 @@
 // Package pipeline is one BRC-22 submission through the host: parse, SPV
 // with overlay-bridge pkg/spv, the fee floor, then the engine's admission
-// (topic managers, the BEEF blob, the index rows), each stage timed for R1
-// and each object's work counted for R2.
+// (topic managers, the BEEF blob, the index rows), each stage timed and each
+// object's work counted.
 //
 // Verification runs here, before the engine, on the raw bytes, and the engine
 // is told so through the context: its Verifier (Engine.Verifier, in
@@ -92,7 +92,7 @@ func KindOf(err error) Kind {
 type Pipeline struct {
 	Engine  *engine.Engine
 	Tracker chaintracker.ChainTracker
-	// Network and Finality configure pkg/spv (ruling R-g: finality ignore).
+	// Network and Finality configure pkg/spv (finality ignore by default).
 	Network  spv.Network
 	Finality spv.FinalityPolicy
 	// VerifyTimeout bounds one verification; zero is pkg/spv's 5 s.

@@ -165,13 +165,13 @@ func TestGASP(t *testing.T) {
 	orig := resolve
 	t.Cleanup(func() { resolve = orig })
 	resolve = func(host string) ([]netip.Addr, error) {
-		if host == "peer.lab" {
+		if host == "peer.example" {
 			return []netip.Addr{netip.MustParseAddr("192.0.2.30")}, nil
 		}
 		return nil, errors.New("no such host")
 	}
 	m := base()
-	m["OVERLAY_GASP_PEERS"] = "http://192.0.2.23:8280/, http://peer.lab:8280"
+	m["OVERLAY_GASP_PEERS"] = "http://192.0.2.23:8280/, http://peer.example:8280"
 	m["OVERLAY_GASP_INTERVAL_SECONDS"] = "30"
 	m["OVERLAY_GASP_CONCURRENCY"] = "8"
 	m["OVERLAY_GASP_SHED_URL"] = "http://127.0.0.1:9179/metrics"
@@ -192,7 +192,7 @@ func TestGASP(t *testing.T) {
 	if c.Replay || c.ReplayQuestions != 32 || c.ReplayObjects != 16 || c.ReplayRoundQuestions != 100 {
 		t.Fatalf("replay: %+v", c)
 	}
-	if strings.Join(c.GASPPeers, ",") != "http://192.0.2.23:8280,http://peer.lab:8280" || c.GASPInterval != 30*time.Second || c.GASPConcurrency != 8 {
+	if strings.Join(c.GASPPeers, ",") != "http://192.0.2.23:8280,http://peer.example:8280" || c.GASPInterval != 30*time.Second || c.GASPConcurrency != 8 {
 		t.Fatalf("peers: %+v", c)
 	}
 	for _, a := range []string{"127.0.0.1", "192.0.2.23", "192.0.2.30"} {
@@ -217,10 +217,10 @@ func TestGASP(t *testing.T) {
 		"peer with a path":   {"OVERLAY_GASP_PEERS": "http://192.0.2.23:8280/api/v1"},
 		"peer not http":      {"OVERLAY_GASP_PEERS": "tcp://192.0.2.23:8280"},
 		"peer repeated":      {"OVERLAY_GASP_PEERS": "http://192.0.2.23:8280,http://192.0.2.23:8280"},
-		"peer unresolvable":  {"OVERLAY_GASP_PEERS": "http://nowhere.lab:8280"},
+		"peer unresolvable":  {"OVERLAY_GASP_PEERS": "http://nowhere.example:8280"},
 		"interval too short": {"OVERLAY_GASP_INTERVAL_SECONDS": "1"},
 		"no concurrency":     {"OVERLAY_GASP_CONCURRENCY": "0"},
-		"bad allow":          {"OVERLAY_GASP_ALLOW": "lab-3"},
+		"bad allow":          {"OVERLAY_GASP_ALLOW": "host-3"},
 		"bad shed url":       {"OVERLAY_GASP_SHED_URL": "127.0.0.1:9179"},
 		"no serve rate":      {"OVERLAY_GASP_SERVE_PER_SEC": "0"},
 		"replay maybe":       {"OVERLAY_REPLAY": "maybe"},
@@ -290,8 +290,7 @@ func TestStateDirs(t *testing.T) {
 	}
 }
 
-// TestAnytxRetention: on by default for tm_lab_* and 24 h, as the
-// TypeScript host prunes the lab topics; 0 turns it off; a bad glob or an
+// TestAnytxRetention: on by default for tm_lab_* and 24 h; 0 turns it off; a bad glob or an
 // interval out of range is refused.
 func TestAnytxRetention(t *testing.T) {
 	c, err := load(env(base()))

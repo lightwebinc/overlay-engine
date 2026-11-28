@@ -2,10 +2,11 @@
 // (a pinned release, unmodified) on this repository's own storage (pkg/store: a
 // Pebble or SQLite index and BEEF blobs as files), with overlay-bridge's
 // pkg/spv as the only verifier and the bridge's header store as the chain
-// tracker. It replaces the TypeScript host (overlay-blueprints) path for path.
+// tracker. It serves the same paths and wire shapes as the TypeScript
+// reference host (overlay-blueprints).
 //
 // It never propagates: no advertiser, no SHIP/SLAP trackers, no broadcaster
-// (ruling D3: the fabric is the propagation).
+// (the delivery fabric is the propagation).
 //
 //	overlay-engine                 run the host (configuration from the environment and
 //	                               OVERLAY_ENV_FILE; SIGHUP reads the topic settings again)

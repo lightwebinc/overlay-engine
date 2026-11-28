@@ -59,7 +59,7 @@ type Config struct {
 	IndexURL string
 	BlobsURL string
 	// WALSync is the Pebble write-ahead log sync interval; 0 syncs every
-	// batch. Loss on power failure is bounded by it (ruling R-j).
+	// batch. Loss on power failure is bounded by it.
 	WALSync time.Duration
 	// BlobFsync fsyncs each BEEF file before its rename.
 	BlobFsync bool
@@ -139,7 +139,7 @@ type Config struct {
 	CatchupHoldFill float64
 	CatchupHoldMax  time.Duration
 	CatchupHoldPoll time.Duration
-	// Replay is ordered replay for the topics GASP never carries (R-o),
+	// Replay is ordered replay for the topics GASP never carries,
 	// from the same peers on the same schedule (OVERLAY_REPLAY, on by
 	// default); ReplayQuestions and ReplayObjects bound one call of a
 	// module's replayer, ReplayRoundQuestions one topic from one peer in a

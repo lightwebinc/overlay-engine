@@ -4,8 +4,7 @@
 // for a moment.
 //
 // The engine, the SPV verifier and the root reconciler all read this one
-// tracker (ruling #55: the tracker is injected everywhere and asserted
-// non-nil at startup).
+// tracker: it is injected everywhere and asserted non-nil at startup.
 package tracker
 
 import (

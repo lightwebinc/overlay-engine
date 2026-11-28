@@ -24,7 +24,7 @@ import (
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 )
 
-// TestBstoreBucketsInPlace: bstore as a lab host runs it (terms route,
+// TestBstoreBucketsInPlace: bstore as a host runs it (terms route,
 // prices, payee) with entries in one bucket; a reload that adds a second
 // bucket, and one that drops it, take bstore in place: it is not rebuilt,
 // the first bucket's entries are answered throughout, the added bucket

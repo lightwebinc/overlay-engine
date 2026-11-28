@@ -1,7 +1,8 @@
 // Package module is how an application mounts its topic managers and lookup
 // services in the Go overlay engine.
 //
-// It replaces the TypeScript host's Module/ModuleHost loader. Go has no
+// It does what the TypeScript reference host's Module/ModuleHost loader
+// does. Go has no
 // runtime module loading worth using, so a module is compiled in: its package
 // calls Register from init, the binary imports it, and OVERLAY_MODULES names
 // which registered modules this host mounts. Each module is a thin adapter
@@ -254,7 +255,7 @@ type Mounted struct {
 	// Replayers are, by topic, the replayer of the module that manages the
 	// topic: its lookup service that is a bcommon module.Replayer (the
 	// first by name, if it has two). Catch-up asks it for the topics GASP
-	// never carries (ruling R-o).
+	// never carries.
 	Replayers map[string]bmodule.Replayer
 	// Prechecks are, by topic, the managers that are Prechecker.
 	Prechecks map[string]Prechecker

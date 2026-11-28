@@ -1,5 +1,5 @@
 // Package reconcile drives engine.Storage.ReconcileMerkleRoot per topic from
-// the BRC-135 header lane (ruling #55): every time the bridge's header store
+// the BRC-135 header lane: every time the bridge's header store
 // reports a new tip, the roots of the last Depth heights are re-read and
 // handed to storage for every carried topic, so an output proven in a block
 // that left the best chain becomes Invalidated and one whose root matches
