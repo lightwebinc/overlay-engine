@@ -47,8 +47,7 @@ the object is verified in full, as with no marker.
 verification but the interpreter loop.
 
 The bridge's verifier must judge scripts at least as strictly as this host
-would: run it with the same network (`-verify-network` = `OVERLAY_CHAIN_NETWORK`),
-as the lab roles do.
+would: run it with the same network (`-verify-network` = `OVERLAY_CHAIN_NETWORK`).
 
 ## Paths that never take it
 
@@ -85,12 +84,11 @@ the structure checks alone.
 
 ## Measured
 
-Lane L11, 2026-10-24 (multicast-skills `performance-testing.md`, "secp256k1
-and the bridge's marker"). A scratch engine on lab-3 fed through a loopback
+A scratch engine fed through a loopback
 hop, the same objects with and without the marker, engine CPU per object:
 `simple` (one P2PKH input) 0.665 to 0.455 ms at 1000/s and 0.581 to 0.384 ms
 at 2000/s (-32 to -34%; the `scripts` stage 0.21 to 0.02 ms); bstore `put1m`
-1.186 to 1.010 ms at 800/s (-15%). On lab-2..4 (overlay-engine v0.10.0 with
+1.186 to 1.010 ms at 800/s (-15%). On three hosts (overlay-engine v0.10.0 with
 trust on behind overlay-bridge v0.8.0), a fabric step-load: the Go engine
 1.14 to 1.16 ms per object before, 0.72 to 0.75 after (with the decred
 verifier, `OVERLAY_SIG_VERIFIER`), `accepted` climbing on every host with
