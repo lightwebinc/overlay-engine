@@ -40,38 +40,37 @@ Contents:
   22. github.com/kr/pretty  (MIT License)
   23. github.com/kr/text  (MIT License)
   24. github.com/lightwebinc/bbox  (Apache License 2.0)
-  25. github.com/lightwebinc/bchat  (Apache License 2.0)
-  26. github.com/lightwebinc/bcommon  (Apache License 2.0)
-  27. github.com/lightwebinc/bdns  (Apache License 2.0)
-  28. github.com/lightwebinc/bfinger  (Apache License 2.0)
-  29. github.com/lightwebinc/blogs  (Apache License 2.0)
-  30. github.com/lightwebinc/borg  (Apache License 2.0)
-  31. github.com/lightwebinc/bsecret  (Apache License 2.0)
-  32. github.com/lightwebinc/bstore  (Apache License 2.0)
-  33. github.com/lightwebinc/bweb  (Apache License 2.0)
-  34. github.com/lightwebinc/overlay-bridge  (Apache License 2.0)
-  35. github.com/minio/minlz  (Apache License 2.0)
-  36. github.com/mrz1836/go-whatsonchain  (MIT License)
-  37. github.com/munnerz/goautoneg  (BSD License)
-  38. github.com/pkg/errors  (BSD License)
-  39. github.com/prometheus/client_golang  (Apache License 2.0)
-  40. github.com/prometheus/client_model  (Apache License 2.0)
-  41. github.com/prometheus/common  (Apache License 2.0)
-  42. github.com/prometheus/procfs  (Apache License 2.0)
-  43. github.com/remyoudompheng/bigfft  (BSD License)
-  44. github.com/rogpeppe/go-internal  (BSD License)
-  45. github.com/stretchr/testify  (MIT License)
-  46. go.yaml.in/yaml/v3  (MIT License, Apache License 2.0)
-  47. golang.org/x/crypto  (BSD License)
-  48. golang.org/x/exp  (BSD License)
-  49. golang.org/x/sync  (BSD License)
-  50. golang.org/x/sys  (BSD License)
-  51. golang.org/x/text  (BSD License)
-  52. google.golang.org/protobuf  (BSD License)
-  53. modernc.org/libc  (BSD License)
-  54. modernc.org/mathutil  (BSD License)
-  55. modernc.org/memory  (BSD License)
-  56. modernc.org/sqlite  (BSD License, MIT License)
+  25. github.com/lightwebinc/bcommon  (Apache License 2.0)
+  26. github.com/lightwebinc/bdns  (Apache License 2.0)
+  27. github.com/lightwebinc/bfinger  (Apache License 2.0)
+  28. github.com/lightwebinc/blogs  (Apache License 2.0)
+  29. github.com/lightwebinc/borg  (Apache License 2.0)
+  30. github.com/lightwebinc/bsecret  (Apache License 2.0)
+  31. github.com/lightwebinc/bstore  (Apache License 2.0)
+  32. github.com/lightwebinc/bweb  (Apache License 2.0)
+  33. github.com/lightwebinc/overlay-bridge  (Apache License 2.0)
+  34. github.com/minio/minlz  (Apache License 2.0)
+  35. github.com/mrz1836/go-whatsonchain  (MIT License)
+  36. github.com/munnerz/goautoneg  (BSD License)
+  37. github.com/pkg/errors  (BSD License)
+  38. github.com/prometheus/client_golang  (Apache License 2.0)
+  39. github.com/prometheus/client_model  (Apache License 2.0)
+  40. github.com/prometheus/common  (Apache License 2.0)
+  41. github.com/prometheus/procfs  (Apache License 2.0)
+  42. github.com/remyoudompheng/bigfft  (BSD License)
+  43. github.com/rogpeppe/go-internal  (BSD License)
+  44. github.com/stretchr/testify  (MIT License)
+  45. go.yaml.in/yaml/v3  (MIT License, Apache License 2.0)
+  46. golang.org/x/crypto  (BSD License)
+  47. golang.org/x/exp  (BSD License)
+  48. golang.org/x/sync  (BSD License)
+  49. golang.org/x/sys  (BSD License)
+  50. golang.org/x/text  (BSD License)
+  51. google.golang.org/protobuf  (BSD License)
+  52. modernc.org/libc  (BSD License)
+  53. modernc.org/mathutil  (BSD License)
+  54. modernc.org/memory  (BSD License)
+  55. modernc.org/sqlite  (BSD License, MIT License)
 
 ================================================================================
 1. github.com/DataDog/zstd
@@ -3237,454 +3236,7 @@ the software. It travels with go-sdk's source.
 =========================================================================
 
 ================================================================================
-25. github.com/lightwebinc/bchat
-   Apache License 2.0
-================================================================================
-
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-   1. Definitions.
-
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
-
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
-
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
-
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
-
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
-
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
-
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
-
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
-
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
-
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
-
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
-
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
-
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
-
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
-
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
-
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
-
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
-
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
-
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
-
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
-
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
-
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
-
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
-
-   END OF TERMS AND CONDITIONS
-
-   APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-   Copyright 2026 Lightweb Inc. (https://lightweb.net)
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-
---------------------------------------------------------------------------------
-NOTICE shipped with github.com/lightwebinc/bchat
---------------------------------------------------------------------------------
-
-bchat
-Copyright 2026 Lightweb Inc. (https://lightweb.net)
-
-=========================================================================
-
-bchat is team chat on the BSV blockchain's overlay hosts. Every message
-is a record its author signs and publishes once, numbered in the
-author's own sequence in its channel, and every host of the workspace
-receives the same bytes. A workspace belongs to a borg organization and
-is a chain of mined tokens only the organization signs: its channels,
-its moderation, and one interval anchor at a time, a root per channel
-over every author's range, so two hosts or an export and a host are
-compared by one root. A private channel's messages are encrypted under
-keys only the members of its borg group's current epoch open, and a
-removal begins a new epoch. Direct messages and payments are bbox
-envelopes, encrypted to the recipient alone.
-
-Message records are never mined. Each rides an unmined carrier
-transaction whose one input spends a mined funding output, so it
-verifies by SPV without paying for block space, and a mined spend of
-that output retracts it at every honest host. A host that carries a
-workspace is a replica, not an authority: a reader verifies everything
-a host answers against its own block headers and names a host that
-answers what does not verify.
-
-=========================================================================
-Third-Party Standards
-
-  BRC-2:   Data Encryption and Decryption
-  BRC-22:  Overlay Network Data Synchronization
-  BRC-24:  Overlay Network Lookup Services
-  BRC-26:  Universal Hash Resolution Protocol
-  BRC-29:  Simple Authenticated BSV P2PKH Payment Protocol
-  BRC-42:  BSV Key Derivation Scheme
-  BRC-43:  Security Levels, Protocol IDs, Key IDs and Counterparties
-  BRC-48:  Pay to Push Drop
-  BRC-60:  Simplifying State Machine Event Chains in Bitcoin: An Emphasis
-           on Hash Chains over Dependent Transactions
-  BRC-62:  Background Evaluation Extended Format
-  BRC-67:  Simplified Payment Verification
-  BRC-74:  BSV Unified Merkle Path
-  BRC-87:  Naming Conventions for Topic Managers and Lookup Services
-  BRC-88:  Overlay Services Synchronization Architecture
-  BRC-95:  Atomic BEEF
-  BRC-96:  BEEF V2, Txid Only Extension
-  BRC-100: Wallet-to-Application Interface
-  BRC-103: Peer-to-Peer Mutual Authentication and Certificate Exchange Protocol
-  BRC-104: HTTP Transport for BRC-103 Mutual Authentication
-  BRC-105: HTTP Service Monetization Framework
-  BRC-148: Multicast Shard Domain Partitioning and the BEEF Object Plane
-  BRC-149: Multicast BEEF Object Frame Format
-  BRC-169: Universal Handle Addressing and Resolution for the Metanet
-  BRC-180: Overlay Service Discovery at an Internet Domain
-  BRC-190: Access Gates for Metanet Rooms
-  BRC-218: Chat-Native Command Grammar for the Metanet
-  BRC-369: Keyed Content and Conditional Key Release
-  BSV Blockchain Standards Repository
-  https://github.com/bsv-blockchain/BRCs/
-
-  RFC 6962: Certificate Transparency (the Merkle Tree Hash)
-  https://www.rfc-editor.org/rfc/rfc6962
-  RFC 6979: Deterministic Usage of DSA and ECDSA
-  https://www.rfc-editor.org/rfc/rfc6979
-  RFC 8949: Concise Binary Object Representation (CBOR)
-  https://www.rfc-editor.org/rfc/rfc8949
-
-=========================================================================
-Interoperability
-
-bchat speaks published standards and holds no private protocol. Any
-overlay host that implements BRC-22 and BRC-24 and loads the bchat host
-module can carry a workspace and answer for it; any reader that can
-check a BEEF against block headers can verify what a host answers. A
-record can be delivered by a multicast plane (BRC-148) or submitted to
-each host directly, and the records are the same either way. The groups
-a private channel is keyed to are borg's, read by borg's own packages,
-and direct messages and payments are bbox's, sent and read by bbox's
-own packages.
-
-=========================================================================
-Third-Party Software
-
-This product includes third-party software, distributed under the terms
-of their respective licenses. Each dependency retains its own copyright;
-this notice does not modify those licenses.
-
-  charm.land/bubbletea/v2                      MIT License
-  github.com/bsv-blockchain/go-sdk             Apache License 2.0
-  github.com/charmbracelet/colorprofile        MIT License
-  github.com/charmbracelet/ultraviolet         MIT License
-  github.com/charmbracelet/x/ansi              MIT License
-  github.com/charmbracelet/x/term              MIT License
-  github.com/charmbracelet/x/termios           MIT License
-  github.com/charmbracelet/x/windows           MIT License
-  github.com/clipperhouse/displaywidth         MIT License
-  github.com/clipperhouse/uax29/v2             MIT License
-  github.com/lightwebinc/bbox                  Apache License 2.0
-  github.com/lightwebinc/bcommon               Apache License 2.0
-  github.com/lightwebinc/bcommon/devkit        Apache License 2.0
-  github.com/lightwebinc/borg                  Apache License 2.0
-  github.com/lucasb-eyer/go-colorful           MIT License
-  github.com/mattn/go-runewidth                MIT License
-  github.com/mrz1836/go-whatsonchain           MIT License
-  github.com/muesli/cancelreader               MIT License
-  github.com/pkg/errors                        BSD License
-  github.com/rivo/uniseg                       MIT License
-  github.com/stretchr/testify                  MIT License
-  github.com/xo/terminfo                       MIT License
-  go.yaml.in/yaml/v3                           MIT License, Apache License 2.0
-  golang.org/x/crypto                          BSD License
-  golang.org/x/net                             BSD License
-  golang.org/x/sync                            BSD License
-  golang.org/x/sys                             BSD License
-
-Eight DIRECT dependencies are a rule this repository enforces in CI:
-github.com/bsv-blockchain/go-sdk, github.com/lightwebinc/bcommon and its
-devkit, github.com/lightwebinc/borg, github.com/lightwebinc/bbox,
-charm.land/bubbletea/v2 and github.com/charmbracelet/x/ansi for the
-terminal client (bchat tui), and golang.org/x/sys for bchatd's socket
-(peer credentials). bcommon is Lightweb Inc.'s library of the generic
-building blocks bchat is made from, and its devkit is the local stand-in
-chain, linked only into the devchain and vectors commands; borg is
-Lightweb Inc.'s organization and group contract, whose reader packages
-bchat imports; and bbox is Lightweb Inc.'s messagebox contract, whose
-envelope, sending and reading packages bchat imports; all four are
-Apache-2.0. go-sdk brings six of the others with it (go-whatsonchain,
-pkg/errors, testify, go.yaml.in/yaml/v3 through testify, x/crypto and
-x/net), Bubble Tea and its ansi package bring the other thirteen (all
-MIT but golang.org/x/sync, which is BSD), and a statically linked binary
-contains them whether they were asked for directly or not. The command
-image also carries the borg command, built from the same borg module.
-
-The overlay host module and the web client under host/ are a separate
-npm package. What is deployed of the module is one file,
-host/bundle/bchat-module.js. That file contains the module's own code and
-the TypeScript code of @lightwebinc/bcommon, the npm package of the same
-library, which is Lightweb Inc.'s and Apache-2.0; its attribution notice
-is the one reproduced below for github.com/lightwebinc/bcommon. It
-contains no other third-party code: its build fails if any input lies
-outside host/src/ and that package. @bsv/sdk is not in it. The file
-imports @bsv/sdk by bare specifier from the overlay host's own
-installation, so the obligation for @bsv/sdk belongs to whoever installs
-it, which is the host operator. The host image built from host/Dockerfile
-adds the file, with the borg and bbox host modules built from the module
-archives go.mod pins, to a reference overlay host image, whose own
-license files travel in that image.
-
-The web client's pages are built differently: each inlines the npm code
-it runs. The local helper's page (host/bundle/web) inlines @bsv/sdk and
-@lightwebinc/bcommon. The hosted page (host/bundle/hosted) also inlines
-@lightwebinc/borg-host and @lightwebinc/bbox-host, the TypeScript codec
-packages of borg and bbox at the tags go.mod pins, vendored under
-host/vendor (Apache-2.0; their attribution notices are the ones
-reproduced below for github.com/lightwebinc/borg and
-github.com/lightwebinc/bbox), @noble/ciphers (MIT), and buffer (MIT) with
-base64-js (MIT) and ieee754 (BSD), which give the page the Buffer borg's
-codec calls. The license texts of that production tree are in
-host/LICENSE-THIRD-PARTY, GENERATED from it (CI checks it); the build
-copies it beside each page, and the host image carries it as
-/usr/share/doc/bchat/LICENSE-THIRD-PARTY-npm.
-
-The npm @bsv/sdk the pages inline, 2.7.1, is under the Open BSV License
-Version 6, whose attribution is "© BSV Association" without the comma
-and which limits use to the BSV Blockchains.
-
-go-sdk is under the Apache License 2.0 from v1.7.5, the version bchat
-builds on. Earlier versions were under the Open BSV License Version 5,
-whose grant was revocable and limited to the BSV Blockchains; those terms
-do not apply to v1.7.5.
-
-The full text of every module's license above is reproduced verbatim in
-LICENSE-THIRD-PARTY, which is GENERATED from what the binaries actually
-link (make licences checks it) rather than maintained by hand. It ships
-with every release archive and every image. The ISC License, which no
-module ships, is reproduced in this notice instead.
-
-Section 4(d) of the Apache License asks for more than its text: where a
-module ships a NOTICE file, its attribution notices travel too. Six of
-the modules above ship one (bcommon's devkit ships bcommon's), and their
-attribution notices are these:
-
-  go.yaml.in/yaml/v3
-    Copyright 2011-2016 Canonical Ltd.
-
-  github.com/lightwebinc/bcommon
-    bcommon
-    Copyright 2026 Lightweb Inc. (https://lightweb.net)
-
-  github.com/lightwebinc/borg
-    borg
-    Copyright 2026 Lightweb Inc. (https://lightweb.net)
-
-  github.com/lightwebinc/bbox
-    bbox
-    Copyright 2026 Lightweb Inc. (https://lightweb.net)
-
-  github.com/bsv-blockchain/go-sdk
-    go-sdk
-    Copyright 2023-2026 BSV Association
-
-    This product includes software from these projects, under their own
-    licenses:
-    - btcd (chainhash, compat, script/interpreter): Copyright (c)
-      2013-2017 The btcsuite developers (ISC)
-    - btcec (primitives/ec): Copyright 2010 The Go Authors, Copyright
-      2011 ThePiachu, Copyright 2013-2014 The btcsuite developers (ISC)
-    - dcrd (chainhash, script/interpreter): Copyright (c) 2015-2018 The
-      Decred developers (ISC)
-    - Bitcoin Core script test data (script/interpreter/data): Copyright
-      (c) 2012-2014 The Bitcoin Core developers (MIT)
-
-go-sdk names those projects and ships no copy of the ISC License they
-are under, so LICENSE-THIRD-PARTY, which is generated from the license
-files modules ship, holds none. The ISC License asks that its copyright
-notice and its permission notice appear in all copies. The copyright
-notices are the ones go-sdk states, above. The permission notice, as
-btcd and dcrd publish it, is:
-
-  Permission to use, copy, modify, and distribute this software for any
-  purpose with or without fee is hereby granted, provided that the above
-  copyright notice and this permission notice appear in all copies.
-
-  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
-go-sdk also ships a PATENTS file, in which BSV Association states that it
-holds no patent rights and undertakes not to assert any against a user of
-the software. It travels with go-sdk's source.
-
-=========================================================================
-
-================================================================================
-26. github.com/lightwebinc/bcommon
+25. github.com/lightwebinc/bcommon
    Apache License 2.0
 ================================================================================
 
@@ -4091,7 +3643,7 @@ the attribution notices Apache-2.0 asks for.
 =========================================================================
 
 ================================================================================
-27. github.com/lightwebinc/bdns
+26. github.com/lightwebinc/bdns
    Apache License 2.0
 ================================================================================
 
@@ -4313,7 +3865,7 @@ answer for it.
 Licensed under the Apache License, Version 2.0 (LICENSE).
 
 ================================================================================
-28. github.com/lightwebinc/bfinger
+27. github.com/lightwebinc/bfinger
    Apache License 2.0
 ================================================================================
 
@@ -4702,7 +4254,7 @@ the software. It travels with go-sdk's source.
 =========================================================================
 
 ================================================================================
-29. github.com/lightwebinc/blogs
+28. github.com/lightwebinc/blogs
    Apache License 2.0
 ================================================================================
 
@@ -5075,7 +4627,7 @@ the software. It travels with go-sdk's source.
 =========================================================================
 
 ================================================================================
-30. github.com/lightwebinc/borg
+29. github.com/lightwebinc/borg
    Apache License 2.0
 ================================================================================
 
@@ -5463,7 +5015,7 @@ the software. It travels with go-sdk's source.
 =========================================================================
 
 ================================================================================
-31. github.com/lightwebinc/bsecret
+30. github.com/lightwebinc/bsecret
    Apache License 2.0
 ================================================================================
 
@@ -5859,7 +5411,7 @@ the software. It travels with go-sdk's source.
 =========================================================================
 
 ================================================================================
-32. github.com/lightwebinc/bstore
+31. github.com/lightwebinc/bstore
    Apache License 2.0
 ================================================================================
 
@@ -6195,7 +5747,7 @@ holds no patent rights and undertakes not to assert any against a user of
 the software. It travels with go-sdk's source.
 
 ================================================================================
-33. github.com/lightwebinc/bweb
+32. github.com/lightwebinc/bweb
    Apache License 2.0
 ================================================================================
 
@@ -6418,7 +5970,7 @@ Licensed under the Apache License, Version 2.0 (LICENSE). The licenses of
 the modules a binary built here links are in LICENSE-THIRD-PARTY.
 
 ================================================================================
-34. github.com/lightwebinc/overlay-bridge
+33. github.com/lightwebinc/overlay-bridge
    Apache License 2.0
 ================================================================================
 
@@ -6760,7 +6312,7 @@ the software. It travels with go-sdk's source.
 =========================================================================
 
 ================================================================================
-35. github.com/minio/minlz
+34. github.com/minio/minlz
    Apache License 2.0
 ================================================================================
 
@@ -6943,7 +6495,7 @@ the software. It travels with go-sdk's source.
 END OF TERMS AND CONDITIONS
 
 ================================================================================
-36. github.com/mrz1836/go-whatsonchain
+35. github.com/mrz1836/go-whatsonchain
    MIT License
 ================================================================================
 
@@ -6970,7 +6522,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-37. github.com/munnerz/goautoneg
+36. github.com/munnerz/goautoneg
    BSD License
 ================================================================================
 
@@ -7007,7 +6559,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-38. github.com/pkg/errors
+37. github.com/pkg/errors
    BSD License
 ================================================================================
 
@@ -7036,7 +6588,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-39. github.com/prometheus/client_golang
+38. github.com/prometheus/client_golang
    Apache License 2.0
 ================================================================================
 
@@ -7266,7 +6818,7 @@ Copyright 2010 The Go Authors
 See source code for license details.
 
 ================================================================================
-40. github.com/prometheus/client_model
+39. github.com/prometheus/client_model
    Apache License 2.0
 ================================================================================
 
@@ -7483,7 +7035,7 @@ This product includes software developed at
 SoundCloud Ltd. (http://soundcloud.com/).
 
 ================================================================================
-41. github.com/prometheus/common
+40. github.com/prometheus/common
    Apache License 2.0
 ================================================================================
 
@@ -7700,7 +7252,7 @@ This product includes software developed at
 SoundCloud Ltd. (http://soundcloud.com/).
 
 ================================================================================
-42. github.com/prometheus/procfs
+41. github.com/prometheus/procfs
    Apache License 2.0
 ================================================================================
 
@@ -7919,7 +7471,7 @@ This product includes software developed at
 SoundCloud Ltd. (http://soundcloud.com/).
 
 ================================================================================
-43. github.com/remyoudompheng/bigfft
+42. github.com/remyoudompheng/bigfft
    BSD License
 ================================================================================
 
@@ -7952,7 +7504,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-44. github.com/rogpeppe/go-internal
+43. github.com/rogpeppe/go-internal
    BSD License
 ================================================================================
 
@@ -7985,7 +7537,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-45. github.com/stretchr/testify
+44. github.com/stretchr/testify
    MIT License
 ================================================================================
 
@@ -8012,7 +7564,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-46. go.yaml.in/yaml/v3
+45. go.yaml.in/yaml/v3
    MIT License, Apache License 2.0
 ================================================================================
 
@@ -8086,7 +7638,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-47. golang.org/x/crypto
+46. golang.org/x/crypto
    BSD License
 ================================================================================
 
@@ -8119,7 +7671,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-48. golang.org/x/exp
+47. golang.org/x/exp
    BSD License
 ================================================================================
 
@@ -8152,7 +7704,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-49. golang.org/x/sync
+48. golang.org/x/sync
    BSD License
 ================================================================================
 
@@ -8185,7 +7737,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-50. golang.org/x/sys
+49. golang.org/x/sys
    BSD License
 ================================================================================
 
@@ -8218,7 +7770,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-51. golang.org/x/text
+50. golang.org/x/text
    BSD License
 ================================================================================
 
@@ -8251,7 +7803,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-52. google.golang.org/protobuf
+51. google.golang.org/protobuf
    BSD License
 ================================================================================
 
@@ -8284,7 +7836,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-53. modernc.org/libc
+52. modernc.org/libc
    BSD License
 ================================================================================
 
@@ -8317,7 +7869,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-54. modernc.org/mathutil
+53. modernc.org/mathutil
    BSD License
 ================================================================================
 
@@ -8350,7 +7902,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-55. modernc.org/memory
+54. modernc.org/memory
    BSD License
 ================================================================================
 
@@ -8385,7 +7937,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 https://commons.wikimedia.org/wiki/File:Memory_infra_logo.png
 
 ================================================================================
-56. modernc.org/sqlite
+55. modernc.org/sqlite
    BSD License, MIT License
 ================================================================================
 

@@ -9,14 +9,16 @@ import "strings"
 // chain's spent tokens, and it drops what a topic manager refuses without
 // retrying it." Each is a chain of tokens, joined by the application's own
 // replay, each token with its parent. The rule follows the topic name,
-// whichever module manages the topic: an application not yet ported is
-// anytx's on this engine, and its rule holds all the same.
+// whichever module manages the topic: a topic of one of these families that
+// anytx manages keeps its rule all the same. tm_bchat_ is reserved for the
+// bchat application, whose module this binary does not mount: a host that
+// carries such a topic never synchronizes it unordered.
 var replayOnly = []struct{ prefix, rule string }{
 	{"tm_bsecret_", "bsecret spec section 11.6"},
 	{"tm_bstore_", "bstore spec section 12.6"},
 	{"tm_bstoreblob_", "bstore spec section 12.6"},
 	{"tm_borg_", "borg spec section 11.6"},
-	{"tm_bchat_", "bchat spec section 11.6"},
+	{"tm_bchat_", "reserved for bchat, a chain joined by replay"},
 	{"tm_bweb_", "bweb spec section 8"},
 	{"tm_bdns_", "bdns spec section 12"},
 }

@@ -393,7 +393,7 @@ func Build(name string, h Host) (*Instance, error) {
 // and any topic with the name of one it claims (a bucket's blob topic arriving
 // beside its records topic). Errors are toward rebuilding. The app modules read the list only to check that
 // every carried topic of their family is one they were configured for
-// (bbox, bchat, blogs, borg, bsecret, bstore, bfinger at their pinned
+// (bbox, blogs, borg, bsecret, bstore, bfinger at their pinned
 // versions), so a topic of another family cannot change what they build. A
 // module that claims nothing is compared over the whole list.
 func (i *Instance) Reusable(get func(string) string, topicsChanged bool) bool {
