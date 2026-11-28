@@ -14,7 +14,7 @@ require (
 	github.com/lightwebinc/bbox v0.7.1
 	github.com/lightwebinc/bchat v0.12.6
 	github.com/lightwebinc/bcommon v0.40.0
-	github.com/lightwebinc/bdns v0.4.1
+	github.com/lightwebinc/bdns v0.4.2
 	github.com/lightwebinc/bfinger v0.9.1
 	github.com/lightwebinc/blogs v0.7.1
 	github.com/lightwebinc/borg v0.9.0

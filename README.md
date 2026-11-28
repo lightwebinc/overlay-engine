@@ -44,7 +44,7 @@ make integration      # the whole host end to end, file-backed store, no daemon
 
 ## Private modules
 
-Some modules the host mounts live in private repositories (today bchat, bdns, bstore and bweb).
+Some modules the host mounts live in private repositories (today bchat).
 Nothing of theirs is copied here; `go` fetches them from GitHub.
 
 - Locally: your own git credentials for github.com (for example
