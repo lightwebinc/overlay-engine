@@ -1,7 +1,10 @@
 # Configuration
 
-All configuration is environment variables, read at start. Names match the
-TypeScript host's (`OVERLAY_*`) where the meaning is the same. A malformed
+All configuration is environment variables, read at start. Names match
+those of the TypeScript reference host,
+[overlay-blueprints](https://github.com/lightwebinc/overlay-blueprints)
+(`OVERLAY_*`), where the meaning is the same; "the TypeScript host" in
+these documents is that one. A malformed
 value stops the host with exit status 2 before the port opens. The topic
 settings can be read again without a restart ([Reload](#reload)).
 
@@ -15,15 +18,16 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_TOPICS_DYNAMIC_MAX_TTL_SECONDS` | `604800` | The longest lifetime an ask may have (7 days). Every ask has one. |
 | `OVERLAY_MODULES` | `anytx` | Compiled-in modules to mount, in order. Every carried topic must be managed by exactly one. |
 | `OVERLAY_ANYTX_TOPICS` | all carried | Topics the `anytx` reference module manages, when another module manages the rest. |
-| `BBOX_*`, `BCHAT_*`, `BORG_*` | see bbox, bchat and borg `docs/host.md` | Read by the `bbox`, `bchat` and `borg` modules when `OVERLAY_MODULES` names them ([modules.md](modules.md), "Mounted modules"): the offices, workspaces or halls, the state directory (local disk), the terms route (`<MODULE>_LISTEN`, prices, payee key, budgets), retention, and the rows journal's group commit window (`<MODULE>_JOURNAL_SYNC_MS`, default 100 ms). |
+| `BBOX_*`, `BORG_*` | see bbox and borg `docs/host.md` | Read by the `bbox` and `borg` modules when `OVERLAY_MODULES` names them ([modules.md](modules.md), "Mounted modules"): the offices or halls, the state directory (local disk), the terms route (`<MODULE>_LISTEN`, prices, payee key, budgets), retention, and the rows journal's group commit window (`<MODULE>_JOURNAL_SYNC_MS`, default 100 ms). |
 | `BLOGS_*` | see blogs `docs/host.md` | Read by the `blogs` module when `OVERLAY_MODULES` names it: the streams and their producer policy (`BLOGS_STREAMS`), and retention (`BLOGS_KEEP_DAYS` with `BLOGS_STATE_DIR` on local disk). No terms route. |
 | `BSECRET_*` | see bsecret `docs/host.md` | Read by the `bsecret` module when `OVERLAY_MODULES` names it: the crypts, the state directory (local disk), the header source, retention, the terms route (`BSECRET_LISTEN`, prices, payee key, budgets), private crypts, payment acceptance, and the rows journal's group commit window (`BSECRET_JOURNAL_SYNC_MS`, default 100 ms). |
-| `BSTORE_*` | see bstore `docs/host.md` | Read by the `bstore` module when `OVERLAY_MODULES` names it: the buckets, the served chains, the state directory (local disk), the header source, the retention floors, the terms route (`BSTORE_LISTEN`, 8294 on a Go host beside the TypeScript host's 8094; prices, payee key, budgets), payment acceptance, and the rows journal's group commit window (`BSTORE_JOURNAL_SYNC_MS`, default 100 ms). |
+| `BSTORE_*` | see bstore `docs/host.md` | Read by the `bstore` module when `OVERLAY_MODULES` names it: the buckets, the served chains, the state directory (local disk), the header source, the retention floors, the terms route (`BSTORE_LISTEN`, port 8294 by default; prices, payee key, budgets), payment acceptance, and the rows journal's group commit window (`BSTORE_JOURNAL_SYNC_MS`, default 100 ms). |
+| `BDNS_*`, `BWEB_*` | see [modules.md](modules.md) | Read by the `bdns` and `bweb` modules when `OVERLAY_MODULES` names them: the zones or sites (`BDNS_ZONES`, `BWEB_SITES`), the header source proofs are checked against (`<MODULE>_HEADERS_URL`; unset, `OVERLAY_CHAIN_TRACKER_URL`) and the largest BEEF taken (`<MODULE>_MAX_BEEF`). |
 | `OVERLAY_LISTEN` | `0.0.0.0` | HTTP listen address. |
 | `OVERLAY_PORT` | `8280` | HTTP port (submit, lookup, health, metrics). |
 | `OVERLAY_STORE_INDEX` | required | Index URL: `pebble:///dir` or `sqlite:///file.db` (docs/storage.md). |
 | `OVERLAY_STORE_BLOBS` | required | Blob URL: `file:///dir`. |
-| `OVERLAY_STORE_WAL_SYNC_MS` | `100` | Pebble write-ahead log sync interval; 0 syncs every batch. Loss on power failure is bounded by it (ruling R-j). |
+| `OVERLAY_STORE_WAL_SYNC_MS` | `100` | Pebble write-ahead log sync interval; 0 syncs every batch. Loss on power failure is bounded by it. |
 | `OVERLAY_STORE_BLOB_FSYNC` | `false` | fsync each BEEF file before its rename. |
 | `OVERLAY_STORE_CACHE_MB` | `256` | Index cache (8 to 65536). |
 | `OVERLAY_STORE_RETENTION_BLOCKS` | `0` (off) | Unlink the BEEF of transactions spent and proven this many blocks below the tip. |
@@ -33,10 +37,10 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_ANYTX_KEEP_TOPICS` | `tm_lab_*` | Globs naming the topics the anytx retention prunes; only topics anytx manages ([storage.md](storage.md), "Retention of anytx topics"). |
 | `OVERLAY_ANYTX_KEEP_HOURS` | `24` | How long such a topic keeps a row after its admission (0 to 87600); 0 turns the retention off. Catch-up never pulls a peer's output older than that on those topics. |
 | `OVERLAY_ANYTX_PRUNE_INTERVAL_SECONDS` | `3600` | Retention pass interval (60 to 86400), the first pass one interval after start. |
-| `OVERLAY_CHAIN_TRACKER_URL` | required | overlay-bridge header API origin, for example `http://127.0.0.1:9178`. |
-| `OVERLAY_CHAIN_NETWORK` | `main` | `main`, `test` or `all` (every script rule active from block 0: a regtest-style chain such as the lab's). |
+| `OVERLAY_CHAIN_TRACKER_URL` | required | The header source: an origin that answers `GET /v1/tip` (`{"height"}`) and `GET /v1/root/<height>` (`{"merkleRoot"}`, 404 for a height it does not hold). overlay-bridge's header API serves both, for example `http://127.0.0.1:9178`. |
+| `OVERLAY_CHAIN_NETWORK` | `main` | `main`, `test` or `all` (every script rule active from block 0: a regtest-style chain). |
 | `OVERLAY_GENESIS_HASH` | main/test genesis | Required for `all`. Scopes the store: an index created for another genesis refuses to open. |
-| `OVERLAY_SPV_FINALITY` | `ignore` | `ignore` (ruling R-g: committed-record carriers are non-final by design) or `require`. |
+| `OVERLAY_SPV_FINALITY` | `ignore` | `ignore` (committed-record carriers are non-final by design) or `require`. |
 | `OVERLAY_VERIFY_TIMEOUT_MS` | `5000` | Bound on one verification. |
 | `OVERLAY_MIN_FEE_SAT_PER_KB` | `0` | Fee floor on the subject. 0 measures the fee stage and refuses nothing (the TypeScript engine checks no fee). |
 | `OVERLAY_TRUST_BRIDGE_VERIFY` | `false` | Honor the bridge's SPV marker on `POST /submit` ([bridge-trust.md](bridge-trust.md)): a loopback submission whose marker checks under the key skips its scripts; everything else runs. Requires `OVERLAY_BRIDGE_MARKER_KEY_FILE`. |
@@ -57,7 +61,7 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_GASP_SHED_URL` | unset | The bridge's `/metrics` (`http://127.0.0.1:9179/metrics`). When set, a round also runs right after the bridge stops shedding deliveries (`overlay_bridge_feed_total{outcome="shed"}` rose, then held for one 10 s read). |
 | `OVERLAY_CATCHUP_HOLD` | `true` | With `OVERLAY_GASP_SHED_URL` set and peers configured, hold catch-up's admissions (GASP and ordered replay) while that bridge is under pressure ([catch-up.md](catch-up.md), "The hold"). `false` turns the hold off; without the URL there is none. |
 | `OVERLAY_CATCHUP_HOLD_FILL_PERCENT` | `50` | Engine queue fill that holds (1 to 100): `overlay_bridge_engine_queue_depth` over `_capacity`, or `_bytes` over `_bytes_capacity` when the bridge has a byte bound, whichever is higher. A shed since the last read holds too. The hold ends after three reads in a row with no shed and the fill under half of this. |
-| `OVERLAY_CATCHUP_HOLD_MAX_SECONDS` | `300` | Longest hold (1 to 86400). Past it catch-up runs under pressure until the pressure ends, so it never starves; keep it under the 15 min of `OverlayEngineCatchUpFailing`. |
+| `OVERLAY_CATCHUP_HOLD_MAX_SECONDS` | `300` | Longest hold (1 to 86400). Past it catch-up runs under pressure until the pressure ends, so it never starves; keep it under the threshold of your alert on catch-up lag (15 minutes, say). |
 | `OVERLAY_CATCHUP_HOLD_POLL_MS` | `1000` | How often the hold reads the bridge (100 to 60000). An unreadable bridge holds nothing. |
 
 ## Reload
@@ -120,7 +124,8 @@ Each item is appended to that setting's comma list for as long as the ask
 stands; the answer comes once the [reload](#reload) that serves it is done,
 and asks made within a second share one reload. A bridge run with
 `-topics-from engine` then announces the topic within its next ask, so the
-edge delivers it (within the account's interest quota). Asking again with the
+delivery fabric starts delivering it (within what the host's subscription
+allows). Asking again with the
 same `id` refreshes `ttl_seconds` and replaces the settings; an ask not
 refreshed within its lifetime lapses at the next check (every 30 s), and
 `DELETE /admin/topics/{id}` withdraws it at once. `GET /admin/topics` lists

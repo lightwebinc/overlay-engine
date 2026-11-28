@@ -196,7 +196,7 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 		SLAPTrackers:      []string{},
 		SyncConfiguration: sync,
 		// Advertiser and Broadcaster nil: the engine never propagates and
-		// never broadcasts (D3).
+		// never broadcasts.
 	})
 	pipe := &pipeline.Pipeline{
 		Engine: eng, Tracker: trk, Network: cfg.Network, Finality: cfg.Finality,
@@ -205,8 +205,8 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 	}
 	eng.Verifier = pipe.EngineVerifier
 
-	// Ruling #55: the tracker is injected and non-nil; nothing propagates.
-	// Ruling R-h: the store is the plain interface, so the engine takes its
+	// The tracker is injected and non-nil; nothing propagates. The store
+	// is the plain interface, so the engine takes its
 	// ordinary path (a duplicate answers empty arrays, as the TypeScript
 	// host does), never persistence-v1.
 	switch {
@@ -246,7 +246,7 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 	}
 	m.PresetGASP(cfg.GASPPeers, gaspTopics)
 	log.Info("GASP topics", "carried", len(gaspTopics), "replay_only", len(replay), "allow", cfg.GASPAllow)
-	// Ordered replay (R-o): each replay-only topic whose module is a
+	// Ordered replay: each replay-only topic whose module is a
 	// replayer is repaired by it, from the same peers on the same schedule.
 	replayers := map[string]bmodule.Replayer{}
 	var replayed []string

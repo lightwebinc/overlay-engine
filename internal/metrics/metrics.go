@@ -1,5 +1,5 @@
 // Package metrics is the host's Prometheus registry: the admission stage
-// histogram (R1), the per-object work histograms (R2), CPU attribution (R3)
+// histogram, the per-object work histograms, CPU attribution
 // and the submit/lookup counters, all under the overlay_go_ prefix.
 //
 // Every labelled series with a bounded label set is created at zero at
@@ -139,7 +139,7 @@ type Metrics struct {
 	GASPSync    prometheus.Histogram
 	GASPPeers   prometheus.Gauge
 
-	// Ordered replay (internal/catchup, ruling R-o): the topics GASP never
+	// Ordered replay (internal/catchup): the topics GASP never
 	// carries, repaired by their module's replayer from the same peers.
 	// PresetReplay creates the series once the peers and topics are known.
 	ReplayRounds    *prometheus.CounterVec
@@ -207,15 +207,15 @@ func New(topics []string) *Metrics {
 	m.BridgeMarker = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "bridge_marker_total",
 		Help: "overlay-bridge SPV trust markers on POST /submit, by result: accepted (loopback, trust on, the HMAC over the body checks: the object's scripts are skipped, every other check runs), disabled (trust off: verified in full), not_loopback, bad_mac (verified in full)."}, []string{"result"})
 	m.Stage = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: Namespace, Name: "admission_stage_seconds",
-		Help: "R1: time per admission stage, per object (parse, merkle, scripts, fee, lock, admit, payload, commit, notify), by the module that mounts the submission's topics (multi: topics of several modules).", Buckets: stageBuckets}, []string{"stage", "module"})
+		Help: "Time per admission stage, per object (parse, merkle, scripts, fee, lock, admit, payload, commit, notify), by the module that mounts the submission's topics (multi: topics of several modules).", Buckets: stageBuckets}, []string{"stage", "module"})
 	m.Admission = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: Namespace, Name: "admission_seconds",
 		Help: "One submission end to end inside the host, by result and by the module that mounts its topics (multi: topics of several modules).", Buckets: stageBuckets}, []string{"result", "module"})
 	m.ObjectTransactions = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "object_transactions",
-		Help: "R2: transactions per verified object.", Buckets: prometheus.ExponentialBuckets(1, 2, 12)})
+		Help: "Transactions per verified object.", Buckets: prometheus.ExponentialBuckets(1, 2, 12)})
 	m.ObjectInputs = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "object_script_inputs",
-		Help: "R2: input scripts executed per verified object (inputs of its unproven transactions).", Buckets: prometheus.ExponentialBuckets(1, 2, 14)})
+		Help: "Input scripts executed per verified object (inputs of its unproven transactions).", Buckets: prometheus.ExponentialBuckets(1, 2, 14)})
 	m.ObjectDepth = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "object_ancestor_depth",
-		Help: "R2: longest chain of unproven ancestors below the subject (0 = no unproven ancestor).", Buckets: []float64{0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64, 128}})
+		Help: "Longest chain of unproven ancestors below the subject (0 = no unproven ancestor).", Buckets: []float64{0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64, 128}})
 	m.Ready = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "ready",
 		Help: "1 while storage and the chain tracker both answer."})
 	m.ReconcileTip = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "reconcile_tip_height",
@@ -294,7 +294,7 @@ func New(topics []string) *Metrics {
 	m.ReplayRound = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "replay_round_seconds",
 		Help: "Time of one topic's replay from one peer in a round, every question and submission included.", Buckets: prometheus.ExponentialBuckets(0.001, 4, 12)})
 	m.ReplayTopics = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "replay_topics",
-		Help: "Carried topics GASP never carries whose module repairs them by ordered replay (R-o); 0 with replay off (OVERLAY_REPLAY) or no peers."})
+		Help: "Carried topics GASP never carries whose module repairs them by ordered replay; 0 with replay off (OVERLAY_REPLAY) or no peers."})
 	m.CatchupHoldState = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "catchup_hold_state",
 		Help: "The catch-up hold: 0 open, 1 holding (this host's bridge shed since its last read or its engine queue is at least OVERLAY_CATCHUP_HOLD_FILL full: GASP and replay admissions wait so they do not compete with live ones for the topic lock), 2 open under pressure (a hold reached OVERLAY_CATCHUP_HOLD_MAX_SECONDS; open until the pressure ends). 0 when the hold is off or the bridge is unreadable."})
 	m.CatchupHeld = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_held_total",
@@ -344,7 +344,7 @@ func New(topics []string) *Metrics {
 		m.GCRemoved.WithLabelValues(c)
 		m.GCBytes.WithLabelValues(c)
 	}
-	// R3: process CPU and memory, and the Go runtime's own CPU classes.
+	// Process CPU and memory, and the Go runtime's own CPU classes.
 	f(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{Namespace: Namespace}))
 	f(newRuntimeCollector())
 

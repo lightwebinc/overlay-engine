@@ -21,7 +21,7 @@ import (
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
 )
 
-// Ordered replay (ruling R-o). The chain applications' topics are never
+// Ordered replay. The chain applications' topics are never
 // carried by GASP (ReplayOnly): their specifications join a host by replay,
 // each token in a BEEF with its parent, in chain order, and never by an
 // unordered synchronization of unspent outputs. Their modules repair this

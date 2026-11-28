@@ -1,8 +1,7 @@
 // Package store is the Go overlay engine's own storage: an INDEX store (the
 // outpoint index, small, hot, updated on spend) and a BEEF BLOB store (large,
 // written once per transaction, read on lookup and GASP, unlinked by
-// retention), behind one URL-scheme factory, Teranode-style. Ruling R-h
-// (1bsv-ops decisions.md §7, storage-options.md §7).
+// retention), behind one URL-scheme factory, Teranode-style.
 //
 // Backends:
 //
@@ -17,7 +16,7 @@
 // Write order: the BEEF blob is written BEFORE the index rows, so a crash
 // never leaves an output without its bytes. Durability is a policy: the WAL
 // is synced on a timer (bounded loss, recovered from the plane by re-delivery
-// and GASP, ruling R-j), or on every batch when the timer is 0.
+// and GASP), or on every batch when the timer is 0.
 package store
 
 import (
@@ -282,7 +281,7 @@ type Config struct {
 	// CacheMB is the index block cache (Pebble) or page cache (SQLite).
 	CacheMB int
 	// Network and Genesis scope the store: an index created for another
-	// genesis refuses to open (a lab genesis reset means a wipe, not a mix).
+	// genesis refuses to open (a chain started again means a wipe, not a mix).
 	Network string
 	Genesis string
 	// Metrics may be nil (the CLI).

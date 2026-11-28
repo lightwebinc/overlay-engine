@@ -4,15 +4,13 @@ go 1.27.4
 
 // go-overlay-services v1.3.10 is the first release with Engine.Verifier, the
 // hook this host sets to its own verifier (internal/host). It requires go-sdk
-// v1.7.8, so this binary builds on that; bcommon and the b-app modules still
-// name v1.7.5 in their own go.mod files.
+// v1.7.8, so this binary builds on that.
 
 require (
 	github.com/bsv-blockchain/go-overlay-services v1.3.10
 	github.com/bsv-blockchain/go-sdk v1.7.8
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.7.1
-	github.com/lightwebinc/bchat v0.12.6
 	github.com/lightwebinc/bcommon v0.40.0
 	github.com/lightwebinc/bdns v0.4.2
 	github.com/lightwebinc/bfinger v0.9.1

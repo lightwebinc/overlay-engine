@@ -3,8 +3,8 @@
 A host misses an object in two ways while the other hosts keep it: the
 bridge sheds a delivery when its engine queue is full (overlay-bridge
 `-engine-queue`; the host misses that object), and a power loss inside the
-store's WAL sync window loses the last admissions (`OVERLAY_STORE_WAL_SYNC_MS`,
-ruling R-j). Catch-up brings back what this host lacks from its peers, so
+store's WAL sync window loses the last admissions (`OVERLAY_STORE_WAL_SYNC_MS`).
+Catch-up brings back what this host lacks from its peers, so
 **an object missing here is back within one `OVERLAY_GASP_INTERVAL_SECONDS`**
 (60 s by default; sooner after a shed burst with `OVERLAY_GASP_SHED_URL`,
 which also holds catch-up while the bridge sheds: "The hold"),
@@ -12,8 +12,8 @@ on every topic it carries, in one of two ways by topic:
 
 | Topics | How | Section |
 | --- | --- | --- |
-| every carried topic but those below (blogs, bfinger, bbox, the lab load topics) | GASP pulls (BRC-88's sync in the shape the shipped engines speak) | "A pull" |
-| `tm_bsecret_*`, `tm_bstore_*`, `tm_borg_*`, `tm_bchat_*` | ordered replay by the application's module, through its own lookup questions (ruling R-o) | "Ordered replay" |
+| every carried topic but those below (blogs, bfinger, bbox, anytx's own topics) | GASP pulls (BRC-88's sync in the shape the shipped engines speak) | "A pull" |
+| `tm_bsecret_*`, `tm_bstore_*`, `tm_borg_*` | ordered replay by the application's module, through its own lookup questions | "Ordered replay" |
 | `tm_bstoreblob_*` | nothing to repair (no host admits a piece) | |
 | `tm_bweb_*` | none: a site's records arrive as published, through interest (bweb spec section 8); bweb has no replayer yet | |
 | `tm_bdns_*` | none: a chain's states arrive as published, through interest (bdns spec section 12); bdns has no replayer yet | |
@@ -72,8 +72,8 @@ The chain applications forbid an unordered synchronization of unspent
 outputs for their topics ("it never carries a chain's spent tokens, and it
 drops what a topic manager refuses without retrying it"): a host joins their
 chains by replay, each token with its parent. GASP neither pulls nor serves
-these topics, whichever module manages them (an application not yet ported
-is anytx's here and its rule still holds); ordered replay repairs them where
+these topics, whichever module manages them (a topic of these families left to
+anytx keeps its rule); ordered replay repairs them where
 the module is a replayer:
 
 | Topics | Rule | Repair |
@@ -81,12 +81,14 @@ the module is a replayer:
 | `tm_bsecret_*` | bsecret spec section 11.6 | ordered replay (bsecret's module), and `bsecret fill` |
 | `tm_bstore_*`, `tm_bstoreblob_*` | bstore spec section 12.6 | ordered replay (bstore's module; a blob topic holds nothing), and `bstore fill` |
 | `tm_borg_*` | borg spec section 11.6 | ordered replay (borg's module: the organization's and each group's chain, then the roll's grants, the policy set's records, the wraps of the epochs a host keeps and the sweeps of held carriers), and `borg fill` |
-| `tm_bchat_*` | bchat spec section 11.6 | ordered replay (bchat's module: each workspace chain the host serves or holds a token of, then the carriers its anchors cover, the channels' carriers by the peer's admission counter, and the sweeps of held carriers, none dated before its retention floor), and `bchat fill` |
+| `tm_bweb_*` | bweb spec section 8 | none yet: a site's records arrive as published |
+| `tm_bdns_*` | bdns spec section 12 | none yet: a chain's states arrive as published |
+| `tm_bchat_*` | reserved for the bchat application, whose module this binary does not mount | none here |
 
 ## Ordered replay
 
-For a replay-only topic whose module is a `bcommon/module.Replayer` (ruling
-R-o), each round, after the GASP pulls, and for each peer, the syncer walks
+For a replay-only topic whose module is a `bcommon/module.Replayer`,
+each round, after the GASP pulls, and for each peer, the syncer walks
 the topic with the module:
 
 1. **Ask.** It calls the module's `Replay` with the topic, the peer's lookup
@@ -150,8 +152,8 @@ as it does on the TypeScript host).
 Cost: a walk with nothing missing asks a few questions per chain and one
 per held record of the keyed phases (bstore from a peer that answers
 `since`: one more question, whatever the bucket holds); the round budget bounds a large topic,
-whose walk then spans rounds. On the lab (v0.9.1, six topics: two bsecret
-crypts, four bstore buckets) a round asks each peer 177 questions, about 30
+whose walk then spans rounds. Measured (v0.9.1, six topics: two bsecret
+crypts, four bstore buckets): a round asks each peer 177 questions, about 30
 a topic, and a topic's walk from a peer takes about 18 ms.
 
 ## The hold
@@ -159,7 +161,7 @@ a topic, and a topic's walk from a peer takes about 18 ms.
 Catch-up admits through the same pipeline and the same per-topic lock as
 the lane. While this host's bridge is overloaded, every catch-up admission
 takes lock time from a live one, the bridge sheds more, and the next round
-has more to catch up: on the lab (lane L15, 2026-10-24) lab-3 fell to 972
+has more to catch up: in one measurement a host fell to 972
 live admissions/s at 3,000/s offered, its topic lock contended 86 % by the
 bridge's submits and 14 % by catch-up re-admitting what earlier runs shed.
 So with `OVERLAY_GASP_SHED_URL` set, catch-up waits while its own bridge is
@@ -180,7 +182,7 @@ under pressure:
 - **Bound.** A hold lasts at most `OVERLAY_CATCHUP_HOLD_MAX_SECONDS` (300)
   from the first admission it held; then catch-up runs under pressure until
   a release, and the next pressure holds anew. So catch-up never starves,
-  and its lag stays inside `OverlayEngineCatchUpFailing`'s 15 minutes.
+  and its lag stays inside a 15 minute alert on it.
 - **Fails open.** An unreachable bridge, an answer without its series, or
   a counter that fell (the bridge restarted: a new baseline) holds nothing.
   `OVERLAY_CATCHUP_HOLD=false` turns the hold off; no URL, no hold.
@@ -188,14 +190,14 @@ under pressure:
 The shed trigger above (a round right after a burst ends) is unchanged; the
 round it starts waits on the hold while the queue is still full.
 
-Metrics: [metrics.md](metrics.md), "Catch-up hold". Measured on the lab
-(lane L11, 2026-10-26; three topics, 1,800 to 4,500 objects/s per host,
-5-minute runs; multicast-skills `performance-testing.md`): with the same
+Metrics: [metrics.md](metrics.md), "Catch-up hold". Measured
+(three hosts, three topics, 1,800 to 4,500 objects/s per host,
+5-minute runs): with the same
 bridge, what catch-up admitted during a run fell from 42,000 to 79,000
 objects per host to at most 79, and it caught up after the load instead
 (48,000 to 56,000 per host in the next 40 s); each host held for 125 to
 139 s over those runs, no hold reached the maximum and no read of the bridge
-failed. The hold did not lift lab-3's drop at the top step, which comes from
+failed. The hold did not lift one host's drop at the top step, which came from
 somewhere other than catch-up.
 
 ## Limits
@@ -229,9 +231,8 @@ Answers and refusals: [configuration.md](configuration.md), "Responses".
   replays (`overlay_go_replay_topics`); a replay-only topic with no replayer
   is logged at start.
 - Healthy: `overlay_go_gasp_sync_lag_seconds{topic,peer}` stays under two
-  intervals. It is the bound on how long a missing object stays missing; the
-  alert `OverlayEngineCatchUpFailing` fires when a peer's pull has not ended
-  ok for 15 minutes.
+  intervals. It is the bound on how long a missing object stays missing; a
+  suitable alert is a peer's pull that has not ended ok for 15 minutes.
 - Working: `overlay_go_gasp_objects_total{result="admitted"}` rises after a
   shed or an outage, and `overlay_go_gasp_nodes_fetched_total` with it; on
   the chain applications' topics `overlay_go_replay_objects_total` does,
@@ -252,6 +253,6 @@ Answers and refusals: [configuration.md](configuration.md), "Responses".
 - Turning catch-up on anew: the first pull of a topic copies every
   difference between the hosts, and from then on an object submitted to one
   engine directly reaches the others within an interval.
-- Cost, measured on the lab (2026-10-24): about 1,450 objects/s caught up,
+- Cost, measured: about 1,450 objects/s caught up,
   0.69 ms CPU an object on the pulling host, about 0.14 ms a node request on
   the serving one; a round with nothing missing, 7 to 10 ms.

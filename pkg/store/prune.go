@@ -11,8 +11,7 @@ import (
 )
 
 // The anytx retention: what a topic anytx carries admitted longer ago than
-// the topic keeps it goes, as the TypeScript host's lab prune does
-// (overlay-lab-prune): the output rows, spent or not; the topic's applied
+// the topic keeps it goes: the output rows, spent or not; the topic's applied
 // record of each transaction none of whose rows is left in the topic; and,
 // once no row and no applied record of a transaction is left in any topic,
 // its meta and its blob. An applied record whose rows the engine removed

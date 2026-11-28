@@ -5,8 +5,8 @@
 // (Syncer), on every carried topic but the replay-only ones (ReplayOnly).
 //
 // What it recovers: an object the bridge shed after delivery (its engine
-// queue was full) and one lost in the store's WAL window on a power loss
-// (ruling R-j). The other hosts hold them, so a pull of each peer's outputs
+// queue was full) and one lost in the store's WAL window on a power
+// loss. The other hosts hold them, so a pull of each peer's outputs
 // newer than the last one seen from that peer finds them, within one
 // interval.
 //

@@ -1,59 +1,148 @@
 # overlay-engine
 
-The Go overlay host: [go-overlay-services](https://github.com/bsv-blockchain/go-overlay-services)
-v1.3.10, unmodified, on its own storage (a Pebble or SQLite index and BEEF
-blobs as files, `pkg/store`), with
-[overlay-bridge](https://github.com/lightwebinc/overlay-bridge) `pkg/spv` as the
-only verifier and the bridge's header store as the chain tracker. It replaces
-the TypeScript host (`overlay-blueprints`) path for path: BRC-22 `POST /submit`
-and BRC-24 `POST /lookup` at the root, the same wire shapes, `/healthz`,
-`/readyz`, `/metrics`.
+[![CI](https://github.com/lightwebinc/overlay-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/lightwebinc/overlay-engine/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/lightwebinc/overlay-engine)](https://github.com/lightwebinc/overlay-engine/releases)
+[![Go Reference](https://pkg.go.dev/badge/github.com/lightwebinc/overlay-engine.svg)](https://pkg.go.dev/github.com/lightwebinc/overlay-engine)
+[![Go version](https://img.shields.io/github/go-mod/go-version/lightwebinc/overlay-engine)](go.mod)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-Status: **P5** of the Go engine migration (1bsv-ops
-`docs/integration/overlay/go-engine-migration.md`): the TypeScript host is
-retired and this host is the only engine on the lab; storage per ruling R-h
-(index/blob split, MongoDB retired), application modules on the bcommon
-contract: the reference module `anytx`, bsecret's Go module
-(`modules/bsecret`, from `github.com/lightwebinc/bsecret/module`) and
-bstore's (`modules/bstore`, from `github.com/lightwebinc/bstore/module`),
-blogs' (`modules/blogs`, from `github.com/lightwebinc/blogs/module`) and
-bfinger's (`modules/finger`, from `github.com/lightwebinc/bfinger/module`),
-bbox's (`modules/bbox`, from `github.com/lightwebinc/bbox/module`),
-borg's (`modules/borg`, from `github.com/lightwebinc/borg/module`) and
-bchat's (`modules/bchat`, from `github.com/lightwebinc/bchat/module`),
-mounted together with `OVERLAY_MODULES=anytx,bbox,bchat,bdns,blogs,borg,bsecret,bstore,bweb,finger`
-([docs/modules.md](docs/modules.md)). Catch-up: GASP between hosts, pulling
-what a host missed from `OVERLAY_GASP_PEERS` every interval and serving the
-two peer routes, on every topic but the replay-only chains
-([docs/catch-up.md](docs/catch-up.md)).
+> [!WARNING]
+> **Experimental software.** overlay-engine is part of [bstack](https://github.com/lightwebinc/bstack),
+> the applications and patterns built on [BSV Layered Multicast](https://github.com/lightwebinc/bsv-multicast).
+> It is published to be built on and improved. Configuration, the store's
+> format and the module contract may change between releases; pin an exact
+> version. See [Limits](#limits).
 
-```sh
-make build            # ./overlay-engine
-make verify           # gofmt, vet, unit tests under -race, license file current
-make integration      # the whole host end to end, file-backed store, no daemon
-./overlay-engine store stats   # look inside a store (docs/storage.md)
+A Go overlay host for the BSV blockchain. It runs the engine of
+[go-overlay-services](https://github.com/bsv-blockchain/go-overlay-services)
+at a released tag (v1.3.10), unmodified: no fork, no patch, no `replace`.
+Around that engine this repository adds what a host needs to run it in
+production: storage, verification, application modules, repair between
+hosts, backups and metrics. It serves BRC-22 `POST /submit` and BRC-24
+`POST /lookup` at the root, in the same wire shapes as hosts built on
+overlay-express (the TypeScript reference host is
+[overlay-blueprints](https://github.com/lightwebinc/overlay-blueprints)).
+
+It never propagates: no advertiser, no SHIP or SLAP trackers, no
+broadcaster. Objects reach every host through a delivery fabric, landed by
+[overlay-bridge](https://github.com/lightwebinc/overlay-bridge); the engine
+admits and indexes.
+
+## What is in the box
+
+| Piece | What | Where |
+| --- | --- | --- |
+| the engine | go-overlay-services `pkg/core/engine` v1.3.10 as released: admission, spends, lookups, the GASP types | a dependency (`go.mod`) |
+| storage | the engine's `Storage` on an index (Pebble, or SQLite) and BEEF blobs as files; retention, checkpoints, restore, gc, a CLI | `pkg/store`, [docs/storage.md](docs/storage.md) |
+| verification | every object verified by SPV with overlay-bridge `pkg/spv` (set through the engine's `Verifier` hook), against a header source read over HTTP | `internal/host`, `internal/pipeline`, `internal/tracker` |
+| modules | topic managers and lookup services written to an engine-neutral contract (bcommon `module`), compiled in and chosen by configuration | `pkg/module`, `modules/`, [docs/modules.md](docs/modules.md) |
+| topics without a restart | a reload of the topic settings, and topics a local application asks for on demand | `internal/host`, [docs/configuration.md](docs/configuration.md) |
+| catch-up | what a host missed, pulled from its peers: GASP for most topics, ordered replay by the module for chains of tokens | `internal/catchup`, [docs/catch-up.md](docs/catch-up.md) |
+| metrics | `overlay_go_*`: per-stage admission time, per-object work, CPU, storage, catch-up; each module's own families | `internal/metrics`, [docs/metrics.md](docs/metrics.md) |
+
+## Try it
+
+[QUICKSTART.md](QUICKSTART.md): the engine on one machine in about five
+minutes, with a stand-in chain and the bdns module: a zone published to it,
+read back, proven, and kept across a restart. No coin, no Docker, no other
+service. `make quickstart-check` runs it, and so does CI.
+
+## Build
+
+```console
+$ make build              # ./overlay-engine (static)
+$ make verify             # gofmt, vet, go.mod tidy, tests under -race, third-party licenses
+$ make integration        # the whole host end to end, file-backed store, no other service
+$ make quickstart-check   # QUICKSTART.md, run end to end and checked
 ```
 
-- [docs/configuration.md](docs/configuration.md): environment, ports, responses
-- [docs/storage.md](docs/storage.md): the store, durability, retention (by block depth, and of anytx topics), checkpoints with the modules' state and restore, gc, the CLI
-- [docs/catch-up.md](docs/catch-up.md): GASP catch-up between hosts, what it carries and never carries
-- [docs/metrics.md](docs/metrics.md): `overlay_go_*`, R1 to R3, storage, catch-up
-- [docs/modules.md](docs/modules.md): writing a topic manager / lookup module
-- [docs/bridge-trust.md](docs/bridge-trust.md): the bridge's SPV marker, what an accepted one skips (the scripts) and what still runs
-- Upstream behavior the host works around or records: 1bsv-ops `docs/integration/overlay/go-engine-migration.md` §13
+Go 1.27.4 or later. Linux is the tested platform. There is no container
+image and a release carries no binaries: build from a tag.
 
-## Private modules
+## Run it
 
-Some modules the host mounts live in private repositories (today bchat).
-Nothing of theirs is copied here; `go` fetches them from GitHub.
+The engine needs a store and a header source; everything is environment
+variables ([docs/configuration.md](docs/configuration.md)).
 
-- Locally: your own git credentials for github.com (for example
-  `gh auth setup-git`) and `GOPRIVATE=github.com/lightwebinc/*`, which the
-  Makefile sets; `go env -w` it for plain `go` commands.
-- CI: `.github/workflows/ci.yml` lists the repositories in `private-modules`.
-  Each job mints a token from the org's read-only CI App
-  (`INFRA_APP_ID` / `INFRA_APP_PRIVATE_KEY`), Contents read on exactly those
-  repositories, revoked when the job ends. A new private module needs its
-  repository added to that App's installation (an org owner) and to the list.
+```sh
+OVERLAY_TOPICS=tm_example_a,tm_example_b \
+OVERLAY_STORE_INDEX=pebble:///var/lib/overlay-engine/index \
+OVERLAY_STORE_BLOBS=file:///var/lib/overlay-engine/blobs \
+OVERLAY_CHAIN_TRACKER_URL=http://127.0.0.1:9178 \
+./overlay-engine
+```
 
-License: Apache-2.0 (LICENSE). Third-party licenses: NOTICE, LICENSE-THIRD-PARTY.
+| Part | What |
+| --- | --- |
+| a header source | `OVERLAY_CHAIN_TRACKER_URL`: an origin that answers `GET /v1/tip` (`{"height"}`) and `GET /v1/root/<height>` (`{"merkleRoot"}`, 404 for a height it does not hold). overlay-bridge's header API serves both from headers it received and checked itself |
+| a delivery path | overlay-bridge in front: it hands each delivered object to `POST /submit`, and publishes client submissions once for every host. Without one, the engine holds only what clients submit to it directly |
+| modules | `OVERLAY_MODULES` (default `anytx`, the reference module, which admits every output). Every carried topic is managed by exactly one mounted module |
+| peers | `OVERLAY_GASP_PEERS`, optional: other hosts carrying the same topics, to repair from |
+
+`GET /healthz`, `GET /readyz` and `GET /metrics` are on the same port
+(8280). `overlay-engine store stats` looks inside a store.
+
+## Documentation
+
+| If you want to | Read |
+| --- | --- |
+| Try it on one machine | [QUICKSTART.md](QUICKSTART.md) |
+| Configure it: every variable, ports, the HTTP routes and their answers, reload, topics on demand | [docs/configuration.md](docs/configuration.md) |
+| Write a module and mount it | [docs/modules.md](docs/modules.md), `modules/example` |
+| Operate the store: durability, retention, backup and restore, gc, the CLI | [docs/storage.md](docs/storage.md) |
+| Understand repair between hosts | [docs/catch-up.md](docs/catch-up.md) |
+| Read the metrics, and profile | [docs/metrics.md](docs/metrics.md) |
+| Let the engine skip scripts the bridge already ran | [docs/bridge-trust.md](docs/bridge-trust.md) |
+
+## Modules
+
+The binary compiles these in; `OVERLAY_MODULES` chooses which a host
+mounts. Each application module is a thin adapter over the `module`
+package of its own repository, at the version `go.mod` pins.
+
+| Module | Application | Repository |
+| --- | --- | --- |
+| `anytx` | the reference module: admits every output, answers by outpoint | `modules/anytx` |
+| `bbox` | message boxes | [bbox](https://github.com/lightwebinc/bbox) |
+| `bdns` | DNS zones published by their owners | [bdns](https://github.com/lightwebinc/bdns) |
+| `blogs` | append-only streams (logs) | [blogs](https://github.com/lightwebinc/blogs) |
+| `borg` | organizations: membership, groups, key rotation | [borg](https://github.com/lightwebinc/borg) |
+| `bsecret` | secrets whose hosts hold only ciphertext | [bsecret](https://github.com/lightwebinc/bsecret) |
+| `bstore` | storage with competing providers | [bstore](https://github.com/lightwebinc/bstore) |
+| `bweb` | websites | [bweb](https://github.com/lightwebinc/bweb) |
+| `finger` | what a name claims about itself | [bfinger](https://github.com/lightwebinc/bfinger) |
+
+Topics, lookup services and settings of each: [docs/modules.md](docs/modules.md),
+"Mounted modules".
+
+**Your own module.** A module is a Go package that registers a factory in
+`init`; a binary mounts the modules it imports. `modules/example` is a
+complete one (a topic manager, a lookup service, a restore), run end to end
+by `integration/example_test.go`. [docs/modules.md](docs/modules.md) walks
+through it. A binary that mounts yours is, today, a fork with one more
+import in `cmd/overlay-engine/main.go`: the host is not an importable
+package yet.
+
+## Limits
+
+| Limit | Note |
+| --- | --- |
+| No propagation | By design. A host alone, with no bridge in front and no peers, holds only what is submitted to it |
+| No authentication or TLS | `/submit` and `/lookup` answer any caller; the `/admin` routes answer loopback only; the GASP routes answer an allow list. Put a reverse proxy in front for anything else |
+| Modules are compiled in | Go has no runtime loading worth using here: another module is another binary |
+| Durability window | By default the index syncs every 100 ms: a power loss loses at most that, and catch-up brings it back from peers. `OVERLAY_STORE_WAL_SYNC_MS=0` syncs every batch |
+| Catch-up carries unspent outputs only | No comparison of confirmed history (BASM). A topic whose application forbids unordered sync is repaired only if its module is a replayer; bweb's and bdns's are not yet ([docs/catch-up.md](docs/catch-up.md), "Limits") |
+| One blob file per transaction | A packed blob store is designed and not built ([docs/storage.md](docs/storage.md)) |
+| The module contract is v0 | bcommon `module` and the modules pin exact versions and move together |
+
+## Security
+
+Report a vulnerability privately: [SECURITY.md](SECURITY.md).
+
+## License
+
+Apache-2.0 (see [LICENSE](LICENSE)). Third-party dependencies and the
+attribution their licenses require are in [NOTICE](NOTICE) and
+[LICENSE-THIRD-PARTY](LICENSE-THIRD-PARTY), which is generated from what
+the binary links. There is no license check in this software and no call
+home.

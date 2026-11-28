@@ -6,7 +6,7 @@ there too, under its own prefix ([modules.md](modules.md)) and documented with
 its application. Labelled
 series with a bounded label set exist at zero from start.
 
-## R1: per-stage admission time
+## Per-stage admission time
 
 `overlay_go_admission_stage_seconds{stage,module}`, one sample per object per
 stage that ran (a stage that runs several times for one object, such as a
@@ -37,7 +37,7 @@ stages: reading the inputs' rows and BEEF (`overlay_go_store_op_seconds`
 `applied_exists` is one index read per topic per submission: the host's
 duplicate count and the engine's own question share a per-submission memo.
 
-## R2: per-object work
+## Per-object work
 
 Histograms, one sample per object that parsed (their `_sum` and `_count` are
 the counters):
@@ -46,7 +46,7 @@ the counters):
 - `overlay_go_object_script_inputs`: input scripts executed (inputs of unproven transactions); 0 for an object whose scripts an accepted bridge marker waived ([bridge-trust.md](bridge-trust.md))
 - `overlay_go_object_ancestor_depth`: longest chain of unproven ancestors below the subject
 
-## R3: CPU attribution
+## CPU attribution
 
 - `overlay_go_process_cpu_seconds_total`, `overlay_go_process_resident_memory_bytes`, ...: the kernel's view
 - `overlay_go_cpu_seconds_total{class}`: the Go runtime's split (`user` is application code, then `gc`, `scavenge`, `idle`, `total`), estimates refreshed at each GC

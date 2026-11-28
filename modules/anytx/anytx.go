@@ -1,8 +1,8 @@
 // Package anytx is the reference module: tm_anytx admits every output of
 // every object, and ls_anytx answers by outpoint from the engine's storage.
 //
-// It is the Go twin of the TypeScript host's default manager and the parity
-// oracle's read side. It is deliberately trivial: the only reason two hosts
+// It mirrors the TypeScript reference host's default manager, so two hosts
+// can be compared object for object. It is deliberately trivial: the only reason two hosts
 // fed the same objects may answer differently is then the thing under test,
 // never an admission rule. It is not a template for a real overlay.
 //

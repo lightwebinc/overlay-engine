@@ -3,7 +3,7 @@
 // for each bucket BSTORE_BUCKETS names, tm_bstoreblob_<bucket> where
 // OVERLAY_TOPICS names one (it refuses everything: a host holds no
 // pieces), and ls_bstore for all of them, with its terms route on
-// BSTORE_LISTEN (8294 on a Go host) and its state under BSTORE_STATE_DIR.
+// BSTORE_LISTEN (port 8294 by default) and its state under BSTORE_STATE_DIR.
 // The module reads the same BSTORE_ variables as the TypeScript module
 // (bstore docs/host.md); this package only registers it and runs its
 // background work (drops, retention, the payment watch) for the life of the

@@ -50,8 +50,8 @@ BSV Blockchains; those terms do not apply to these versions.
 Section 4(d) of the Apache License asks that a module's NOTICE travel with
 it. These linked modules ship one, and their attribution notices are:
 
-  github.com/lightwebinc/bcommon, bbox, bchat, bfinger, blogs, borg,
-  bsecret, bstore and overlay-bridge
+  github.com/lightwebinc/bcommon, bbox, bdns, bfinger, blogs, borg,
+  bsecret, bstore, bweb and overlay-bridge
     Copyright 2026 Lightweb Inc. (https://lightweb.net)
 
   go.yaml.in/yaml/v3

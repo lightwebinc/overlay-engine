@@ -1,57 +1,137 @@
 # Modules
 
-A module mounts topic managers and lookup services written to bcommon's
-engine-neutral contract (`github.com/lightwebinc/bcommon/module`:
+A module mounts topic managers and lookup services in the engine. It is a
+Go package written to bcommon's engine-neutral contract
+([`github.com/lightwebinc/bcommon/module`](https://pkg.go.dev/github.com/lightwebinc/bcommon/module):
 `TopicManager`, `LookupService`, their payloads, `Host`, `Module`). The
-contract is the Go twin of the TypeScript package's engine types, expressed
-in go-sdk's types, and imports no engine; `pkg/module` here holds the
-registry, the runtime `Host` (topics, storage, registry, log) and the
-adapters that make a contract manager an `engine.TopicManager` and a
-contract service an `engine.LookupService`. A module is a thin adapter over
-its application's Go core.
+contract mirrors the TypeScript engine's types, expressed in go-sdk's types,
+and imports no engine. `pkg/module` here holds the registry, the runtime
+`Host` (topics, storage, registry, log) and the adapters that make a
+contract manager an `engine.TopicManager` and a contract service an
+`engine.LookupService`.
+
+| Section | For |
+| --- | --- |
+| [Write a module](#write-a-module) | the contract, with a complete example |
+| [Mount it](#mount-it) | a binary that carries your module |
+| [Rules a module keeps](#rules-a-module-keeps) | what the host expects of every module |
+| [Optional parts](#optional-parts) | restore, spends, replay, in-place changes, prechecks, refusals |
+| [Mounted modules](#mounted-modules) | what this binary compiles in |
+
+## Write a module
+
+`modules/example` is a complete module in one file, and
+`integration/example_test.go` runs it through the whole host (submit,
+lookup, restart). Its parts:
+
+| Part | What it is | In the example |
+| --- | --- | --- |
+| a factory | `func(bmodule.Host) (bmodule.Module, error)`: called once at start, and again at a reload that changed a setting the module read | `New` |
+| topic managers | by topic name; `IdentifyAdmissibleOutputs` answers which outputs of a transaction the topic admits and which previous coins it retains | `manager` on `tm_example` |
+| lookup services | by service name; told of every admitted output, asked through `POST /lookup` | `index` as `ls_example` |
+| registration | `module.Register(name, factory)` in `init` | `init` |
 
 ```go
-package bsecret
+package example
 
-import (
-	bmodule "github.com/lightwebinc/bcommon/module"
-	"github.com/lightwebinc/overlay-engine/pkg/module"
-)
+func init() { module.Register("example", module.Adapt(New)) }
 
-func init() { module.Register("bsecret", New) }
-
-func New(h module.Host) (module.Module, error) {
-	return module.Module{
-		Topics:  map[string]bmodule.TopicManager{"tm_bsecret": manager{}},
-		Lookups: map[string]bmodule.LookupService{"ls_bsecret": lookup{store: h.Storage}},
+func New(h bmodule.Host) (bmodule.Module, error) {
+	return bmodule.Module{
+		Topics:  map[string]bmodule.TopicManager{"tm_example": manager{host: h}},
+		Lookups: map[string]bmodule.LookupService{"ls_example": &index{held: map[transaction.Outpoint]bool{}}},
 	}, nil
+}
+
+// The admission rule. The engine has verified the object by SPV first.
+func (m manager) IdentifyAdmissibleOutputs(ctx context.Context, beef *transaction.Beef, txid *chainhash.Hash, previousCoins []uint32) (overlay.AdmittanceInstructions, error) {
+	ai := overlay.AdmittanceInstructions{OutputsToAdmit: []uint32{}, CoinsToRetain: []uint32{}}
+	tx := beef.FindTransactionForSigningByHash(txid)
+	if tx == nil {
+		return ai, nil // not ours: an empty answer, never an error
+	}
+	for i, out := range tx.Outputs {
+		if carrier(*out.LockingScript) {
+			ai.OutputsToAdmit = append(ai.OutputsToAdmit, uint32(i))
+		}
+	}
+	return ai, nil
 }
 ```
 
-A module that needs nothing of the runtime host beyond the contract takes
-a `bmodule.Host` instead and registers through `module.Adapt`. Optional
-members of the TypeScript contract are optional interfaces here, asserted
-by the adapter: `InputIdentifier` (needed inputs), `SpendListener`,
-`RetentionListener` and `Restorer` (an index rebuilt at startup from the
-host's unspent rows on the topics its module manages, run by
-`Mounted.Restore` before the engine serves; a topic no restorer reads, such
-as anytx's load topics, is never read at start, and a module that manages
-no topic is handed every carried topic's rows). A
-lookup service's `AdmissionMode` and `SpendNotificationMode` say which shape
-the adapter hands it; the engine itself always hands Atomic BEEF.
+What the engine does around it, for one `POST /submit`:
 
-The binary imports the package (blank import in `cmd/overlay-engine`) and
-`OVERLAY_MODULES` names it. `module.Mount` refuses a name not compiled in, a
+1. parses the BEEF and verifies it by SPV (scripts, amounts, merkle paths
+   against the header source), then checks the fee floor;
+2. takes the topic's lock (one admission at a time per topic) and calls the
+   topic's manager;
+3. stores the BEEF and a row per admitted output, marks spent the rows the
+   transaction spends;
+4. tells every lookup service of every admitted output
+   (`OutputAdmittedByTopic`) and, where it listens, of every spend.
+
+A lookup service chooses the shape it is told in: `AdmissionMode`
+(`AdmitLockingScript`: outpoint, satoshis, script; or `AdmitWholeTx`: the
+Atomic BEEF) and `SpendNotificationMode` (`SpendNone`, `SpendTxid`,
+`SpendScript`, `SpendWholeTx`). It answers a question with a freeform
+result (its own JSON) or an output list, to which the engine attaches each
+output's BEEF. A service that keeps no index of its own can answer from the
+engine's storage instead (`module.Host.Storage`; `modules/anytx` does).
+
+A module that needs more of the host than the contract's log and metrics
+takes a `module.Host` in its factory and registers without `Adapt`:
+
+| `module.Host` | Use |
+| --- | --- |
+| `Env()` | the module's settings (environment, and `OVERLAY_ENV_FILE` at a reload). Read them in the factory: a reload keeps a module whose reads are unchanged |
+| `CarriedTopics()` | the host's topic list, for a module whose topics follow it |
+| `Storage` | the engine's storage |
+| `Go(fn)` | background work that ends with the host |
+| `TakeChanges(keys, changer)` | settings the module can change in place at a reload |
+| `Contract()` | the `bmodule.Host` (log, metrics) to hand an application's own factory |
+
+## Mount it
+
+A module is compiled in: the binary imports its package for the `init`, and
+`OVERLAY_MODULES` names which registered modules a host mounts. To run your
+own module, build a binary that imports it: one more blank import in
+`cmd/overlay-engine/main.go`.
+
+```go
+import (
+	_ "github.com/lightwebinc/overlay-engine/modules/anytx"
+	_ "example.org/you/yourmodule"
+)
+```
+
+```sh
+OVERLAY_MODULES=anytx,yourmodule OVERLAY_TOPICS=tm_demo,tm_yours OVERLAY_ANYTX_TOPICS=tm_demo ...
+```
+
+The module itself can live in any repository: it needs only bcommon's
+`module` and, to register, this repository's `pkg/module`. The host is
+under `internal/`, which Go lets only this module import, so today a binary
+that mounts your module is a fork of this repository with that one line
+added. There is no importable host package yet.
+
+`module.Mount` refuses, at start and at a reload: a name not compiled in, a
 topic the host does not carry, a topic or lookup name claimed twice, and a
-carried topic no module manages.
+carried topic no module manages. `anytx` manages every carried topic unless
+`OVERLAY_ANYTX_TOPICS` names its own, so a host that mounts another module
+beside it sets that.
 
-Rules a module keeps:
+## Rules a module keeps
 
 - Never return an error for an object that is merely not yours: an empty
   admission is the answer. An error fails the whole submission and counts in
   `overlay_go_topic_failures_total`.
-- Metrics use the module's own prefix on `Host.Registerer`, never `overlay_go_`.
-- Background work (a terms route, a retention or drop tick) starts with
+- **A refusal** is an error a topic manager returns that implements
+  `module.Refusal` (`Refused() bool` true): `/submit` answers it 400 and
+  counts it `refused`. Any other error a manager returns is answered 500, a
+  fault of the host.
+- Metrics use the module's own prefix (through `Host.Metrics()` or
+  `Host.Registerer`), never `overlay_go_`.
+- Background work (a route of its own, a retention tick) starts with
   `Host.Go`: its context ends when the host closes, and the host waits for
   it (at most 10 s) before it closes the store, so no tick reaches a closed
   index.
@@ -61,112 +141,122 @@ Rules a module keeps:
   a state file written to a temporary name and renamed): a checkpoint takes
   each file's length at the instant of the index and copies that many
   bytes, which is exact only for such files, and `store restore` puts the
-  directory back with the index (storage.md, "Backup and restore"). Every
-  module mounted today keeps the rule; a module that rewrote a file in place
-  would need a hook of its own first.
-- The engine runs its ordinary path over `pkg/store` (ruling R-h), so every
-  admitted output reaches `OutputAdmittedByTopic` as Atomic BEEF, and a
-  `Restorer` is handed the unspent rows of its module's topics before the
-  engine serves (the outbox note of go-engine-migration.md §13 belonged to
-  the MongoDB skeleton). Anything else it needs at restore (a spent funding
-  output, another topic's row) it reads through the seam's `FindOutput`.
-- A module whose index is costly to restore can take a change of some of
-  its settings in place on a reload. Its factory calls
-  `module.Host.TakeChanges(keys, changer)`:
-
-  | Part | What it does |
-  | --- | --- |
-  | `keys` | The settings it can change in place; a change to any other setting builds the module afresh |
-  | the changer | Turns the new settings into a `module.Change`, or returns nil to be built afresh, or an error to refuse the reload. It must not change the module |
-  | `Change.Module` | The module under the new settings, merged as a build is. The engine reads only the module's topics and lookup names from it |
-  | `Change.Topics` | The topics the change adds. Each must be managed by `Change.Module` and not by the module as it runs; otherwise the engine builds the module afresh, so it never hands a module rows it already holds |
-  | `Change.Apply` | Is handed the unspent rows of `Change.Topics`, and forgets on its own what it held for the topics `Change.Module` no longer manages: the engine names no removed topic |
-
-  The engine keeps the module's background work and in-memory index. A
-  failed `Apply`, or a next layer that fails to build after it ran, builds
-  the module afresh.
-
-  Admissions are held from before the rows are read until `Apply` returns,
-  so no admission reaches the module meanwhile. Everything else runs
-  concurrently with `Apply`, and the module must make its change safe
-  against it:
-
-  - lookups, which the previous layer goes on answering;
-  - a topic manager's `Precheck`, which the pipeline runs before the
-    hold's gate;
-  - the module's own background work.
-
-  The `inplace` module in `integration/inplace_test.go` is the reference:
-  its changer compares with what the last `Apply` made the module and
-  changes nothing itself.
-- An object catch-up brings from a peer ([catch-up.md](catch-up.md)) takes
-  the same path: the manager sees it as a submission (the bytes in
-  `Submission(ctx)` are the transaction with the ancestry SPV needs, as
-  catch-up assembled it, not the peer's original wire form) and the lookup
-  service is notified as for any admission. An application whose topics
-  must never be synchronized unordered (a chain joined by replay) is listed
-  in `internal/catchup` `replayOnly` by topic prefix, with its spec rule;
-  GASP then neither pulls nor serves its topics.
-- Such an application repairs them by ordered replay instead (ruling R-o,
-  [catch-up.md](catch-up.md), "Ordered replay"): its lookup service is a
-  `bcommon/module.Replayer` (Go only, no TypeScript twin), which
-  `module.Mount` finds on the module that manages a replay-only topic
-  (`Mounted.Replayers`). Each round it is called with the peer's lookup
-  service (`Ask`, POST `/lookup`) and the host's own record of what the
-  topic applied (`Applied`), and answers objects to submit, in order, each
-  token in the BEEF of the token and its parent, bounded per call and
-  resumed by a cursor; `bcommon/replay` is the walk it is built on. bsecret,
-  bstore, borg and bchat implement it; bweb and bdns are replay-only without one
-  (its records arrive through interest), so its topics are not repaired.
-- **A refusal** is an error a topic manager returns that implements
-  `module.Refusal` (`Refused() bool` true): `/submit` answers it 400 and
-  counts it `refused`. Any other error a manager returns is answered 500, a
-  fault of the host.
+  directory back with the index ([storage.md](storage.md), "Backup and
+  restore"). Every module mounted here keeps the rule; a module that
+  rewrote a file in place would need a hook of its own first.
+- Every admitted output reaches `OutputAdmittedByTopic` as Atomic BEEF (the
+  adapter reshapes it to the mode the service asked for).
 - A manager that decides on the wire form reads the submission's bytes as
   they arrived from `bcommon/module.Submission(ctx)`; the pipeline puts them
   there, because the engine hands a manager a parsed BEEF merged with what
   the host already holds.
-- A manager whose verdict reads nothing the topic holds but the previous
-  coins may also have `Precheck(ctx) context.Context` (`pkg/module`
-  `Prechecker`, found by `module.Mount` without the module importing this
-  package): the pipeline calls it with the submission's context after SPV
-  and before it takes the topic's lock, and the context it returns reaches
-  `IdentifyAdmissibleOutputs` under the lock, where the manager finishes the
-  verdict with the previous coins. The rules' work leaves the lock's hold.
-  It must count, log and store nothing (a duplicate is prechecked but never
-  shown to the manager). bstore's records manager has it.
-- A service that hydrates its own answer and must carry an output's context
-  (bsecret's inclusion paths) answers an output-list whose `Result` is a
-  `[]bcommon/module.HydratedOutput`; the HTTP surface renders `context` from
-  it, as the TypeScript engine renders a formula's context.
-- The restore seam's storage also deletes (`DeleteOutput`), forgets that a
-  topic applied a transaction (`DeleteAppliedTransaction`, so a dropped
-  object offered again is decided afresh) and says whether it did
-  (`DoesAppliedTransactionExist`, so a drop decided while the engine admits
-  the object waits for the engine's record), for a service that drops what
-  it indexed (bsecret's rows, bstore's retention and retractions); a service
-  asserts for each.
+- An object catch-up brings from a peer ([catch-up.md](catch-up.md)) takes
+  the same path: the manager sees it as a submission (the bytes in
+  `Submission(ctx)` are the transaction with the ancestry SPV needs, as
+  catch-up assembled it, not the peer's original wire form) and the lookup
+  service is notified as for any admission.
+
+## Optional parts
+
+Each is an optional interface the adapter or `module.Mount` finds by
+assertion; a module leaves out what it does not need.
+
+| Interface | On | What it adds |
+| --- | --- | --- |
+| `bmodule.InputIdentifier` | topic manager | names inputs the host must fetch before admission |
+| `bmodule.SpendListener` | lookup service | told of spends, in its `SpendNotificationMode` |
+| `bmodule.RetentionListener` | lookup service | told when a topic no longer retains an output's history |
+| `bmodule.Restorer` | lookup service | rebuilds an in-memory index at start from the host's unspent rows |
+| `bmodule.Replayer` | lookup service | repairs a replay-only topic from a peer, in order |
+| `module.Prechecker` | topic manager | does the part of its verdict that needs no lock before the topic's lock |
+| `module.Refusal` | a manager's error | answered 400, not 500 |
+
+**Restore.** `Mounted.Restore` runs before the engine serves and hands each
+restorer the unspent rows of the topics its module manages; a topic no
+restorer reads is never read at start, and a module that manages no topic
+is handed every carried topic's rows. Anything else a restore needs (a
+spent funding output, another topic's row) it reads through the seam's
+`FindOutput`. The seam's storage also deletes (`DeleteOutput`), forgets
+that a topic applied a transaction (`DeleteAppliedTransaction`, so a
+dropped object offered again is decided afresh) and says whether it did
+(`DoesAppliedTransactionExist`), for a service that drops what it indexed;
+a service asserts for each.
+
+**Replay-only topics.** An application whose topics must never be
+synchronized unordered (a chain of tokens, joined by replay) is listed in
+`internal/catchup` `replayOnly` by topic prefix; GASP then neither pulls
+nor serves its topics. Such an application repairs them by ordered replay
+instead ([catch-up.md](catch-up.md), "Ordered replay"): its lookup service
+is a `bcommon/module.Replayer`, which `module.Mount` finds on the module
+that manages a replay-only topic (`Mounted.Replayers`). Each round it is
+called with the peer's lookup service (`Ask`, `POST /lookup`) and the
+host's own record of what the topic applied (`Applied`), and answers
+objects to submit, in order, each token in the BEEF of the token and its
+parent, bounded per call and resumed by a cursor; `bcommon/replay` is the
+walk it is built on. bsecret, bstore and borg implement it; bweb and bdns
+are replay-only without one (their records arrive as published), so their
+topics are not repaired. The list is compiled in: a new replay-only family
+is a change to `internal/catchup/policy.go`.
+
+**A change in place.** A module whose index is costly to restore can take
+a change of some of its settings in place on a reload. Its factory calls
+`module.Host.TakeChanges(keys, changer)`:
+
+| Part | What it does |
+| --- | --- |
+| `keys` | The settings it can change in place; a change to any other setting builds the module afresh |
+| the changer | Turns the new settings into a `module.Change`, or returns nil to be built afresh, or an error to refuse the reload. It must not change the module |
+| `Change.Module` | The module under the new settings, merged as a build is. The engine reads only the module's topics and lookup names from it |
+| `Change.Topics` | The topics the change adds. Each must be managed by `Change.Module` and not by the module as it runs; otherwise the engine builds the module afresh, so it never hands a module rows it already holds |
+| `Change.Apply` | Is handed the unspent rows of `Change.Topics`, and forgets on its own what it held for the topics `Change.Module` no longer manages: the engine names no removed topic |
+
+The engine keeps the module's background work and in-memory index. A
+failed `Apply`, or a next layer that fails to build after it ran, builds
+the module afresh. Admissions are held from before the rows are read until
+`Apply` returns, so no admission reaches the module meanwhile. Everything
+else runs concurrently with `Apply`, and the module must make its change
+safe against it: lookups, which the previous layer goes on answering; a
+topic manager's `Precheck`; the module's own background work. The `inplace`
+module in `integration/inplace_test.go` is the reference: its changer
+compares with what the last `Apply` made the module and changes nothing
+itself.
+
+**Precheck.** A manager whose verdict reads nothing the topic holds but the
+previous coins may also have `Precheck(ctx) context.Context`: the pipeline
+calls it with the submission's context after SPV and before it takes the
+topic's lock, and the context it returns reaches
+`IdentifyAdmissibleOutputs` under the lock, where the manager finishes the
+verdict with the previous coins. It must count, log and store nothing (a
+duplicate is prechecked but never shown to the manager). bstore's records
+manager has it; `integration/precheck_test.go` shows one.
+
+**Context on an output.** A service that hydrates its own answer and must
+carry an output's context answers an output-list whose `Result` is a
+`[]bcommon/module.HydratedOutput`; the HTTP surface renders `context` from
+it.
 
 ## Mounted modules
 
-| Name | Topics | Lookup | Source |
+| Name | Topics | Lookup | Source and settings |
 | --- | --- | --- | --- |
-| `anytx` | every carried topic, or `OVERLAY_ANYTX_TOPICS` | `ls_anytx` | `modules/anytx` (reference, parity oracle) |
-| `bbox` | `tm_bbox_<office>` for each office in `BBOX_OFFICES` | `ls_bbox`, and its terms route on `BBOX_LISTEN` (8290 on a Go host), where `history` is sold | `github.com/lightwebinc/bbox/module`, registered by `modules/bbox`; configured by the same `BBOX_` variables as the TypeScript module (bbox `docs/host.md`), with `BBOX_STATE_DIR` (the outpoint rows, kept for the host's life, and the payment ledger) on the host's local disk, and `BBOX_JOURNAL_SYNC_MS`, its rows journal's group commit window (default 100 ms). GASP carries its topics (no replay-only row in bbox's frozen spec) |
-| `borg` | `tm_borg_<hall>` for each hall in `BORG_HALLS` | `ls_borg`, and its terms route on `BORG_LISTEN` (8291 on a Go host), where `history` is sold; `ls_borg` is also a replayer (ordered replay of the `tm_borg_` topics, [catch-up.md](catch-up.md)) | `github.com/lightwebinc/borg/module`, registered by `modules/borg`; configured by the same `BORG_` variables as the TypeScript module (borg `docs/host.md`), with `BORG_STATE_DIR` (the rows journal, kept for the host's life, and the payment ledger) on the host's local disk, `BORG_JOURNAL_SYNC_MS`, its rows journal's group commit window (default 100 ms), and `BORG_ASSET_URL` (or `BORG_CHAIN`) the chain source a replay reads a chain's first token's parent from |
-| `bchat` | `tm_bchat_<ws>` for each workspace in `BCHAT_WORKSPACES` | `ls_bchat`, and its terms route on `BCHAT_LISTEN` (8293 on a Go host), where `history`, `export`, `chain` and `search` are sold; `ls_bchat` is also a replayer (ordered replay of the `tm_bchat_` topics, [catch-up.md](catch-up.md)) | `github.com/lightwebinc/bchat/module`, registered by `modules/bchat`; configured by the same `BCHAT_` variables as the TypeScript module (bchat `docs/host.md`), with `BCHAT_STATE_DIR` (the rows journal and the admission counter, kept for the host's life, and the payment ledger) on the host's local disk, `BCHAT_JOURNAL_SYNC_MS`, its rows journal's group commit window (default 100 ms), and `BCHAT_ASSET_URL` (or `BCHAT_CHAIN`) the chain source a replay reads a workspace's first token's parent from |
-| `blogs` | `tm_log_<stream>` for each stream in `BLOGS_STREAMS` | `ls_log` (no priced class, so no terms route) | `github.com/lightwebinc/blogs/module`, registered by `modules/blogs`; configured by the same `BLOGS_` variables as the TypeScript module (blogs `docs/host.md`), with `BLOGS_STATE_DIR` (retention only) on the host's local disk |
-| `bsecret` | `tm_bsecret_<crypt>` for each crypt in `BSECRET_CRYPTS` | `ls_bsecret`, and its terms route on `BSECRET_LISTEN` | `github.com/lightwebinc/bsecret/module`, registered by `modules/bsecret`; configured by the same `BSECRET_` variables as the TypeScript module (bsecret `docs/host.md`), with `BSECRET_STATE_DIR` on the host's local disk, and `BSECRET_JOURNAL_SYNC_MS`, its rows journal's group commit window (default 100 ms) |
-| `bstore` | `tm_bstore_<bucket>` for each bucket in `BSTORE_BUCKETS`, and `tm_bstoreblob_<bucket>` where `OVERLAY_TOPICS` names one (refuses everything) | `ls_bstore`, and its terms route on `BSTORE_LISTEN` (8294 on a Go host) | `github.com/lightwebinc/bstore/module`, registered by `modules/bstore`; configured by the same `BSTORE_` variables as the TypeScript module (bstore `docs/host.md`), with `BSTORE_STATE_DIR` on the host's local disk, and `BSTORE_JOURNAL_SYNC_MS`, its rows journal's group commit window (default 100 ms) |
-| `bdns` | `tm_bdns_<z>` for each record set or origin in `BDNS_ZONES` (identifiers, lower-case hex) | `ls_bdns`, through `/lookup` | `github.com/lightwebinc/bdns/module`, registered by `modules/bdns`; proofs checked against `BDNS_HEADERS_URL` (or `OVERLAY_CHAIN_TRACKER_URL` when it is a URL); `BDNS_MAX_BEEF`; a bdns topic is never synchronized (`OVERLAY_SYNC_PEERS` naming one is refused) |
-| `bweb` | `tm_bweb_<site>` for each site in `BWEB_SITES` (site ids, lower-case hex) | `ls_bweb`, through `/lookup` | `github.com/lightwebinc/bweb/module`, registered by `modules/bweb`; proofs checked against `BWEB_HEADERS_URL` (or `OVERLAY_CHAIN_TRACKER_URL` when it is a URL); `BWEB_MAX_BEEF`; a bweb topic is never synchronized (`OVERLAY_SYNC_PEERS` naming one is refused) |
-| `finger` | `tm_finger` | `ls_finger` (no priced class, so no terms route) | `github.com/lightwebinc/bfinger/module`, registered by `modules/finger`; no configuration (a host that mounts it must carry `tm_finger`); its index is in memory, rebuilt from the store at start |
+| `anytx` | every carried topic, or `OVERLAY_ANYTX_TOPICS` | `ls_anytx` | `modules/anytx` (reference) |
+| `bbox` | `tm_bbox_<office>` for each office in `BBOX_OFFICES` | `ls_bbox`, and its terms route on `BBOX_LISTEN`, where `history` is sold | [bbox](https://github.com/lightwebinc/bbox) `module`; `BBOX_` variables (bbox `docs/host.md`), `BBOX_STATE_DIR` (the outpoint rows and the payment ledger) on local disk, `BBOX_JOURNAL_SYNC_MS` (group commit window, default 100 ms). GASP carries its topics |
+| `bdns` | `tm_bdns_<z>` for each record set or origin in `BDNS_ZONES` (identifiers, lower-case hex) | `ls_bdns` | [bdns](https://github.com/lightwebinc/bdns) `module`; proofs checked against `BDNS_HEADERS_URL` (or `OVERLAY_CHAIN_TRACKER_URL` when it is a URL); `BDNS_MAX_BEEF`. Replay-only, no replayer |
+| `blogs` | `tm_log_<stream>` for each stream in `BLOGS_STREAMS` | `ls_log` | [blogs](https://github.com/lightwebinc/blogs) `module`; `BLOGS_` variables (blogs `docs/host.md`), `BLOGS_STATE_DIR` (retention only) on local disk. GASP carries its topics |
+| `borg` | `tm_borg_<hall>` for each hall in `BORG_HALLS` | `ls_borg`, and its terms route on `BORG_LISTEN`, where `history` is sold; a replayer | [borg](https://github.com/lightwebinc/borg) `module`; `BORG_` variables (borg `docs/host.md`), `BORG_STATE_DIR` (the rows journal and the payment ledger) on local disk, `BORG_JOURNAL_SYNC_MS`, and `BORG_ASSET_URL` (or `BORG_CHAIN`), the chain source a replay reads a chain's first token's parent from |
+| `bsecret` | `tm_bsecret_<crypt>` for each crypt in `BSECRET_CRYPTS` | `ls_bsecret`, and its terms route on `BSECRET_LISTEN`; a replayer | [bsecret](https://github.com/lightwebinc/bsecret) `module`; `BSECRET_` variables (bsecret `docs/host.md`), `BSECRET_STATE_DIR` on local disk, `BSECRET_JOURNAL_SYNC_MS` |
+| `bstore` | `tm_bstore_<bucket>` for each bucket in `BSTORE_BUCKETS`, and `tm_bstoreblob_<bucket>` where `OVERLAY_TOPICS` names one (refuses everything) | `ls_bstore`, and its terms route on `BSTORE_LISTEN` (port 8294 by default); a replayer | [bstore](https://github.com/lightwebinc/bstore) `module`; `BSTORE_` variables (bstore `docs/host.md`), `BSTORE_STATE_DIR` on local disk, `BSTORE_JOURNAL_SYNC_MS` |
+| `bweb` | `tm_bweb_<site>` for each site in `BWEB_SITES` (site ids, lower-case hex) | `ls_bweb` | [bweb](https://github.com/lightwebinc/bweb) `module`; proofs checked against `BWEB_HEADERS_URL` (or `OVERLAY_CHAIN_TRACKER_URL` when it is a URL); `BWEB_MAX_BEEF`. Replay-only, no replayer |
+| `finger` | `tm_finger` | `ls_finger` | [bfinger](https://github.com/lightwebinc/bfinger) `module`; no configuration (a host that mounts it must carry `tm_finger`); its index is in memory, rebuilt from the store at start |
 
-`OVERLAY_MODULES=anytx,bbox,bchat,bdns,blogs,borg,bsecret,bstore,bweb,finger` with `OVERLAY_ANYTX_TOPICS`
-naming every carried topic but the `tm_bbox_`, `tm_bchat_`, `tm_bdns_`, `tm_borg_`, `tm_log_`, `tm_bsecret_`, `tm_bstore_`,
-`tm_bstoreblob_` and `tm_bweb_` ones and `tm_finger` mounts all ten. A topic anytx managed before
-(its rows are anytx's admissions) is handed to an application module with
-`overlay-engine store drop-topic` while the engine is stopped, then leveled
-by replay through `/submit` ([storage.md](storage.md)). anytx admits every
-output, so a bstore topic left to
-it would admit anything; a topic two modules claim is refused at mount.
+`OVERLAY_MODULES=anytx,bbox,bdns,blogs,borg,bsecret,bstore,bweb,finger`
+with `OVERLAY_ANYTX_TOPICS` naming every carried topic but the `tm_bbox_`,
+`tm_bdns_`, `tm_borg_`, `tm_log_`, `tm_bsecret_`, `tm_bstore_`,
+`tm_bstoreblob_` and `tm_bweb_` ones and `tm_finger` mounts all nine.
+
+A topic anytx managed before (its rows are anytx's admissions) is handed to
+an application module with `overlay-engine store drop-topic` while the
+engine is stopped, then leveled by replay through `/submit`
+([storage.md](storage.md)). anytx admits every output, so an application's
+topic left to it would admit anything; a topic two modules claim is refused
+at mount.

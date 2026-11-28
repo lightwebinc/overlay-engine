@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    # main only: a branch that has a pull request is already covered by the
+    # pull_request run.
     branches: [main]
   pull_request:
 
@@ -13,17 +15,27 @@ permissions:
   contents: read
 
 jobs:
+  # Formatting, vet, go.mod tidy, tests under -race (the integration tests
+  # included: they are file-backed and need no daemon), the build, and
+  # LICENSE-THIRD-PARTY against what the binary links.
   go:
     uses: lightwebinc/ci/.github/workflows/go-host.yml@5e3a118fc997d254cbc49b9bf14c4fd3ec3974d0 # v0.7.2
     with:
-      # Private repository: the self-hosted pool on lax.
-      runs-on: '["self-hosted", "lax"]'
       gofmt: true
       tidy-check: true
       licences-check: true
-      # Private module repositories this build fetches, read through a
-      # per-job token of the read-only CI App (README "Private modules").
-      private-modules: bchat
-    secrets:
-      private-modules-app-id: ${{ secrets.INFRA_APP_ID }}
-      private-modules-app-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
+
+  # QUICKSTART.md, run end to end: a stand-in chain, the engine with the
+  # bdns module, a zone's topics asked for on demand, the zone published,
+  # read back and proven, and a restart.
+  quickstart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      - name: quickstart
+        run: make quickstart-check

@@ -32,7 +32,7 @@ at and the chain height at removal (both for retention). Plus the applied
 markers `(txid, topic)` with the time each was written (from v0.12.0; the
 anytx retention reads it), GASP interactions, and a scope record (network
 and genesis hash). **An index created for another genesis refuses to open**: a
-lab genesis reset means a fresh store, never a mixed one.
+chain started again from a new genesis means a fresh store, never a mixed one.
 
 Blobs: `<root>/ab/cd/<txid>.beef`, the txid in display hex, Atomic BEEF of
 the transaction, written to a temporary name in the same directory and
@@ -47,23 +47,23 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
 - Pebble: the write-ahead log is synced every `OVERLAY_STORE_WAL_SYNC_MS`
   (default 100 ms; 0 syncs every batch). A process crash loses nothing (the
   page cache survives); a power loss loses at most the window. That loss is
-  recovered by catch-up from the peer hosts (GASP, ruling R-j;
+  recovered by catch-up from the peer hosts (GASP;
   [catch-up.md](catch-up.md)): the restarted host pulls once at start and
   every `OVERLAY_GASP_INTERVAL_SECONDS` after, so an object lost in the
   window is back within one interval of the restart. Not on the replay-only
-  topics (bsecret, bstore, borg, bchat), whose applications forbid an
+  topics (bsecret, bstore, borg), whose applications forbid an
   unordered sync: there the module's ordered replay brings it back on the
   same schedule (each token with its parent; [catch-up.md](catch-up.md)). The
   WAL is one log, so a pull's cursor written after an admission is never kept
   when the admission is lost. The edge's retry cache repairs multicast loss
-  before delivery, not after it. On this hardware an fsync is about 1.5 ms, so
+  before delivery, not after it. On a consumer NVMe an fsync is about 1.5 ms, so
   syncing every batch caps one writer near 600 admissions/s.
 - SQLite: WAL with `synchronous=NORMAL`: durable at commit to the OS, fsync at
   checkpoint; the same bound.
 - Blobs: `OVERLAY_STORE_BLOB_FSYNC=true` fsyncs each file before its rename
   (the same 1.5 ms); off by default under the same reasoning.
-- Module state: the modules' rows journals (bstore's, bsecret's, bbox's,
-  borg's and bchat's, each in its `<MODULE>_STATE_DIR`) keep the same bound.
+- Module state: the modules' rows journals (bstore's, bsecret's, bbox's
+  and borg's, each in its `<MODULE>_STATE_DIR`) keep the same bound.
   Each line is written before the
   admission completes and the lines of a window are fsynced together by a
   timer, off the lookup service's lock (`<MODULE>_JOURNAL_SYNC_MS`,
@@ -79,19 +79,18 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
 ## Packed blobs (design, not built)
 
 One file per transaction is now the largest storage cost on the admission
-path and on disk. Measured (lane L11, 2026-10-24, overlay-engine v0.10.0,
-lab-3 scratch engine and lab-2..4): the `payload` stage, `fileBlobs.Put`
+path and on disk. Measured (overlay-engine v0.10.0, three hosts): the `payload` stage, `fileBlobs.Put`
 (create a temporary file, write, chmod, rename into a two-level shard
 directory), is 0.10 to 0.13 ms of the 0.38 to 0.46 ms an anytx object costs
 the engine once the scripts are the bridge's, a quarter of it; on disk the
-lab hosts hold 1.0 to 1.3 million blob files in 4.1 to 5.4 GB, about 4 KB a
+hosts held 1.0 to 1.3 million blob files in 4.1 to 5.4 GB, about 4 KB a
 blob for 1.1 to 2.3 KB of bytes (a block per file plus the 65,536 shard
-directories). Retention is off in the lab, so blobs of transactions whose
+directories). With retention off, blobs of transactions whose
 rows were dropped (step-load residue, dropped topics) stay for good.
 
 The design that removes both, behind the same `Blobs` interface and a new
 URL scheme (`pack:///dir`), so a host switches by configuration and the
-file store stays the default until it has run on the lab:
+file store stays the default until the pack has run in service:
 
 - **Segments.** Blobs are appended to the active segment file
   (`dir/segments/<seq>.seg`, rotated at 256 MiB), each record a small header
@@ -144,10 +143,10 @@ admission may have given it a fresh unspent row since the listing). Metrics:
 
 ## Retention of anytx topics
 
-Topics the reference module `anytx` manages (the lab's load topics
+Topics the reference module `anytx` manages (load-test topics, by default
 `tm_lab_*`) have no application to drop what nobody needs any more, so the
-engine does what the TypeScript host's lab prune does (`overlay-lab-prune`,
-24 hours): what such a topic admitted longer ago than it keeps goes.
+engine prunes them by age: what such a topic admitted longer ago than it
+keeps (24 hours by default) goes.
 
 | Variable | Default | |
 | --- | --- | --- |
@@ -170,8 +169,8 @@ in one index batch under its lock (the admission path waits at most for
 that batch), the index synced before the batch's blobs are unlinked (a power
 loss never leaves a row without its blob), each blob checked again under its
 lock (an admission that wrote it again keeps it); between batches the pass
-rests as long as the batch took (at most a second). On the lab (v0.12.0,
-2026-10-24) a pass over 219,294 rows of 217,794 transactions took 37 s per
+rests as long as the batch took (at most a second). Measured
+(v0.12.0): a pass over 219,294 rows of 217,794 transactions took 37 s per
 host, rests included.
 
 Catch-up never pulls back what the retention dropped: a peer's output older
@@ -215,7 +214,7 @@ checkpoint runs. Between batches gc rests as long as the batch took (at
 most a second). Online
 was chosen over offline because the checks it needs are the ones the
 retention passes already take, and a stopped engine is an outage of its
-host. `drop-topic` leaves its blobs to gc. On the lab (v0.12.0, 2026-10-24,
+host. `drop-topic` leaves its blobs to gc. Measured (v0.12.0,
 the residue of dropped load-test buckets and topics): 0.94 to 1.29 million
 `dropped` transactions per host, 1.7 to 2.5 GB of BEEF, removed in 136 to
 187 s, rests included; a dry run 19 to 30 s. With the anytx retention's
@@ -228,8 +227,7 @@ A proof arriving through `HandleNewMerkleProof` rewrites the blob and records
 the root and coordinates on the transaction's rows; the host's reconciler
 re-reads the last `OVERLAY_RECONCILE_DEPTH` heights from the bridge's header
 store on every new tip and calls `ReconcileMerkleRoot`, which marks rows at
-that height validated (root matches) or invalidated (root differs). Unlike
-the MongoDB store, these states now change.
+that height validated (root matches) or invalidated (root differs).
 
 ## Backup and restore
 
@@ -256,21 +254,21 @@ by a rename (bcommon's journals and ledgers and every module's state file
 are), so an inode's first bytes never change. Pebble flushes its memory
 to its files first, so its copy in the pause is links, a short log and a
 few fsyncs (SQLite's `VACUUM INTO` copies the whole index in the pause).
-On the lab (v0.12.0, 2026-10-24; Pebble indexes of 149 to 192 MB, three
+Measured (v0.12.0; Pebble indexes of 149 to 192 MB, three
 module state directories of two files each) the pause was 13 to 17 ms at
-idle. Under load (a scratch engine on lab-4 seeded with its 183 MB index,
+idle. Under load (a scratch engine seeded with a 183 MB index,
 a checkpoint every 10 s): 15 to 17 ms at 500 admissions/s and 16 to 20 ms
 at 1,000/s; over 90,000 admissions 0.07% waited 10 to 25 ms at the door and
 none longer, and the client's p99 stayed 1.5 ms. After a 540,000-object step-load,
-with the index's compactions running: 77 ms on lab-2 a minute after it, 67
-ms on lab-3 seven minutes after (the pause's fsyncs share the disk). The pause's links are made in `.checkpoint-staging` beside the
+with the index's compactions running: 77 ms on one host a minute after it, 67
+ms on another seven minutes after (the pause's fsyncs share the disk). The pause's links are made in `.checkpoint-staging` beside the
 index (on the index's own mount: a link never crosses a mount, and a
 systemd unit's `ReadWritePaths` mounts each of its paths apart), then moved
 into the checkpoint after the pause, or copied when the backup directory is
 another mount. For the same reason a blob snapshot into another mount is a
 copy, about as many bytes as the blob store, each day: keep the backup
-directory inside the store's mount (the lab role keeps it under the data
-directory, `/scratch/overlay-engine/backups`, since 2026-10-24) and the
+directory inside the store's mount (for example under the data
+directory, `/scratch/overlay-engine/backups`) and the
 tables and blobs are hard links.
 No blob is deleted from the start of a checkpoint to its end (retention,
 the anytx prune and gc wait), so its blob snapshot holds every blob its
@@ -286,8 +284,8 @@ not overlap each other, the store or the backup directory.
 
 - Running engine: `overlay-engine store checkpoint -engine http://127.0.0.1:8280 <name> [-no-blobs]`
   asks the engine (`POST /admin/checkpoint`, loopback callers only) to write
-  `OVERLAY_STORE_BACKUP_DIR/<name>` and prints the pause. The lab role runs
-  this from a daily timer and keeps the last two.
+  `OVERLAY_STORE_BACKUP_DIR/<name>` and prints the pause. A daily
+  timer that keeps the last two is a reasonable schedule.
 - Stopped engine: `overlay-engine store checkpoint <dir> [-no-blobs]` opens
   the store directly (the state directories from the environment).
 - **Restore** (engine stopped): `overlay-engine store restore <dir> -yes`,

@@ -20,7 +20,7 @@ import (
 // sees a whole blob or none. With fsync on, the file is synced before the
 // rename (about 1.5 ms on a consumer NVMe); off, a process crash loses
 // nothing (the page cache survives) and a power loss is bounded by the
-// kernel's writeback window, recovered from the plane (R-j).
+// kernel's writeback window, recovered from the plane.
 type fileBlobs struct {
 	root  string
 	fsync bool

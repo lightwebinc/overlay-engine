@@ -6,7 +6,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// runtimeCollector is R3's Go side: where the process's CPU goes, read from
+// runtimeCollector is the Go side of CPU attribution: where the process's CPU goes, read from
 // runtime/metrics at scrape time. The CPU classes are the runtime's own
 // estimates (refreshed at each GC), so read them as a split of
 // overlay_go_process_cpu_seconds_total, which is the kernel's figure.
@@ -39,10 +39,10 @@ func newRuntimeCollector() *runtimeCollector {
 		return prometheus.NewDesc(Namespace+"_"+name, help, labels, nil)
 	}
 	return &runtimeCollector{
-		cpu:        n("cpu_seconds_total", "R3: CPU time by Go runtime class (user = application code, gc, scavenge, idle, total).", "class"),
-		goroutines: n("goroutines", "R3: live goroutines."),
-		gcCycles:   n("gc_cycles_total", "R3: completed GC cycles."),
-		heapLive:   n("heap_live_bytes", "R3: heap bytes marked live by the last GC."),
+		cpu:        n("cpu_seconds_total", "CPU time by Go runtime class (user = application code, gc, scavenge, idle, total).", "class"),
+		goroutines: n("goroutines", "Live goroutines."),
+		gcCycles:   n("gc_cycles_total", "Completed GC cycles."),
+		heapLive:   n("heap_live_bytes", "Heap bytes marked live by the last GC."),
 		gomaxprocs: n("gomaxprocs", "GOMAXPROCS: the CPUs Go code may use at once."),
 	}
 }

@@ -1,5 +1,5 @@
 // Package httpapi is the host's HTTP surface, path for path and shape for
-// shape with the TypeScript host it replaces (overlay-blueprints src/http.ts):
+// shape with the TypeScript reference host (overlay-blueprints src/http.ts):
 //
 //	POST /submit   BRC-22: body = BEEF bytes, header x-topics (and the bridge's
 //	               SPV marker, internal/bridgetrust); answers the BARE STEAK map

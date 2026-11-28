@@ -49,7 +49,7 @@ type GateOptions struct {
 // this host's bridge is under pressure: it shed a delivery since the last
 // read, or its engine queue is at least Fill full. Catch-up and the lane
 // take the same per-topic lock, so a catch-up admission during a shed burst
-// slows the live admissions and sheds more (the overload collapse lane L15
+// slows the live admissions and sheds more (an overload collapse, as
 // measured). The gate fails open: an unreadable bridge holds nothing.
 type Gate struct {
 	o GateOptions
