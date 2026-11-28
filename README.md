@@ -119,7 +119,9 @@ Topics, lookup services and settings of each: [docs/modules.md](docs/modules.md)
 `init`; a binary mounts the modules it imports. `modules/example` is a
 complete one (a topic manager, a lookup service, a restore), run end to end
 by `integration/example_test.go`. [docs/modules.md](docs/modules.md) walks
-through it and through building a binary that mounts yours.
+through it. A binary that mounts yours is, today, a fork with one more
+import in `cmd/overlay-engine/main.go`: the host is not an importable
+package yet.
 
 ## Limits
 
