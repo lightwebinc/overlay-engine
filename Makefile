@@ -7,7 +7,7 @@ LDFLAGS  := -s -w -X main.Version=$(VERSION)
 # modules from go.mod exactly as CI does.
 export GOWORK = off
 
-.PHONY: all build test race verify vet fmt fmt-check tidy-check licences licences-update integration clean help ci
+.PHONY: all build test race verify vet fmt fmt-check tidy-check licences licences-update integration quickstart-check clean help ci
 
 all: build
 
@@ -22,6 +22,9 @@ race:                  ## unit tests under -race
 
 integration:           ## the whole host end to end (file-backed store, stand-in header API)
 	go test -race -count=1 -v ./integration/
+
+quickstart-check: build   ## QUICKSTART.md, run end to end and checked
+	scripts/quickstart.sh
 
 verify: fmt-check vet tidy-check race licences   ## what CI runs
 
