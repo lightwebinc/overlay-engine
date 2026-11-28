@@ -1,7 +1,10 @@
 # Configuration
 
-All configuration is environment variables, read at start. Names match the
-TypeScript host's (`OVERLAY_*`) where the meaning is the same. A malformed
+All configuration is environment variables, read at start. Names match
+those of the TypeScript reference host,
+[overlay-blueprints](https://github.com/lightwebinc/overlay-blueprints)
+(`OVERLAY_*`), where the meaning is the same; "the TypeScript host" in
+these documents is that one. A malformed
 value stops the host with exit status 2 before the port opens. The topic
 settings can be read again without a restart ([Reload](#reload)).
 

@@ -17,7 +17,7 @@ and for the header source.
 | 7 | Read the engine's own count of what it admitted |
 | 8 | Restart the engine: the store, the ask and the zone are kept |
 
-You need [Go](https://go.dev/dl/) 1.27 or later, `curl` and this
+You need [Go](https://go.dev/dl/) 1.27.4 or later, `curl` and this
 repository. The application is [bdns](https://github.com/lightwebinc/bdns)
 (DNS zones as chains of tokens), one of the modules this binary mounts;
 its command and its stand-in chain are installed from its release.
@@ -112,8 +112,8 @@ curl -s -X POST http://127.0.0.1:8280/admin/topics -H 'content-type: application
 bdns confirm
 ```
 
-The answer comes once the engine serves the topics (`"rebuilt":["bdns"]`):
-no restart, and admissions on other topics were not interrupted.
+The answer comes once the engine serves the topics (`"rebuilt":["bdns"]`,
+and `held_ms`, how long admissions waited for the reload), with no restart.
 `confirm` sends the kept state again, and the engine admits it. An ask has
 a lifetime (`ttl_seconds`); a permanent zone goes in the engine's
 configuration instead (`OVERLAY_TOPICS` and `BDNS_ZONES`,
