@@ -3,7 +3,7 @@
 Every family of the host is `overlay_go_*`, on `GET /metrics` of the HTTP
 port; a mounted module's own families (`bstore_*`, `bbox_*` ...) are served
 there too, under its own prefix ([modules.md](modules.md)) and documented with
-its application. Labelled
+its application. Labeled
 series with a bounded label set exist at zero from start.
 
 ## Per-stage admission time

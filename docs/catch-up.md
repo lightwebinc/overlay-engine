@@ -8,7 +8,7 @@ Catch-up brings back what this host lacks from its peers, so
 **an object missing here is back within one `OVERLAY_GASP_INTERVAL_SECONDS`**
 (60 s by default; sooner after a shed burst with `OVERLAY_GASP_SHED_URL`,
 which also holds catch-up while the bridge sheds: "The hold"),
-on every topic it carries, in one of two ways by topic:
+on every topic it carries but bweb's and bdns's, in one of two ways by topic:
 
 | Topics | How | Section |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ on every topic it carries, in one of two ways by topic:
 Propagation stays on the plane: catch-up only repairs.
 
 Code: `internal/catchup`. Variables: [configuration.md](configuration.md).
-Metrics: [metrics.md](metrics.md), "Catch-up".
+Metrics: [metrics.md](metrics.md), "Catch-up (GASP)".
 
 ## A pull
 

@@ -51,9 +51,10 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
   [catch-up.md](catch-up.md)): the restarted host pulls once at start and
   every `OVERLAY_GASP_INTERVAL_SECONDS` after, so an object lost in the
   window is back within one interval of the restart. Not on the replay-only
-  topics (bsecret, bstore, borg), whose applications forbid an
-  unordered sync: there the module's ordered replay brings it back on the
-  same schedule (each token with its parent; [catch-up.md](catch-up.md)). The
+  topics, whose applications forbid an unordered sync: on bsecret's, bstore's
+  and borg's the module's ordered replay brings it back on the same schedule
+  (each token with its parent; [catch-up.md](catch-up.md)); bweb's and bdns's
+  have no replayer yet and are not repaired. The
   WAL is one log, so a pull's cursor written after an admission is never kept
   when the admission is lost. The edge's retry cache repairs multicast loss
   before delivery, not after it. On a consumer NVMe an fsync is about 1.5 ms, so
@@ -300,7 +301,8 @@ not overlap each other, the store or the backup directory.
   continues the checkpoint's, so a restore never forgets a payment; one
   that does not is left in the moved-aside directory with a warning. Start
   the engine: catch-up brings what the peers admitted since (the cursors are
-  the checkpoint's), ordered replay the chain applications' topics. Remove
+  the checkpoint's), ordered replay the chain applications' topics whose
+  module is a replayer. Remove
   the moved-aside copies once it serves. A checkpoint written before
   v0.12.0 has no manifest and no state: restore puts back the index and the
   blobs and says so.

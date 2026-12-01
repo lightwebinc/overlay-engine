@@ -160,7 +160,7 @@ bdns module rebuilds its index from the store's rows at start.
 ## Clean up
 
 ```sh
-kill %1 %3
+kill %1 %2
 cd / && rm -r /tmp/engine-quickstart
 ```
 

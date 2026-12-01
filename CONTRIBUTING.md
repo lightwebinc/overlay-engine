@@ -6,5 +6,6 @@ project: see
 in bsv-multicast. Report vulnerabilities privately, as
 [SECURITY.md](SECURITY.md) describes.
 
-`make verify` is what CI runs; `make integration` runs the whole host end to
-end against a file-backed store and needs no other service.
+`make verify` and `make quickstart-check` are what CI runs; `make integration`
+runs the whole host end to end against a file-backed store and needs no other
+service.
