@@ -161,14 +161,14 @@ longer allow when it starts are left out and logged.
 | `GET /admin/topics` | 200 | From loopback: `{entries, file}`, the asks [on demand](#topics-on-demand) |
 | `POST /admin/topics` | 200 | From loopback: `{id, settings, ttl_seconds}`; answers `{entry, reload}` once the reload is done; 400 for a setting an ask may not set |
 | `DELETE /admin/topics/{id}` | 200 | From loopback: `{removed, reload}` |
-| `POST /admin/reload` | 200 | From loopback: `{changed, added, removed, modules, restart, held_ms}`; 409 with `{error, result}` when the settings do not load or the next layer did not build (`result.rolled_back`) |
+| `POST /admin/reload` | 200 | From loopback: `{changed, added, removed, modules, rebuilt, in_place, restart, held_ms}`; 409 with `{error, result}` when the settings do not load or the next layer did not build (`result.rolled_back`) |
 | `POST /admin/checkpoint` | 200 | `{"name": "<one path component>", "blobs": true}` from loopback (`blobs` defaults to true): the manifest with its `dir`, written under `OVERLAY_STORE_BACKUP_DIR` (`pause_ms`: admissions held) |
 | | 403 / 400 / 500 | Not loopback / no name or a malformed body / the checkpoint failed (a name that is not one path component included) |
 | `POST /admin/gc` | 200 | `{"dry_run": bool, "rowless": bool}` from loopback: what `store gc` found and removed, per class |
 | `POST /admin/prune` | 200 | `{"dry_run": bool, "keep_hours": n}` from loopback: a pass of the anytx retention now (`keep_hours` above 0 replaces the configured keep for this pass) |
 | | 400 | The retention is off (no topic, or `OVERLAY_ANYTX_KEEP_HOURS` 0), or a bad `keep_hours` |
 | `GET /admin/stats` | 200 | From loopback: the store's counts per topic, transactions, blobs held, applied records; `?files=1` walks the blob files too |
-| `/admin/gc`, `/admin/prune`, `/admin/stats` | 403 / 409 / 500 | Not loopback / a maintenance pass (block retention, the anytx retention, gc) is running: ask again when it ends / it failed (`{"error", "result"}`: what it did before the error) |
+| `/admin/gc`, `/admin/prune`, `/admin/stats` | 403 / 409 / 500 | Not loopback / a maintenance pass (block retention, the anytx retention, gc) is running: ask again when it ends (gc and prune; stats never waits on one) / it failed (`{"error", "result"}`: what it did before the error) |
 | `POST /requestSyncResponse` | 200 | GASP list ([catch-up.md](catch-up.md)): header `x-bsv-topic`, body `{version, since, limit}` (limit 0 or over 10000 is 10000); answers `{UTXOList: [{txid, outputIndex, score}], since}`, the topic's unspent outputs with `score >= since`, in score order |
 | `POST /requestForeignGASPNode` | 200 | GASP node: body `{graphID: "<txid>.<vout>", txid, outputIndex, metadata}`, `x-bsv-topic` optional (the TypeScript client sends none: the first topic holding `graphID` answers); answers `{graphID, rawTx, outputIndex, proof?}`, `rawTx` and `proof` (BRC-74) as hex |
 | | 400 | Malformed body, a topic not carried, a replay-only topic, an output not held |
