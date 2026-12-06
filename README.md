@@ -57,9 +57,8 @@ $ make quickstart-check   # QUICKSTART.md, run end to end and checked
 ```
 
 Go 1.27.4 or later. Linux is the tested platform. There is no container
-image and a release carries no binaries: build from source. Tags up to
-v0.23.0 need a module that is not public, so until the next tag, build from
-`main` and pin its commit.
+image and a release carries no binaries: build from source. Tags before
+v0.24.0 need a module that is not public: build v0.24.0 or later.
 
 ## Run it
 
