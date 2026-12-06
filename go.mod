@@ -4,20 +4,20 @@ go 1.27.4
 
 // go-overlay-services v1.3.10 is the first release with Engine.Verifier, the
 // hook this host sets to its own verifier (internal/host). It requires go-sdk
-// v1.7.8, so this binary builds on that.
+// v1.7.8 or later; this binary builds on v1.7.11.
 
 require (
 	github.com/bsv-blockchain/go-overlay-services v1.3.10
-	github.com/bsv-blockchain/go-sdk v1.7.8
+	github.com/bsv-blockchain/go-sdk v1.7.11
 	github.com/cockroachdb/pebble/v2 v2.1.7
-	github.com/lightwebinc/bbox v0.7.2
-	github.com/lightwebinc/bcommon v0.40.0
-	github.com/lightwebinc/bdns v0.4.2
-	github.com/lightwebinc/bfinger v0.9.2
-	github.com/lightwebinc/blogs v0.7.2
-	github.com/lightwebinc/borg v0.9.0
-	github.com/lightwebinc/bsecret v0.7.2
-	github.com/lightwebinc/bstore v0.40.0
+	github.com/lightwebinc/bbox v0.7.3
+	github.com/lightwebinc/bcommon v0.41.0
+	github.com/lightwebinc/bdns v0.5.0
+	github.com/lightwebinc/bfinger v0.9.3
+	github.com/lightwebinc/blogs v0.7.3
+	github.com/lightwebinc/borg v0.9.1
+	github.com/lightwebinc/bsecret v0.7.3
+	github.com/lightwebinc/bstore v0.41.0
 	github.com/lightwebinc/bweb v0.10.1
 	github.com/lightwebinc/overlay-bridge v0.18.2
 	github.com/prometheus/client_golang v1.25.0
@@ -48,7 +48,7 @@ require (
 	github.com/kylelemons/godebug v1.1.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/minio/minlz v1.0.1-0.20250507153514-87eb42fe8882 // indirect
-	github.com/mrz1836/go-whatsonchain v1.3.1 // indirect
+	github.com/mrz1836/go-whatsonchain v1.4.0 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect

@@ -3173,7 +3173,7 @@ The npm @bsv packages are under the Open BSV License Version 6, whose
 attribution is "© BSV Association" without the comma.
 
 go-sdk is under the Apache License 2.0 from v1.7.5; bbox builds on
-v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
+v1.7.11. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
 do not apply from v1.7.5.
 
@@ -3570,7 +3570,7 @@ The list is every module reachable from this library's packages; a binary
 that imports only some of those packages may link fewer.
 
 go-sdk is under the Apache License 2.0 from v1.7.5; this library builds
-on v1.7.8. Versions before v1.7.5 were under the Open BSV License
+on v1.7.11. Versions before v1.7.5 were under the Open BSV License
 Version 5, whose grant was revocable and limited to the BSV Blockchains;
 those terms do not apply from v1.7.5. A reader carrying this notice to a
 repository pinned below v1.7.5 must check which applies there rather than
@@ -4184,7 +4184,7 @@ Version 6, whose attribution is "© BSV Association" and which limits use
 to the BSV Blockchains.
 
 go-sdk is under the Apache License 2.0 from v1.7.5; bfinger builds on
-v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
+v1.7.11. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
 do not apply from v1.7.5. A reader carrying this notice to a repository
 pinned below v1.7.5 must check which applies there rather than assume.
@@ -4563,7 +4563,7 @@ BSV License Version 6, whose attribution is "© BSV Association" and which
 limits use to the BSV Blockchains.
 
 go-sdk is under the Apache License 2.0 from v1.7.5; blogs builds on
-v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
+v1.7.11. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
 do not apply from v1.7.5. A reader carrying this notice to a repository
 pinned below v1.7.5 must check which applies there rather than assume.
@@ -4936,7 +4936,7 @@ others with it, and a statically linked binary contains them whether
 they were asked for directly or not.
 
 go-sdk is under the Apache License 2.0 from v1.7.5; borg builds on
-v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
+v1.7.11. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
 do not apply from v1.7.5.
 
@@ -5327,7 +5327,7 @@ it, and a statically linked binary contains them whether they were asked
 for directly or not.
 
 go-sdk is under the Apache License 2.0 from v1.7.5; bsecret builds on
-v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
+v1.7.11. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
 do not apply from v1.7.5.
 
@@ -5682,7 +5682,7 @@ which inlines bcommon and imports the host's own @bsv/sdk).
 Third-Party Software
 
 go-sdk is under the Apache License 2.0 from v1.7.5; bstore builds on
-v1.7.8. Versions before v1.7.5 were under the Open BSV License Version 5,
+v1.7.11. Versions before v1.7.5 were under the Open BSV License Version 5,
 whose grant was revocable and limited to the BSV Blockchains; those terms
 do not apply from v1.7.5.
 
