@@ -18,7 +18,7 @@ require (
 	github.com/lightwebinc/borg v0.9.1
 	github.com/lightwebinc/bsecret v0.7.3
 	github.com/lightwebinc/bstore v0.41.0
-	github.com/lightwebinc/bweb v0.10.1
+	github.com/lightwebinc/bweb v0.11.0
 	github.com/lightwebinc/overlay-bridge v0.18.2
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.64.0
