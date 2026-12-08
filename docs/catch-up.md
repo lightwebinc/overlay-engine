@@ -8,15 +8,13 @@ Catch-up brings back what this host lacks from its peers, so
 **an object missing here is back within one `OVERLAY_GASP_INTERVAL_SECONDS`**
 (60 s by default; sooner after a shed burst with `OVERLAY_GASP_SHED_URL`,
 which also holds catch-up while the bridge sheds: "The hold"),
-on every topic it carries but bweb's and bdns's, in one of two ways by topic:
+on every topic it carries, in one of two ways by topic:
 
 | Topics | How | Section |
 | --- | --- | --- |
 | every carried topic but those below (blogs, bfinger, bbox, anytx's own topics) | GASP pulls (BRC-88's sync in the shape the shipped engines speak) | "A pull" |
-| `tm_bsecret_*`, `tm_bstore_*`, `tm_borg_*` | ordered replay by the application's module, through its own lookup questions | "Ordered replay" |
+| `tm_bsecret_*`, `tm_bstore_*`, `tm_borg_*`, `tm_bweb_*`, `tm_bdns_*` | ordered replay by the application's module, through its own lookup questions | "Ordered replay" |
 | `tm_bstoreblob_*` | nothing to repair (no host admits a piece) | |
-| `tm_bweb_*` | none: a site's records arrive as published, through interest (bweb spec section 8); bweb has no replayer yet | |
-| `tm_bdns_*` | none: a chain's states arrive as published, through interest (bdns spec section 12); bdns has no replayer yet | |
 
 Propagation stays on the plane: catch-up only repairs.
 
@@ -81,8 +79,8 @@ the module is a replayer:
 | `tm_bsecret_*` | bsecret spec section 11.6 | ordered replay (bsecret's module), and `bsecret fill` |
 | `tm_bstore_*`, `tm_bstoreblob_*` | bstore spec section 12.6 | ordered replay (bstore's module; a blob topic holds nothing), and `bstore fill` |
 | `tm_borg_*` | borg spec section 11.6 | ordered replay (borg's module: the organization's and each group's chain, then the roll's grants, the policy set's records, the wraps of the epochs a host keeps and the sweeps of held carriers), and `borg fill` |
-| `tm_bweb_*` | bweb spec section 8 | none yet: a site's records arrive as published |
-| `tm_bdns_*` | bdns spec section 12 | none yet: a chain's states arrive as published |
+| `tm_bweb_*` | bweb spec section 8 | ordered replay (bweb's module: the site's tokens in chain order, then its open terms, its advertisements and its outcomes), and the publisher's `bweb site publish` |
+| `tm_bdns_*` | bdns spec section 12 | ordered replay (bdns's module: each state's leaves pieces and then its token, in `seq` order, then the live members, then the challenges, findings and host records), and the publisher's `bdns confirm` |
 | `tm_bchat_*` | reserved for the bchat application, whose module this binary does not mount | none here |
 
 ## Ordered replay
@@ -139,6 +137,26 @@ versions; sweeps of held carriers). Neither lengthens a retention floor:
 a record is replayed only while it is dated inside its floor, a dropped
 object whose admission stays recorded is never offered back, and nothing is
 offered on a funding outpoint this host retracted.
+
+bweb (bweb `docs/spec.md`, section 8) walks four phases for a site: its
+tokens (`tokens`), each one this host's topic has not applied answered in
+the BEEF of the token and its parent, after its predecessor; then the open
+terms, the unspent advertisements and the outcomes. A peer that restarted
+lists only the site's unspent token, since its index is rebuilt from the
+unspent rows; the module then asks for each predecessor by its outpoint
+(`token`), which the peer answers from its store, back to a token this host
+holds. bdns (bdns `docs/configuration.md`, "Ordered replay") walks three
+for a chain: the peer's `log` from this host's latest state, each state
+above it answered as the pieces of its leaves object this host lacks
+(`leaves`) and then its token, a mined token in the BEEF of the token and
+its parent and an unmined latest token as the peer stored it; then the live
+members; then the live challenges, findings and host records. For both, the
+parent of a chain's first token is its chain tree, read from the module's
+chain source (`BWEB_ASSET_URL` or `BWEB_CHAIN`; `BDNS_CHAIN`). A host with
+no chain source that holds nothing of a site or a chain is not given the
+first token: bweb still answers the tokens above it, each on the parent the
+peer gave, while bdns stops the chain there, since each state needs the one
+before, and still answers the members and the records.
 
 What ordered replay does not repair: what no free class leads to (a token
 the peer holds unrooted, a sweep of carriers this host never held, a chain

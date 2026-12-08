@@ -200,10 +200,9 @@ called with the peer's lookup service (`Ask`, `POST /lookup`) and the
 host's own record of what the topic applied (`Applied`), and answers
 objects to submit, in order, each token in the BEEF of the token and its
 parent, bounded per call and resumed by a cursor; `bcommon/replay` is the
-walk it is built on. bsecret, bstore and borg implement it; bweb and bdns
-are replay-only without one (their records arrive as published), so their
-topics are not repaired. The list is compiled in: a new replay-only family
-is a change to `internal/catchup/policy.go`.
+walk it is built on. bsecret, bstore, borg, bweb and bdns implement it. The
+list is compiled in: a new replay-only family is a change to
+`internal/catchup/policy.go`.
 
 **A change in place.** A module whose index is costly to restore can take
 a change of some of its settings in place on a reload. Its factory calls
@@ -248,12 +247,12 @@ it.
 | --- | --- | --- | --- |
 | `anytx` | every carried topic, or `OVERLAY_ANYTX_TOPICS` | `ls_anytx` | `modules/anytx` (reference) |
 | `bbox` | `tm_bbox_<office>` for each office in `BBOX_OFFICES` | `ls_bbox`, and its terms route on `BBOX_LISTEN`, where `history` is sold | [bbox](https://github.com/lightwebinc/bbox) `module`; `BBOX_` variables (bbox `docs/host.md`), `BBOX_STATE_DIR` (the outpoint rows and the payment ledger) on local disk, `BBOX_JOURNAL_SYNC_MS` (group commit window, default 100 ms). GASP carries its topics |
-| `bdns` | `tm_bdns_<z>` for each record set or origin in `BDNS_ZONES` (identifiers, lower-case hex) | `ls_bdns` | [bdns](https://github.com/lightwebinc/bdns) `module`; proofs checked against `BDNS_HEADERS_URL` (or `OVERLAY_CHAIN_TRACKER_URL` when it is a URL); `BDNS_MAX_BEEF`. Replay-only, no replayer |
+| `bdns` | `tm_bdns_<z>` for each record set or origin in `BDNS_ZONES` (identifiers, lower-case hex) | `ls_bdns`; a replayer | [bdns](https://github.com/lightwebinc/bdns) `module`; proofs checked against `BDNS_HEADERS_URL` (or `OVERLAY_CHAIN_TRACKER_URL` when it is a URL); `BDNS_MAX_BEEF`; `BDNS_CHAIN` (`woc:main`, `woc:test` or `asset:URL`), the chain view a replay reads a chain's first token's parent from |
 | `blogs` | `tm_log_<stream>` for each stream in `BLOGS_STREAMS` | `ls_log` | [blogs](https://github.com/lightwebinc/blogs) `module`; `BLOGS_` variables (blogs `docs/host.md`), `BLOGS_STATE_DIR` (retention only) on local disk. GASP carries its topics |
 | `borg` | `tm_borg_<hall>` for each hall in `BORG_HALLS` | `ls_borg`, and its terms route on `BORG_LISTEN`, where `history` is sold; a replayer | [borg](https://github.com/lightwebinc/borg) `module`; `BORG_` variables (borg `docs/host.md`), `BORG_STATE_DIR` (the rows journal and the payment ledger) on local disk, `BORG_JOURNAL_SYNC_MS`, and `BORG_ASSET_URL` (or `BORG_CHAIN`), the chain source a replay reads a chain's first token's parent from |
 | `bsecret` | `tm_bsecret_<crypt>` for each crypt in `BSECRET_CRYPTS` | `ls_bsecret`, and its terms route on `BSECRET_LISTEN`; a replayer | [bsecret](https://github.com/lightwebinc/bsecret) `module`; `BSECRET_` variables (bsecret `docs/host.md`), `BSECRET_STATE_DIR` on local disk, `BSECRET_JOURNAL_SYNC_MS` |
 | `bstore` | `tm_bstore_<bucket>` for each bucket in `BSTORE_BUCKETS`, and `tm_bstoreblob_<bucket>` where `OVERLAY_TOPICS` names one (refuses everything) | `ls_bstore`, and its terms route on `BSTORE_LISTEN` (port 8294 by default); a replayer | [bstore](https://github.com/lightwebinc/bstore) `module`; `BSTORE_` variables (bstore `docs/host.md`), `BSTORE_STATE_DIR` on local disk, `BSTORE_JOURNAL_SYNC_MS` |
-| `bweb` | `tm_bweb_<site>` for each site in `BWEB_SITES` (site ids, lower-case hex) | `ls_bweb` | [bweb](https://github.com/lightwebinc/bweb) `module`; proofs checked against `BWEB_HEADERS_URL` (or `OVERLAY_CHAIN_TRACKER_URL` when it is a URL); `BWEB_MAX_BEEF`. Replay-only, no replayer |
+| `bweb` | `tm_bweb_<site>` for each site in `BWEB_SITES` (site ids, lower-case hex) | `ls_bweb`; a replayer | [bweb](https://github.com/lightwebinc/bweb) `module`; proofs checked against `BWEB_HEADERS_URL` (or `OVERLAY_CHAIN_TRACKER_URL` when it is a URL); `BWEB_MAX_BEEF`; `BWEB_ASSET_URL` (or `BWEB_CHAIN` with `BWEB_WOC_KEY`), the chain source a replay reads a site's first token's parent from |
 | `finger` | `tm_finger` | `ls_finger` | [bfinger](https://github.com/lightwebinc/bfinger) `module`; no configuration (a host that mounts it must carry `tm_finger`); its index is in memory, rebuilt from the store at start |
 
 `OVERLAY_MODULES=anytx,bbox,bdns,blogs,borg,bsecret,bstore,bweb,finger`

@@ -132,7 +132,7 @@ package yet.
 | No authentication or TLS | `/submit` and `/lookup` answer any caller; the `/admin` routes answer loopback only; the GASP routes answer an allow list. Put a reverse proxy in front for anything else |
 | Modules are compiled in | Go has no runtime loading worth using here: another module is another binary |
 | Durability window | By default the index syncs every 100 ms: a power loss loses at most that, and catch-up brings it back from peers. `OVERLAY_STORE_WAL_SYNC_MS=0` syncs every batch |
-| Catch-up carries unspent outputs only | No comparison of confirmed history (BASM). A topic whose application forbids unordered sync is repaired only if its module is a replayer; bweb's and bdns's are not yet ([docs/catch-up.md](docs/catch-up.md), "Limits") |
+| Catch-up carries unspent outputs only | No comparison of confirmed history (BASM). A topic whose application forbids unordered sync is repaired by its module's ordered replay ([docs/catch-up.md](docs/catch-up.md), "Ordered replay" and "Limits") |
 | One blob file per transaction | A packed blob store is designed and not built ([docs/storage.md](docs/storage.md)) |
 | The module contract is v0 | bcommon `module` and the modules pin exact versions and move together |
 
