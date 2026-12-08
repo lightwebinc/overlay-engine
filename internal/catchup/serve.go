@@ -16,6 +16,7 @@ import (
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/gasp"
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	bmodule "github.com/lightwebinc/bcommon/module"
 	"github.com/lightwebinc/bcommon/termsroute"
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
@@ -139,7 +140,7 @@ func (s *Server) servable(carried map[string]bool, route, topic string, w http.R
 		s.refuse(w, route, "unknown-topic", http.StatusBadRequest, "this host does not carry: "+topic)
 		return false
 	}
-	if rule, ok := ReplayOnly(topic); ok {
+	if rule, ok := bmodule.ReplayOnly(topic); ok {
 		s.refuse(w, route, "replay-only", http.StatusBadRequest, topic+" is caught up by replay, never by GASP ("+rule+")")
 		return false
 	}
