@@ -12,6 +12,7 @@ package hostrig
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -63,7 +64,8 @@ func (r *Rig) Open() error {
 		return err
 	}
 	if !h.Probe(r.T.Context()) {
-		r.T.Fatal("host not ready")
+		_ = h.Close(context.Background())
+		return errors.New("the host is not ready: its store or its chain tracker does not answer")
 	}
 	r.H, r.Srv = h, httptest.NewServer(h.Handler)
 	return nil

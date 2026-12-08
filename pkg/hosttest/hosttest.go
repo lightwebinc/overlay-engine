@@ -22,13 +22,19 @@
 //
 // A module is named as OVERLAY_MODULES names it, so it is registered first
 // (module.Register, in the init of its package or of the test). The host
-// verifies what it is sent as a deployed host does: a submitted BEEF needs
-// scripts that verify and proofs whose roots the Headers hold.
+// verifies what it is sent: a submitted BEEF needs scripts that verify and
+// proofs whose roots the Headers hold. Two things differ from a deployed
+// host unless the settings say otherwise: a proof is final at any depth
+// (OVERLAY_SPV_FINALITY is ignore), and signatures are checked by the SDK's
+// verifier, not the faster one the binary installs.
 //
 // Settings are the environment a deployed host would have
-// (docs/configuration.md), the modules' own settings included; the process
-// environment is not read, so hosts in one test binary do not share
-// settings. New fills these when the map leaves them out:
+// (docs/configuration.md), the modules' own settings included. The host
+// and a module that reads its settings through the host (module.Host.Env)
+// do not read the process environment, so hosts in one test binary do not
+// share settings; a module that calls os.Getenv itself still does. A key in
+// Settings wins over a default below and over Options.Modules, an empty
+// value too. New fills these when the map leaves them out:
 //
 //	OVERLAY_MODULES                    Options.Modules
 //	OVERLAY_STORE_INDEX                pebble://<Dir>/index
@@ -43,7 +49,11 @@
 //
 // The host answers requests and its modules run their background work. What
 // a deployed host does on a timer (root reconciliation, retention, catch-up
-// rounds from peers) does not run.
+// rounds from peers) does not run, and neither does a reload of its
+// settings: the admin routes that reload or checkpoint do nothing useful.
+//
+// A Host belongs to the test that made it and is used from that test's
+// goroutine. A method called after Stop fails the test.
 package hosttest
 
 import (
@@ -134,7 +144,19 @@ func Start(t testing.TB, o Options) (*Host, error) {
 
 // URL is the host's origin (http://127.0.0.1:port), for a client under
 // test. It changes at a Restart.
-func (h *Host) URL() string { return h.rig.Srv.URL }
+func (h *Host) URL() string {
+	h.rig.T.Helper()
+	h.live()
+	return h.rig.Srv.URL
+}
+
+// live fails the test when the host was stopped.
+func (h *Host) live() {
+	h.rig.T.Helper()
+	if h.rig.Srv == nil {
+		h.rig.T.Fatal("hosttest: the host is stopped")
+	}
+}
 
 // Dir is the temporary directory the host's store is under, for a module
 // setting that names a directory beside it. It is removed when the test
@@ -149,6 +171,7 @@ func (h *Host) Headers() *Headers { return h.headers }
 // restores itself from what the store holds.
 func (h *Host) Restart() {
 	h.rig.T.Helper()
+	h.live()
 	h.rig.Restart()
 }
 
@@ -161,6 +184,7 @@ func (h *Host) Stop() { h.rig.Stop() }
 // status and the body of the answer: 200 and the STEAK, or the refusal.
 func (h *Host) Submit(topics string, beef []byte) (status int, body string) {
 	h.rig.T.Helper()
+	h.live()
 	return h.rig.Submit(topics, beef)
 }
 
@@ -168,6 +192,7 @@ func (h *Host) Submit(topics string, beef []byte) (status int, body string) {
 // question's JSON) and returns the status and the body of the answer.
 func (h *Host) Lookup(service, query string) (status int, body string) {
 	h.rig.T.Helper()
+	h.live()
 	return h.rig.Post("/lookup", "", []byte(`{"service":"`+service+`","query":`+query+`}`))
 }
 
@@ -175,6 +200,7 @@ func (h *Host) Lookup(service, query string) (status int, body string) {
 // ("/metrics", "/listTopicManagers").
 func (h *Host) Get(path string) (status int, body string) {
 	h.rig.T.Helper()
+	h.live()
 	return h.rig.Get(path)
 }
 
@@ -182,6 +208,7 @@ func (h *Host) Get(path string) (status int, body string) {
 // host, for a route Submit and Lookup do not cover.
 func (h *Host) Post(path string, body []byte) (status int, answer string) {
 	h.rig.T.Helper()
+	h.live()
 	return h.rig.Post(path, "", body)
 }
 
