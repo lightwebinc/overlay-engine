@@ -93,26 +93,38 @@ takes a `module.Host` in its factory and registers without `Adapt`:
 ## Mount it
 
 A module is compiled in: the binary imports its package for the `init`, and
-`OVERLAY_MODULES` names which registered modules a host mounts. To run your
-own module, build a binary that imports it: one more blank import in
-`cmd/overlay-engine/main.go`.
+`OVERLAY_MODULES` names which registered modules a host mounts. The host
+itself is a library, `pkg/host`: `cmd/overlay-engine/main.go` is one call of
+`host.Main` and the imports of the modules this repository carries. To run
+your own module, build a binary that imports it:
 
 ```go
+package main
+
 import (
+	"os"
+
+	"github.com/lightwebinc/overlay-engine/pkg/host"
+
 	_ "github.com/lightwebinc/overlay-engine/modules/anytx"
 	_ "example.org/you/yourmodule"
 )
+
+func main() {
+	os.Exit(host.Main(host.Options{Name: "your-host", Version: "1.0.0"}))
+}
 ```
 
 ```sh
 OVERLAY_MODULES=anytx,yourmodule OVERLAY_TOPICS=tm_demo,tm_yours OVERLAY_ANYTX_TOPICS=tm_demo ...
 ```
 
-The module itself can live in any repository: it needs only bcommon's
-`module` and, to register, this repository's `pkg/module`. The host is
-under `internal/`, which Go lets only this module import, so today a binary
-that mounts your module is a fork of this repository with that one line
-added. There is no importable host package yet.
+`host.Main` is the whole command line of `overlay-engine` (the host, `store`,
+`version`) under your binary's name, with the same settings and exit codes.
+A module that does not register in `init` is passed in `Options.Modules`
+(a name and a `module.Factory`). The module itself can live in any
+repository: it needs only bcommon's `module` and, to register, this
+repository's `pkg/module`.
 
 `module.Mount` refuses, at start and at a reload: a name not compiled in, a
 topic the host does not carry, a topic or lookup name claimed twice, and a
