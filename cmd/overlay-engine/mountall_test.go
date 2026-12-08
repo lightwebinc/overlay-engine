@@ -58,7 +58,7 @@ func TestEveryModuleMountsTogether(t *testing.T) {
 			topics: []string{"tm_bbox_support_qzxkvbmwtr"}, lookup: "ls_bbox",
 		},
 		"bdns": {
-			env:    map[string]string{"BDNS_ZONES": zone, "BDNS_HEADERS_URL": headers.URL},
+			env:    map[string]string{"BDNS_ZONES": zone},
 			topics: []string{zonerec.Topic(zoneID)}, lookup: "ls_bdns",
 		},
 		"blogs": {
@@ -66,19 +66,19 @@ func TestEveryModuleMountsTogether(t *testing.T) {
 			topics: []string{"tm_log_example_app_qzxkvbmwtr"}, lookup: "ls_log",
 		},
 		"borg": {
-			env:    map[string]string{"BORG_HALLS": "example_qzxkvbmwtr", "BORG_STATE_DIR": filepath.Join(dir, "borg"), "BORG_HEADERS_URL": headers.URL},
+			env:    map[string]string{"BORG_HALLS": "example_qzxkvbmwtr", "BORG_STATE_DIR": filepath.Join(dir, "borg")},
 			topics: []string{"tm_borg_example_qzxkvbmwtr"}, lookup: "ls_borg",
 		},
 		"bsecret": {
-			env:    map[string]string{"BSECRET_CRYPTS": "example_hmqzvtkwrx", "BSECRET_STATE_DIR": filepath.Join(dir, "bsecret"), "BSECRET_HEADERS_URL": headers.URL},
+			env:    map[string]string{"BSECRET_CRYPTS": "example_hmqzvtkwrx", "BSECRET_STATE_DIR": filepath.Join(dir, "bsecret")},
 			topics: []string{"tm_bsecret_example_hmqzvtkwrx"}, lookup: "ls_bsecret",
 		},
 		"bstore": {
-			env:    map[string]string{"BSTORE_BUCKETS": "photos_hmqzvtkwrx", "BSTORE_STATE_DIR": filepath.Join(dir, "bstore"), "BSTORE_HEADERS_URL": headers.URL},
+			env:    map[string]string{"BSTORE_BUCKETS": "photos_hmqzvtkwrx", "BSTORE_STATE_DIR": filepath.Join(dir, "bstore")},
 			topics: []string{"tm_bstore_photos_hmqzvtkwrx"}, lookup: "ls_bstore",
 		},
 		"bweb": {
-			env:    map[string]string{"BWEB_SITES": site, "BWEB_HEADERS_URL": headers.URL},
+			env:    map[string]string{"BWEB_SITES": site},
 			topics: []string{siterec.Topic(siteID)}, lookup: "ls_bweb",
 		},
 		"finger": {
@@ -86,8 +86,10 @@ func TestEveryModuleMountsTogether(t *testing.T) {
 		},
 	}
 
+	// One header source for the host, as a host has: every module that
+	// checks proofs falls back to it.
 	names := module.Registered()
-	env := map[string]string{}
+	env := map[string]string{"OVERLAY_CHAIN_TRACKER_URL": headers.URL}
 	var topics []string
 	for _, name := range names {
 		n, ok := needs[name]
