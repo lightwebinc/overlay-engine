@@ -272,9 +272,7 @@ type Mounted struct {
 // log and store nothing: the host may never show the manager the
 // transaction (a duplicate, an earlier refusal). A manager implements it
 // without importing this package; the method is the contract.
-type Prechecker interface {
-	Precheck(ctx context.Context) context.Context
-}
+type Prechecker = bmodule.Prechecker
 
 // Instance is one built module: what its factory returned, the life of its
 // background work, and what it read to be built. A reload keeps an instance
@@ -709,8 +707,15 @@ func (t *timedManager) IdentifyAdmissibleOutputs(ctx context.Context, beef *tran
 	ai, err := t.TopicManager.IdentifyAdmissibleOutputs(ctx, beef, txid, previousCoins)
 	metrics.StagesFrom(ctx).Add(metrics.StageAdmit, time.Since(start))
 	var rf Refusal
+	var df Deferral
 	switch {
 	case err == nil:
+	case errors.As(err, &df) && df.Deferred():
+		// Not yet, and not a failure of the host: counted as a pending
+		// submission (overlay_go_submits_total), not here.
+		if t.log != nil {
+			t.log.Info("topic deferred the object", "topic", t.topic, "txid", txid.String(), "err", err)
+		}
 	case errors.As(err, &rf) && rf.Refused():
 		// A verdict on the object, not a failure: counted as a refused
 		// submission (overlay_go_submits_total), not here.

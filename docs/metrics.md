@@ -56,11 +56,11 @@ the counters):
 
 | Family | Labels | Meaning |
 | --- | --- | --- |
-| `overlay_go_submits_total` | `result` = ok, malformed, refused, unavailable, pending, error | Every `/submit` (`pending` is kept for label stability; the ordinary path never answers it) |
+| `overlay_go_submits_total` | `result` = ok, malformed, refused, unavailable, pending, error | Every `/submit` (`pending`: a topic manager cannot take the object yet and the sender should ask again) |
 | `overlay_go_topic_submits_total` | `topic` | Topics named by answered submissions |
 | `overlay_go_admissions_total` | `topic` | Outputs admitted (duplicates excluded) |
 | `overlay_go_duplicates_total` | `topic` | Submissions of a transaction the topic already held (answered with empty arrays) |
-| `overlay_go_topic_failures_total` | `topic` | Topic manager errors (the text goes to the log); a manager's refusal (`pkg/module` `Refusal`) is not one: it counts as `refused` in `overlay_go_submits_total` |
+| `overlay_go_topic_failures_total` | `topic` | Topic manager errors (the text goes to the log); a manager's refusal (`pkg/module` `Refusal`) is not one: it counts as `refused` in `overlay_go_submits_total`, and a deferral (`Deferral`) as `pending` |
 | `overlay_go_verify_total` | `result`, `reason` | pkg/spv verdicts |
 | `overlay_go_bridge_marker_total` | `result` = accepted, disabled, not_loopback, bad_mac | The bridge's SPV marker on `/submit` ([bridge-trust.md](bridge-trust.md)): accepted = the object's scripts were skipped; any other result verified it in full |
 | `overlay_go_lookups_total` | `result` = ok, malformed, error | Every `/lookup` |

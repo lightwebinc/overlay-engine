@@ -320,13 +320,19 @@ func TestPrecheckBeforeTheLock(t *testing.T) {
 	}
 }
 
+type deferral struct{ deferred bool }
+
+func (d deferral) Error() string  { return "app: not yet, reason: detail" }
+func (d deferral) Deferred() bool { return d.deferred }
+
 type refusal struct{ refused bool }
 
 func (r refusal) Error() string { return "app: refused, reason: detail" }
 func (r refusal) Refused() bool { return r.refused }
 
-// TestEngineFailureKinds: a topic manager's Refusal is a refusal (400), any
-// other manager error a host error (500), wrapped or not.
+// TestEngineFailureKinds: a topic manager's Refusal is a refusal (400), its
+// Deferral is pending (503, asked again), any other manager error a host
+// error (500), wrapped or not.
 func TestEngineFailureKinds(t *testing.T) {
 	for _, c := range []struct {
 		err  error
@@ -335,6 +341,11 @@ func TestEngineFailureKinds(t *testing.T) {
 		{refusal{true}, KindRefused},
 		{fmt.Errorf("identify: %w", refusal{true}), KindRefused},
 		{refusal{false}, KindError},
+		{deferral{true}, KindPending},
+		{fmt.Errorf("identify: %w", deferral{true}), KindPending},
+		{deferral{false}, KindError},
+		{&bmodule.Refused{App: "app", Reason: "r"}, KindRefused},
+		{&bmodule.Refused{App: "app", Reason: "r", NotYet: true}, KindPending},
 		{errors.New("storage read failed"), KindError},
 		{engine.ErrUnknownTopic, KindMalformed},
 		{context.DeadlineExceeded, KindUnavailable},

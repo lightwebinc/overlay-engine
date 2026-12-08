@@ -54,9 +54,9 @@ func (s Stage) String() string { return stageNames[s] }
 const (
 	ResultOK          = "ok"          // the engine answered a STEAK
 	ResultMalformed   = "malformed"   // bad header, body or BEEF: the client's fault
-	ResultRefused     = "refused"     // SPV or the fee floor refused the object
+	ResultRefused     = "refused"     // SPV, the fee floor or a topic manager refused the object
 	ResultUnavailable = "unavailable" // SPV could not reach a verdict (tracker, not yet, deadline)
-	ResultPending     = "pending"     // kept for label stability; the ordinary path never answers it
+	ResultPending     = "pending"     // a topic manager cannot take the object yet (pkg/module Deferral)
 	ResultError       = "error"       // the engine or storage failed
 )
 

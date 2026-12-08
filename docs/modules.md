@@ -127,8 +127,14 @@ beside it sets that.
   `overlay_go_topic_failures_total`.
 - **A refusal** is an error a topic manager returns that implements
   `module.Refusal` (`Refused() bool` true): `/submit` answers it 400 and
-  counts it `refused`. Any other error a manager returns is answered 500, a
-  fault of the host.
+  counts it `refused`. A refusal is final: catch-up does not ask again.
+- **A deferral** is an error that implements `module.Deferral`
+  (`Deferred() bool` true), for an object the manager cannot take yet and
+  may take later (a parent not arrived, a proof the host's headers do not
+  reach, a bound full for now): `/submit` answers it 503 with `Retry-After`
+  and counts it `pending`, and catch-up asks again. bcommon's
+  `module.Refused` is both, by its `NotYet` field.
+- Any other error a manager returns is answered 500, a fault of the host.
 - Metrics use the module's own prefix (through `Host.Metrics()` or
   `Host.Registerer`), never `overlay_go_`.
 - Background work (a route of its own, a retention tick) starts with
@@ -169,7 +175,8 @@ assertion; a module leaves out what it does not need.
 | `bmodule.Restorer` | lookup service | rebuilds an in-memory index at start from the host's unspent rows |
 | `bmodule.Replayer` | lookup service | repairs a replay-only topic from a peer, in order |
 | `module.Prechecker` | topic manager | does the part of its verdict that needs no lock before the topic's lock |
-| `module.Refusal` | a manager's error | answered 400, not 500 |
+| `module.Refusal` | a manager's error | answered 400, not 500; final |
+| `module.Deferral` | a manager's error | answered 503 and asked again |
 
 **Restore.** `Mounted.Restore` runs before the engine serves and hands each
 restorer the unspent rows of the topics its module manages; a topic no

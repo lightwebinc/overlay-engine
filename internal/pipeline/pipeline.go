@@ -66,6 +66,7 @@ func fail(k Kind, err error) error { return &Error{Kind: k, Err: err} }
 // engineFailure classifies an error of the engine's part of a submission.
 func engineFailure(err error) error {
 	var rf module.Refusal
+	var df module.Deferral
 	switch {
 	case errors.Is(err, engine.ErrUnknownTopic):
 		return fail(KindMalformed, err)
@@ -75,6 +76,10 @@ func engineFailure(err error) error {
 	case errors.As(err, &rf) && rf.Refused():
 		// A topic manager's verdict on the object (pkg/module Refusal).
 		return fail(KindRefused, err)
+	case errors.As(err, &df) && df.Deferred():
+		// The manager cannot take it yet and may later (pkg/module
+		// Deferral): the sender asks again, and so does catch-up.
+		return fail(KindPending, err)
 	}
 	return fail(KindError, err)
 }
