@@ -275,9 +275,9 @@ func submit(d Deps, carried map[string]bool, w http.ResponseWriter, r *http.Requ
 		code := http.StatusBadRequest
 		switch pipeline.KindOf(err) {
 		case pipeline.KindUnavailable, pipeline.KindPending:
-			// Not a verdict on the object: retry. A pending commit is
-			// reconciled by the same submission sent again
-			// (persistence-v1), never acknowledged here.
+			// Not a verdict on the object: retry. Pending is a topic
+			// manager's deferral (pkg/module Deferral): the same
+			// submission sent again is decided then.
 			w.Header().Set("Retry-After", "1")
 			code = http.StatusServiceUnavailable
 		case pipeline.KindError:

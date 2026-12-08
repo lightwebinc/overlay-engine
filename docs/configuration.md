@@ -153,7 +153,7 @@ longer allow when it starts are left out and logged.
 | | 400 | Bad `x-topics`, a topic not carried, empty body, unparsable BEEF, SPV or fee refusal, or a topic manager's refusal (an error that implements `pkg/module` `Refusal`) |
 | | 500 | Any other failure of the engine or a topic manager: a fault of this host, not a verdict on the object |
 | | 413 | Body over 64 MiB |
-| | 503 + `Retry-After` | SPV reached no verdict (tracker down, header not yet received, deadline) or storage did not settle in time. Not a verdict on the object: send it again. |
+| | 503 + `Retry-After` | SPV reached no verdict (tracker down, header not yet received, deadline), storage did not settle in time, or a topic manager cannot take the object yet (an error that implements `pkg/module` `Deferral`). Not a verdict on the object: send it again. |
 | | 500 | Anything else from the engine or storage |
 | `POST /lookup` | 200 | `{type: "output-list", outputs: [{beef: [bytes], outputIndex}]}` (BEEF as a JSON byte array, as the TypeScript engine sends it) or `{type: "freeform", result}` |
 | | 400 / 413 | Malformed question, unknown service, lookup error / question over 64 KiB |
