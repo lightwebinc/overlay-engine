@@ -144,7 +144,7 @@ func (s *Store) checkpoint(ctx context.Context, dir string, o CheckpointOptions)
 	if err := os.Mkdir(stage, 0o750); err != nil {
 		return res, err
 	}
-	defer os.RemoveAll(stage)
+	defer func() { _ = os.RemoveAll(stage) }()
 	// No blob is deleted from here to the end.
 	s.lk.fence.Lock()
 	defer s.lk.fence.Unlock()
@@ -366,7 +366,7 @@ func copyPrefix(src, dst string, n int64, mode fs.FileMode) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return 0, err
@@ -400,11 +400,11 @@ func writeManifest(dir string, m Manifest) error {
 		return err
 	}
 	if _, err := f.Write(append(b, '\n')); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
@@ -421,7 +421,7 @@ func syncDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	return d.Sync()
 }
 

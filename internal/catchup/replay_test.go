@@ -138,7 +138,7 @@ func replaySyncer(t *testing.T, peer string, r bmodule.Replayer, sub Submitter, 
 // submitted in the module's order; one whose After was not admitted waits;
 // the walk is done and the round ok only when every object got a verdict.
 func TestReplayWalk(t *testing.T) {
-	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"type":"output-list","outputs":[]}`)
 	}))
 	defer peer.Close()
@@ -199,7 +199,7 @@ func TestReplayBudget(t *testing.T) {
 func TestReplayErrors(t *testing.T) {
 	var status atomic.Int32
 	status.Store(400)
-	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(int(status.Load()))
 		_, _ = io.WriteString(w, `{"error":"this host does not carry crypt x"}`)
 	}))

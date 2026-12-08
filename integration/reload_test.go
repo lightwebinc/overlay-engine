@@ -205,7 +205,7 @@ func TestReloadUnderLoad(t *testing.T) {
 					return
 				}
 				_, _ = io.Copy(io.Discard, resp.Body)
-				resp.Body.Close()
+				_ = resp.Body.Close()
 				if resp.StatusCode != http.StatusServiceUnavailable {
 					codes[i] = resp.StatusCode
 					return

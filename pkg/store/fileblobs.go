@@ -52,8 +52,8 @@ func (f *fileBlobs) Put(_ context.Context, txid chainhash.Hash, data []byte) err
 	}
 	name := tmp.Name()
 	fail := func(err error) error {
-		tmp.Close()
-		os.Remove(name)
+		_ = tmp.Close()
+		_ = os.Remove(name)
 		return err
 	}
 	if _, err := tmp.Write(data); err != nil {
@@ -65,21 +65,21 @@ func (f *fileBlobs) Put(_ context.Context, txid chainhash.Hash, data []byte) err
 		}
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(name)
+		_ = os.Remove(name)
 		return err
 	}
 	if err := os.Chmod(name, 0o640); err != nil {
-		os.Remove(name)
+		_ = os.Remove(name)
 		return err
 	}
 	if err := os.Rename(name, path); err != nil {
-		os.Remove(name)
+		_ = os.Remove(name)
 		return err
 	}
 	if f.fsync {
 		if d, err := os.Open(dir); err == nil {
 			_ = d.Sync()
-			d.Close()
+			_ = d.Close()
 		}
 	}
 	return nil
@@ -113,7 +113,7 @@ func (f *fileBlobs) Delete(_ context.Context, txid chainhash.Hash) error {
 }
 
 func (f *fileBlobs) Walk(ctx context.Context, fn func(txid chainhash.Hash, size int64) error) error {
-	return filepath.WalkDir(f.root, func(path string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(f.root, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -262,13 +262,13 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	return out.Close()

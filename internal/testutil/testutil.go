@@ -36,7 +36,6 @@ type Fixture struct {
 	Src    *transaction.Transaction
 	lock   *script.Script
 	unlock *p2pkh.P2PKH
-	seq    uint32
 }
 
 // NewFixture builds a source whose outputs are distinct per seed, so two

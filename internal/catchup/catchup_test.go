@@ -97,7 +97,7 @@ func TestShedWatch(t *testing.T) {
 		if n >= len(values) {
 			n = len(values) - 1
 		}
-		fmt.Fprintf(w, "overlay_bridge_feed_total{outcome=\"shed\"} %d\n", values[n])
+		_, _ = fmt.Fprintf(w, "overlay_bridge_feed_total{outcome=\"shed\"} %d\n", values[n])
 	}))
 	defer srv.Close()
 	var fired atomic.Int32
@@ -140,7 +140,7 @@ func TestClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != 200 || string(body) != `{"since":7}` || calls.Load() != 2 || time.Since(start) < time.Second {
 		t.Fatalf("%d %q after %d calls in %v", resp.StatusCode, body, calls.Load(), time.Since(start))
 	}
@@ -158,5 +158,5 @@ func TestClient(t *testing.T) {
 	if _, err := io.ReadAll(resp.Body); !errors.Is(err, ErrAnswerTooLarge) {
 		t.Fatalf("an answer past the bound: %v", err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 }

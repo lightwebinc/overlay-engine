@@ -202,7 +202,7 @@ func (r *Reloader) Close(ctx context.Context) error {
 
 // Reload reads the settings again and, if the topics or the modules'
 // settings changed, builds and serves the next host.
-func (r *Reloader) Reload(ctx context.Context) (ReloadResult, error) {
+func (r *Reloader) Reload(_ context.Context) (ReloadResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var res ReloadResult
@@ -420,9 +420,9 @@ func (r *Reloader) Put(ctx context.Context, ask httpapi.TopicsAsk) (any, error) 
 	if r.dyn == nil {
 		return nil, errors.New("this host takes no dynamic topics (OVERLAY_TOPICS_DYNAMIC_FILE is not set)")
 	}
-	max := r.cur.Load().cfg.Dynamic.MaxTTL
-	if ask.TTLSeconds < 1 || time.Duration(ask.TTLSeconds) > max/time.Second {
-		return nil, fmt.Errorf("ttl_seconds must be 1 to %d", int64(max/time.Second))
+	limit := r.cur.Load().cfg.Dynamic.MaxTTL
+	if ask.TTLSeconds < 1 || time.Duration(ask.TTLSeconds) > limit/time.Second {
+		return nil, fmt.Errorf("ttl_seconds must be 1 to %d", int64(limit/time.Second))
 	}
 	now := time.Now().UTC()
 	e := config.DynamicEntry{ID: ask.ID, Settings: ask.Settings, Updated: now, Expires: now.Add(time.Duration(ask.TTLSeconds) * time.Second)}

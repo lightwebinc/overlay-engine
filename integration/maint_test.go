@@ -48,7 +48,7 @@ func (r *rig) admin(method, path, body string, out any) int {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if out != nil && resp.StatusCode == http.StatusOK {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 			r.t.Fatal(err)
@@ -68,7 +68,7 @@ func TestAdminRoutes(t *testing.T) {
 	mustSubmit(t, r, "tm_a", testutil.BEEF(t, f.Spend(t, 0)))
 	mustSubmit(t, r, "tm_a", testutil.BEEF(t, f.Spend(t, 1)))
 	mustSubmit(t, r, "tm_b", testutil.BEEF(t, f.Spend(t, 2)))
-	var st store.StoreStats
+	var st store.StatsReport
 	if code := r.admin(http.MethodGet, "/admin/stats", "", &st); code != 200 || st.Topics["tm_a"].Outputs != 4 || st.Topics["tm_b"].Outputs != 2 || st.Files != -1 {
 		t.Fatalf("stats: %d %+v", code, st)
 	}
@@ -88,7 +88,7 @@ func TestAdminRoutes(t *testing.T) {
 	if code := r.admin(http.MethodPost, "/admin/prune", `{"keep_hours":0.000001}`, &pr); code != 200 || pr.Topics["tm_a"].Outputs != 4 || pr.Topics["tm_a"].Applied != 2 || pr.Transactions != 2 || pr.Blobs != 2 {
 		t.Fatalf("prune: %d %+v %+v", code, pr, pr.Topics["tm_a"])
 	}
-	st = store.StoreStats{}
+	st = store.StatsReport{}
 	if code := r.admin(http.MethodGet, "/admin/stats?files=1", "", &st); code != 200 || st.Topics["tm_a"].Outputs != 0 || st.Topics["tm_b"].Outputs != 2 || st.Files != 1 {
 		t.Fatalf("stats after the prune: %d %+v", code, st)
 	}
@@ -110,7 +110,7 @@ func TestAdminRoutes(t *testing.T) {
 	if code := r.admin(http.MethodPost, "/admin/gc", "{}", &gc); code != 200 || gc.Dropped.Removed != 1 {
 		t.Fatalf("gc: %d %+v", code, gc)
 	}
-	st = store.StoreStats{}
+	st = store.StatsReport{}
 	if code := r.admin(http.MethodGet, "/admin/stats?files=1", "", &st); code != 200 || st.Files != 0 || st.Transactions != 0 {
 		t.Fatalf("stats after gc: %d %+v", code, st)
 	}

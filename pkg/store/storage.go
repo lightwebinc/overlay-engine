@@ -48,24 +48,24 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 	}
 	blobs, err := OpenBlobs(cfg.BlobsURL, cfg)
 	if err != nil {
-		idx.Close()
+		_ = idx.Close()
 		return nil, err
 	}
 	s := &Store{Index: idx, Blobs: blobs, indexURL: cfg.IndexURL, blobsURL: cfg.BlobsURL, m: newStoreMetrics(cfg.Metrics)}
 	if cfg.Genesis != "" {
 		meta, err := idx.Meta(ctx)
 		if err != nil {
-			s.Close()
+			_ = s.Close()
 			return nil, err
 		}
 		switch {
 		case meta == nil:
 			if err := idx.SetMeta(ctx, Meta{Network: cfg.Network, Genesis: cfg.Genesis, Created: time.Now().UTC().Format(time.RFC3339)}); err != nil {
-				s.Close()
+				_ = s.Close()
 				return nil, err
 			}
 		case meta.Genesis != cfg.Genesis:
-			s.Close()
+			_ = s.Close()
 			return nil, fmt.Errorf("%w: index holds genesis %s, this host runs %s (a genesis reset means a fresh store, not a mixed one)", ErrScope, meta.Genesis, cfg.Genesis)
 		}
 	}
@@ -74,7 +74,7 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 	}
 	tip, err := idx.Tip(ctx)
 	if err != nil {
-		s.Close()
+		_ = s.Close()
 		return nil, err
 	}
 	s.tip.Store(tip)
@@ -330,6 +330,7 @@ func (s *Store) FindOutputs(ctx context.Context, outpoints []*transaction.Outpoi
 	return out, nil
 }
 
+// FindOutputsForTransaction finds the outputs a transaction created, across topics.
 func (s *Store) FindOutputsForTransaction(ctx context.Context, txid *chainhash.Hash, includeBEEF bool) ([]*engine.Output, error) {
 	if txid == nil {
 		return nil, nil
@@ -372,6 +373,7 @@ func (s *Store) FindUTXOsForTopic(ctx context.Context, topic string, since float
 	return s.outputs(ctx, recs, includeBEEF)
 }
 
+// DeleteOutput deletes an output from a topic.
 func (s *Store) DeleteOutput(ctx context.Context, outpoint *transaction.Outpoint, topic string) error {
 	if outpoint == nil {
 		return nil
@@ -381,6 +383,7 @@ func (s *Store) DeleteOutput(ctx context.Context, outpoint *transaction.Outpoint
 	return s.lk.writing(func() error { return s.Index.Delete(ctx, topic, *outpoint, s.tip.Load()) })
 }
 
+// MarkUTXOsAsSpent marks the outputs as spent by spendTxid.
 func (s *Store) MarkUTXOsAsSpent(ctx context.Context, outpoints []*transaction.Outpoint, topic string, spendTxid *chainhash.Hash) error {
 	if spendTxid == nil {
 		return errors.New("store: MarkUTXOsAsSpent without a spending txid")
@@ -390,6 +393,7 @@ func (s *Store) MarkUTXOsAsSpent(ctx context.Context, outpoints []*transaction.O
 	return s.lk.writing(func() error { return s.Index.MarkSpent(ctx, topic, derefOutpoints(outpoints), *spendTxid) })
 }
 
+// UpdateConsumedBy sets the outpoints that consume an output.
 func (s *Store) UpdateConsumedBy(ctx context.Context, outpoint *transaction.Outpoint, topic string, consumedBy []*transaction.Outpoint) error {
 	if outpoint == nil {
 		return nil
@@ -432,6 +436,7 @@ func (s *Store) UpdateTransactionBEEF(ctx context.Context, txid *chainhash.Hash,
 	return s.Index.SetMerkleRoot(ctx, *txid, root, height, idx)
 }
 
+// UpdateOutputBlockHeight sets the block height and index of an output.
 func (s *Store) UpdateOutputBlockHeight(ctx context.Context, outpoint *transaction.Outpoint, topic string, blockHeight uint32, blockIndex uint64) error {
 	if outpoint == nil {
 		return nil
@@ -441,6 +446,7 @@ func (s *Store) UpdateOutputBlockHeight(ctx context.Context, outpoint *transacti
 	return s.lk.writing(func() error { return s.Index.SetBlock(ctx, topic, *outpoint, blockHeight, blockIndex) })
 }
 
+// InsertAppliedTransaction records that a transaction was applied to a topic.
 func (s *Store) InsertAppliedTransaction(ctx context.Context, tx *overlay.AppliedTransaction) error {
 	if tx == nil || tx.Txid == nil {
 		return errors.New("store: InsertAppliedTransaction without a txid")
@@ -450,6 +456,7 @@ func (s *Store) InsertAppliedTransaction(ctx context.Context, tx *overlay.Applie
 	return s.lk.writing(func() error { return s.Index.PutApplied(ctx, *tx.Txid, tx.Topic) })
 }
 
+// DoesAppliedTransactionExist reports whether a transaction was applied to a topic.
 func (s *Store) DoesAppliedTransactionExist(ctx context.Context, tx *overlay.AppliedTransaction) (bool, error) {
 	if tx == nil || tx.Txid == nil {
 		return false, nil
@@ -510,14 +517,17 @@ func (s *Store) DropTopic(ctx context.Context, topic string) (rows, applied int,
 	return rows, applied, nil
 }
 
+// UpdateLastInteraction records when a host was last asked about a topic.
 func (s *Store) UpdateLastInteraction(ctx context.Context, host, topic string, since float64) error {
 	return s.lk.writing(func() error { return s.Index.SetInteraction(ctx, host, topic, since) })
 }
 
+// GetLastInteraction returns when a host was last asked about a topic.
 func (s *Store) GetLastInteraction(ctx context.Context, host, topic string) (float64, error) {
 	return s.Index.Interaction(ctx, host, topic)
 }
 
+// FindOutpointsByMerkleState lists up to limit outpoints of a topic in a Merkle state.
 func (s *Store) FindOutpointsByMerkleState(ctx context.Context, topic string, state engine.MerkleState, limit uint32) ([]*transaction.Outpoint, error) {
 	ops, err := s.Index.ByMerkleState(ctx, topic, uint8(state), limit)
 	if err != nil {
@@ -546,7 +556,7 @@ func (s *Store) ReconcileMerkleRoot(ctx context.Context, topic string, blockHeig
 	}
 	var updates []StateUpdate
 	for _, r := range recs {
-		next := uint8(engine.MerkleStateUnmined)
+		var next uint8
 		switch {
 		case r.MerkleRoot == nil:
 			next = uint8(engine.MerkleStateUnmined)

@@ -24,8 +24,8 @@ type fakeBridge struct {
 
 func newFakeBridge(t *testing.T) *fakeBridge {
 	b := &fakeBridge{}
-	b.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "overlay_bridge_feed_total{outcome=\"shed\"} %d\noverlay_bridge_engine_queue_depth %d\noverlay_bridge_engine_queue_capacity 256\n",
+	b.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, "overlay_bridge_feed_total{outcome=\"shed\"} %d\noverlay_bridge_engine_queue_depth %d\noverlay_bridge_engine_queue_capacity 256\n",
 			b.shed.Load(), b.depth.Load())
 	}))
 	t.Cleanup(b.Close)

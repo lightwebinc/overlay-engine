@@ -66,16 +66,16 @@ func openSQLite(ctx context.Context, path string, cfg Config) (*sqliteIndex, err
 	db.SetMaxOpenConns(8)
 	db.SetConnMaxLifetime(0)
 	if _, err := db.ExecContext(ctx, sqliteSchema); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("store: sqlite schema: %w", err)
 	}
 	if err := migrateSQLite(ctx, db); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("store: sqlite migration: %w", err)
 	}
 	// The planner needs statistics once rows exist (storebench finding).
 	if _, err := db.ExecContext(ctx, `ANALYZE`); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("store: sqlite analyze: %w", err)
 	}
 	return &sqliteIndex{db: db, m: newStoreMetrics(cfg.Metrics)}, nil
@@ -189,7 +189,7 @@ func (s *sqliteIndex) query(ctx context.Context, q string, args ...any) ([]*Reco
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []*Record
 	for rows.Next() {
 		r, err := scanRecord(rows)
@@ -233,7 +233,7 @@ func (s *sqliteIndex) ByMerkleState(ctx context.Context, topic string, state uin
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []transaction.Outpoint
 	for rows.Next() {
 		var txid []byte
@@ -398,7 +398,7 @@ func (s *sqliteIndex) Applied(ctx context.Context, topic string) ([]chainhash.Ha
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []chainhash.Hash
 	for rows.Next() {
 		var b []byte
@@ -475,7 +475,7 @@ func (s *sqliteIndex) RetentionCandidates(ctx context.Context, maxHeight uint32,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []chainhash.Hash
 	for rows.Next() {
 		var b []byte
@@ -494,7 +494,7 @@ func (s *sqliteIndex) Txs(ctx context.Context, fn func(TxMeta) error) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var b []byte
 		var blob, all int
@@ -517,7 +517,7 @@ func (s *sqliteIndex) Topics(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []string
 	for rows.Next() {
 		var t string
@@ -539,12 +539,12 @@ func (s *sqliteIndex) Stats(ctx context.Context) (Stats, error) {
 		var t string
 		var n, u int64
 		if err := rows.Scan(&t, &n, &u); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return st, err
 		}
 		st.Topics[t] = TopicStats{Outputs: uint64(n), Unspent: uint64(u)} //nolint:gosec // counts
 	}
-	rows.Close()
+	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return st, err
 	}
