@@ -1,0 +1,26 @@
+name: CodeQL
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  schedule:
+    - cron: '0 3 * * 1'  # weekly, Monday 03:00 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    permissions:
+      security-events: write
+      actions: read
+      contents: read
+    uses: lightwebinc/ci/.github/workflows/codeql-go.yml@5e3a118fc997d254cbc49b9bf14c4fd3ec3974d0 # v0.7.2
+    with:
+      common: false
