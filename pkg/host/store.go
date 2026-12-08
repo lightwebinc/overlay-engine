@@ -1,4 +1,4 @@
-package main
+package host
 
 import (
 	"bytes"
@@ -26,7 +26,8 @@ import (
 	"github.com/lightwebinc/overlay-engine/pkg/store"
 )
 
-// The store CLI: there is no SQL to reach for with Pebble, so this is how an
+// The store CLI (the store command of a binary; overlay-engine below stands
+// for its name): there is no SQL to reach for with Pebble, so this is how an
 // operator looks inside a store and maintains it.
 //
 //	overlay-engine store stats [-files] [-engine URL]
@@ -46,7 +47,7 @@ import (
 // module's <MODULE>_STATE_DIR. A running engine holds the Pebble index
 // locked; -engine asks that engine (its /admin routes, loopback only)
 // instead of opening the store.
-func storeMain(args []string) int {
+func storeMain(name, version string, args []string) int {
 	fs := flag.NewFlagSet("store", flag.ContinueOnError)
 	index := fs.String("index", os.Getenv("OVERLAY_STORE_INDEX"), "index URL (pebble:///dir or sqlite:///file.db)")
 	blobs := fs.String("blobs", os.Getenv("OVERLAY_STORE_BLOBS"), "blob URL (file:///dir)")
@@ -63,7 +64,7 @@ func storeMain(args []string) int {
 	keepHours := fs.Float64("keep-hours", 0, "prune: keep this many hours for this pass instead of OVERLAY_ANYTX_KEEP_HOURS (0: the configured keep)")
 	yes := fs.Bool("yes", false, "drop-topic, restore: really do it")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: overlay-engine store [flags] <stats|get <outpoint>|scan <topic>|check|checkpoint <dir|name>|restore <dir> -yes|gc|prune|drop-topic <topic> -yes>")
+		fmt.Fprintln(os.Stderr, "usage: "+name+" store [flags] <stats|get <outpoint>|scan <topic>|check|checkpoint <dir|name>|restore <dir> -yes|gc|prune|drop-topic <topic> -yes>")
 		fs.PrintDefaults()
 	}
 	// Allow flags after the subcommand too.
@@ -186,7 +187,7 @@ func storeMain(args []string) int {
 			fmt.Fprintln(os.Stderr, "checkpoint: a destination directory is required")
 			return 2
 		}
-		res, err := s.Checkpoint(ctx, pos[1], store.CheckpointOptions{Blobs: !*noBlobs, States: states, Version: Version})
+		res, err := s.Checkpoint(ctx, pos[1], store.CheckpointOptions{Blobs: !*noBlobs, States: states, Version: version})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "checkpoint: %v\n", err)
 			return 1

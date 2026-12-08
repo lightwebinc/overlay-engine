@@ -120,9 +120,9 @@ Topics, lookup services and settings of each: [docs/modules.md](docs/modules.md)
 `init`; a binary mounts the modules it imports. `modules/example` is a
 complete one (a topic manager, a lookup service, a restore), run end to end
 by `integration/example_test.go`. [docs/modules.md](docs/modules.md) walks
-through it. A binary that mounts yours is, today, a fork with one more
-import in `cmd/overlay-engine/main.go`: the host is not an importable
-package yet.
+through it. The binary is `pkg/host` (`host.Main`) and its imports, so a
+binary that mounts yours is a `main.go` of a few lines in a repository of
+your own.
 
 ## Limits
 
