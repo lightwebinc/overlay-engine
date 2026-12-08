@@ -18,6 +18,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 )
 
@@ -71,16 +72,16 @@ func TestDynamicTopics(t *testing.T) {
 		rl.SetDynamic(dyn)
 		go rl.RunExpiry(ctx, 100*time.Millisecond)
 		srv := httptest.NewServer(rl)
-		return rl, &rig{t: t, srv: srv}, func() { srv.Close(); cancel(); _ = rl.Close(context.Background()) }
+		return rl, &rig{&hostrig.Rig{T: t, Srv: srv}}, func() { srv.Close(); cancel(); _ = rl.Close(context.Background()) }
 	}
 	rl, r, stop := start()
 	listed := func(r *rig) string {
-		_, body := r.get("/listTopicManagers")
+		_, body := r.Get("/listTopicManagers")
 		return body
 	}
-	ask := func(r *rig, body string) (int, string) { return r.post("/admin/topics", "", []byte(body)) }
+	ask := func(r *rig, body string) (int, string) { return r.Post("/admin/topics", "", []byte(body)) }
 
-	if code, _ := r.submit("tm_b", testutil.BEEF(t, f.Spend(t, 0))); code != 400 {
+	if code, _ := r.Submit("tm_b", testutil.BEEF(t, f.Spend(t, 0))); code != 400 {
 		t.Fatalf("tm_b before any ask: %d", code)
 	}
 	// Two asks made together share one reload.
@@ -100,11 +101,11 @@ func TestDynamicTopics(t *testing.T) {
 	if l := listed(r); !strings.Contains(l, `"tm_b"`) || !strings.Contains(l, `"tm_c"`) {
 		t.Fatalf("listed after the asks: %s", l)
 	}
-	_, mt := r.get("/metrics")
+	_, mt := r.Get("/metrics")
 	if !strings.Contains(mt, `overlay_go_reloads_total{result="ok"} 1`) {
 		t.Fatalf("two asks together, want one reload:\n%s", grep(mt, "overlay_go_reloads_total"))
 	}
-	if code, body := r.submit("tm_b", testutil.BEEF(t, f.Spend(t, 0))); code != 200 {
+	if code, body := r.Submit("tm_b", testutil.BEEF(t, f.Spend(t, 0))); code != 200 {
 		t.Fatalf("tm_b after the ask: %d %s", code, body)
 	}
 	// Refused, changing nothing: a host setting, no lifetime, too long a
@@ -134,13 +135,13 @@ func TestDynamicTopics(t *testing.T) {
 	if rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound {
 		t.Fatalf("a non-loopback ask: %d %s", rec.Code, rec.Body)
 	}
-	if _, lst := r.get("/admin/topics"); strings.Contains(lst, "remote") {
+	if _, lst := r.Get("/admin/topics"); strings.Contains(lst, "remote") {
 		t.Fatal("a non-loopback ask was kept")
 	}
-	if code, _ := r.post("/admin/topics", "", nil); code != 400 {
+	if code, _ := r.Post("/admin/topics", "", nil); code != 400 {
 		t.Fatalf("an empty ask: %d", code)
 	}
-	req2, _ := http.NewRequest(http.MethodDelete, r.srv.URL+"/admin/topics/app-d", nil)
+	req2, _ := http.NewRequest(http.MethodDelete, r.Srv.URL+"/admin/topics/app-d", nil)
 	if resp, err := http.DefaultClient.Do(req2); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("withdraw app-d: %v", err)
 	}
@@ -148,7 +149,7 @@ func TestDynamicTopics(t *testing.T) {
 	if code, body := ask(r, `{"id":"orphan","settings":{"OVERLAY_ANYTX_TOPICS":["tm_a"],"OVERLAY_TOPICS":["tm_orphan"]},"ttl_seconds":60}`); code != 400 || !strings.Contains(body, "dropped") {
 		t.Fatalf("an ask that does not build: %d %s", code, body)
 	}
-	_, lst := r.get("/admin/topics")
+	_, lst := r.Get("/admin/topics")
 	if strings.Contains(lst, "orphan") || !strings.Contains(listed(r), `"tm_b"`) {
 		t.Fatalf("after a failed ask: %s / %s", lst, listed(r))
 	}
@@ -168,7 +169,7 @@ func TestDynamicTopics(t *testing.T) {
 	if l := listed(r2); !strings.Contains(l, `"tm_b"`) || strings.Contains(l, `"tm_c"`) {
 		t.Fatalf("listed after a restart: %s", l)
 	}
-	_, body := r2.get("/admin/topics")
+	_, body := r2.Get("/admin/topics")
 	var got struct {
 		Entries []config.DynamicEntry `json:"entries"`
 	}
@@ -176,7 +177,7 @@ func TestDynamicTopics(t *testing.T) {
 		t.Fatalf("GET /admin/topics: %s %v", body, err)
 	}
 	// Withdrawn: gone.
-	req, _ = http.NewRequest(http.MethodDelete, r2.srv.URL+"/admin/topics/app-b", nil)
+	req, _ = http.NewRequest(http.MethodDelete, r2.Srv.URL+"/admin/topics/app-b", nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

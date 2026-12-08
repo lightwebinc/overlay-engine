@@ -23,6 +23,7 @@ import (
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 )
 
@@ -35,7 +36,7 @@ func replayRig(t *testing.T, hdr *testutil.Headers, env map[string]string, carri
 		t.Setenv(k, v)
 	}
 	dir := t.TempDir()
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: carried, Modules: modules,
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour,
@@ -43,9 +44,9 @@ func replayRig(t *testing.T, hdr *testutil.Headers, env map[string]string, carri
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
 		GASPPeers: peers, GASPInterval: time.Minute, GASPConcurrency: 4, GASPAllow: loopback, GASPServePerSec: 2000,
 		Replay: true, ReplayQuestions: 64, ReplayObjects: 64, ReplayRoundQuestions: 4096,
-	}}
-	r.start()
-	t.Cleanup(r.stop)
+	}}}
+	r.Start()
+	t.Cleanup(r.Stop)
 	return r
 }
 
@@ -107,7 +108,7 @@ func (v *bsecretVectors) txid(name string) string {
 // metricValue is one series' value, 0 when absent.
 func metricValue(t *testing.T, r *rig, series string) string {
 	t.Helper()
-	_, m := r.get("/metrics")
+	_, m := r.Get("/metrics")
 	for _, l := range strings.Split(m, "\n") {
 		if strings.HasPrefix(l, series+" ") {
 			return strings.TrimPrefix(l, series+" ")
@@ -154,12 +155,12 @@ func TestReplayBsecret(t *testing.T) {
 	a := replayRig(t, hdr, env(t.TempDir()), carried, []string{"anytx", "bsecret"}, nil)
 	for _, c := range v.Cases {
 		if c.Verdict == "admit" {
-			if code, body := a.submit(v.Topic, v.beef(t, c.Name)); code != 200 {
+			if code, body := a.Submit(v.Topic, v.beef(t, c.Name)); code != 200 {
 				t.Fatalf("host a, %s: %d %s", c.Name, code, body)
 			}
 		}
 	}
-	b := replayRig(t, hdr, env(t.TempDir()), carried, []string{"anytx", "bsecret"}, []string{a.srv.URL})
+	b := replayRig(t, hdr, env(t.TempDir()), carried, []string{"anytx", "bsecret"}, []string{a.Srv.URL})
 	for _, n := range []string{"vault-token-create", "vault-token-second-vault", "secret-carrier-api-token-v1", "secret-carrier-db-password-v1"} {
 		mustSubmit(t, b, v.Topic, v.beef(t, n))
 	}
@@ -193,7 +194,7 @@ func TestReplayBsecret(t *testing.T) {
 	if snap(b) == want {
 		t.Fatal("host b is level before the round")
 	}
-	tally := b.h.Syncer.ReplayRound(t.Context())
+	tally := b.H.Syncer.ReplayRound(t.Context())
 	if got := snap(b); got != want {
 		t.Fatalf("after one round (%+v):\n%s\nwant\n%s", tally, got, want)
 	}
@@ -216,7 +217,7 @@ func TestReplayBsecret(t *testing.T) {
 	if tally.Results["ok"] != 1 || tally.Objects["admitted"] != 9 {
 		t.Fatalf("round: %+v", tally)
 	}
-	peer := a.srv.URL
+	peer := a.Srv.URL
 	for series, want := range map[string]string{
 		`overlay_go_replay_rounds_total{peer="` + peer + `",result="ok"}`:                           "1",
 		`overlay_go_replay_objects_total{kind="token",result="admitted",topic="` + v.Topic + `"}`:   "4",
@@ -240,7 +241,7 @@ func TestReplayBsecret(t *testing.T) {
 	if q := metricValue(t, b, `overlay_go_replay_questions_total{peer="`+peer+`",result="ok"}`); q == "0" {
 		t.Error("no question was asked")
 	}
-	again := b.h.Syncer.ReplayRound(t.Context())
+	again := b.H.Syncer.ReplayRound(t.Context())
 	if len(again.Objects) != 0 || again.Results["ok"] != 1 {
 		t.Fatalf("a second round: %+v", again)
 	}
@@ -274,7 +275,7 @@ func carrierOrg(t *testing.T, beef []byte) string {
 // 0x20.
 func vaultOf(t *testing.T, r *rig, crypt, org, txid string) string {
 	t.Helper()
-	_, body := r.post("/lookup", "", []byte(`{"service":"ls_bsecret","query":{"crypt":"`+crypt+`","vaultsOf":"`+org+`"}}`))
+	_, body := r.Post("/lookup", "", []byte(`{"service":"ls_bsecret","query":{"crypt":"`+crypt+`","vaultsOf":"`+org+`"}}`))
 	var ans answer
 	if err := json.Unmarshal([]byte(body), &ans); err != nil {
 		t.Fatal(err)
@@ -452,7 +453,7 @@ func TestReplayBstore(t *testing.T) {
 	for _, e := range []*transaction.Transaction{e1, e2} {
 		mustSubmit(t, a, records, testutil.BEEF(t, e))
 	}
-	b := replayRig(t, hdr, env(t.TempDir()), carried, []string{"anytx", "bstore"}, []string{a.srv.URL})
+	b := replayRig(t, hdr, env(t.TempDir()), carried, []string{"anytx", "bstore"}, []string{a.Srv.URL})
 	mustSubmit(t, b, records, tokenBEEF[0])
 	chain := `"bucket":"` + bucket + `","owner":"` + c.owner() + `","id":"` + c.idHex() + `"`
 	qs := []string{`{` + chain + `}`, `{` + chain + `,"seq":"0"}`, `{` + chain + `,"seq":"1"}`, `{` + chain + `,"seq":"2"}`,
@@ -470,7 +471,7 @@ func TestReplayBstore(t *testing.T) {
 	if snap(b) == want {
 		t.Fatal("host b is level before the round")
 	}
-	tally := b.h.Syncer.ReplayRound(t.Context())
+	tally := b.H.Syncer.ReplayRound(t.Context())
 	if got := snap(b); got != want {
 		t.Fatalf("after one round (%+v):\n%s\nwant\n%s", tally, got, want)
 	}
@@ -480,7 +481,7 @@ func TestReplayBstore(t *testing.T) {
 	if tally.Pulls != 2 || tally.Results["ok"] != 2 || tally.Objects["admitted"] != 4 {
 		t.Fatalf("round: %+v", tally)
 	}
-	peer := a.srv.URL
+	peer := a.Srv.URL
 	for series, want := range map[string]string{
 		`overlay_go_replay_objects_total{kind="token",result="admitted",topic="` + records + `"}`: "2",
 		`overlay_go_replay_objects_total{kind="entry",result="admitted",topic="` + records + `"}`: "2",
@@ -491,7 +492,7 @@ func TestReplayBstore(t *testing.T) {
 			t.Errorf("%s = %s, want %s", series, got, want)
 		}
 	}
-	again := b.h.Syncer.ReplayRound(t.Context())
+	again := b.H.Syncer.ReplayRound(t.Context())
 	if len(again.Objects) != 0 || again.Results["ok"] != 2 {
 		t.Fatalf("a second round: %+v", again)
 	}

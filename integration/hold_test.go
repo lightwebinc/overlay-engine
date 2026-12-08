@@ -41,7 +41,7 @@ func holdConfig(url string, maxHold time.Duration) func(*config.Config) {
 // roundAsync runs one catch-up round of r and answers its tally.
 func roundAsync(t *testing.T, r *rig) <-chan catchup.Tally {
 	done := make(chan catchup.Tally, 1)
-	go func() { done <- r.h.Syncer.Round(t.Context()) }()
+	go func() { done <- r.H.Syncer.Round(t.Context()) }()
 	return done
 }
 
@@ -58,13 +58,13 @@ func TestCatchUpHold(t *testing.T) {
 	mustSubmit(t, a, "tm_a", testutil.BEEF(t, f.Spend(t, 0)))
 
 	bridge := newFakeBridge(t)
-	b := gaspRigWith(t, hdr, topics, []string{"anytx"}, []string{a.srv.URL}, holdConfig(bridge.URL, time.Minute))
-	if b.h.Gate == nil {
+	b := gaspRigWith(t, hdr, topics, []string{"anytx"}, []string{a.Srv.URL}, holdConfig(bridge.URL, time.Minute))
+	if b.H.Gate == nil {
 		t.Fatal("no gate with OVERLAY_GASP_SHED_URL set")
 	}
-	b.h.Gate.Poll(t.Context()) // baseline
+	b.H.Gate.Poll(t.Context()) // baseline
 	bridge.shed.Add(40)
-	b.h.Gate.Poll(t.Context()) // a shed burst: hold
+	b.H.Gate.Poll(t.Context()) // a shed burst: hold
 	if got := metric(t, b, "overlay_go_catchup_hold_state"); got != "1" {
 		t.Fatalf("hold state %s", got)
 	}
@@ -78,7 +78,7 @@ func TestCatchUpHold(t *testing.T) {
 		t.Fatal("admitted while held")
 	}
 	for range 3 {
-		b.h.Gate.Poll(t.Context())
+		b.H.Gate.Poll(t.Context())
 	}
 	select {
 	case tally := <-done:
@@ -100,9 +100,9 @@ func TestCatchUpHold(t *testing.T) {
 
 	// The maximum hold: the queue stays full, the round still ends.
 	mustSubmit(t, a, "tm_a", testutil.BEEF(t, f.Spend(t, 1)))
-	c := gaspRigWith(t, hdr, topics, []string{"anytx"}, []string{a.srv.URL}, holdConfig(bridge.URL, 400*time.Millisecond))
+	c := gaspRigWith(t, hdr, topics, []string{"anytx"}, []string{a.Srv.URL}, holdConfig(bridge.URL, 400*time.Millisecond))
 	bridge.depth.Store(250)
-	c.h.Gate.Poll(t.Context())
+	c.H.Gate.Poll(t.Context())
 	start := time.Now()
 	select {
 	case tally := <-roundAsync(t, c):
@@ -122,8 +122,8 @@ func TestCatchUpHold(t *testing.T) {
 	// No effect: an unreachable bridge, no URL, the hold off.
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
-	d := gaspRigWith(t, hdr, topics, []string{"anytx"}, []string{a.srv.URL}, holdConfig(gone.URL, time.Minute))
-	d.h.Gate.Poll(t.Context())
+	d := gaspRigWith(t, hdr, topics, []string{"anytx"}, []string{a.Srv.URL}, holdConfig(gone.URL, time.Minute))
+	d.H.Gate.Poll(t.Context())
 	select {
 	case tally := <-roundAsync(t, d):
 		if tally.Objects["admitted"] != 2 {
@@ -135,14 +135,14 @@ func TestCatchUpHold(t *testing.T) {
 	if got := metric(t, d, "overlay_go_catchup_hold_signal_errors_total"); got != "1" {
 		t.Fatalf("signal errors %s", got)
 	}
-	if e := gaspRig(t, hdr, topics, []string{"anytx"}, []string{a.srv.URL}); e.h.Gate != nil {
+	if e := gaspRig(t, hdr, topics, []string{"anytx"}, []string{a.Srv.URL}); e.H.Gate != nil {
 		t.Fatal("a gate without OVERLAY_GASP_SHED_URL")
 	}
-	off := gaspRigWith(t, hdr, topics, []string{"anytx"}, []string{a.srv.URL}, func(c *config.Config) {
+	off := gaspRigWith(t, hdr, topics, []string{"anytx"}, []string{a.Srv.URL}, func(c *config.Config) {
 		holdConfig(bridge.URL, time.Minute)(c)
 		c.CatchupHold = false
 	})
-	if off.h.Gate != nil {
+	if off.H.Gate != nil {
 		t.Fatal("a gate with OVERLAY_CATCHUP_HOLD=false")
 	}
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	_ "github.com/lightwebinc/overlay-engine/modules/bbox"
 )
@@ -94,15 +95,15 @@ func TestBboxMounts(t *testing.T) {
 	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(topics, ","))
 	t.Setenv("BBOX_OFFICES", v.Office)
 	t.Setenv("BBOX_STATE_DIR", filepath.Join(dir, "bbox-state"))
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: carried, Modules: []string{"anytx", "bbox"},
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour,
 		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
-	}}
-	r.start()
-	t.Cleanup(r.stop)
+	}}}
+	r.Start()
+	t.Cleanup(r.Stop)
 
 	type steak map[string]struct {
 		OutputsToAdmit []uint32 `json:"outputsToAdmit"`
@@ -122,7 +123,7 @@ func TestBboxMounts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		code, body := r.submit(v.Topic, beef)
+		code, body := r.Submit(v.Topic, beef)
 		var s steak
 		_ = json.Unmarshal([]byte(body), &s)
 		switch {
@@ -151,7 +152,7 @@ func TestBboxMounts(t *testing.T) {
 	ask := func(query map[string]string) []string {
 		t.Helper()
 		q, _ := json.Marshal(map[string]any{"service": "ls_bbox", "query": query})
-		code, body := r.post("/lookup", "", q)
+		code, body := r.Post("/lookup", "", q)
 		var a answer
 		if code != 200 || json.Unmarshal([]byte(body), &a) != nil || a.Type != "output-list" {
 			t.Fatalf("ls_bbox %v: %d %s", query, code, body)
@@ -191,31 +192,31 @@ func TestBboxMounts(t *testing.T) {
 		}
 	}
 	check("live")
-	r.restart()
+	r.Restart()
 	check("restarted")
 	// A duplicate answers empty.
-	if code, body := r.submit(v.Topic, duplicate); code != 200 || !strings.Contains(body, `"outputsToAdmit":[]`) {
+	if code, body := r.Submit(v.Topic, duplicate); code != 200 || !strings.Contains(body, `"outputsToAdmit":[]`) {
 		t.Fatalf("duplicate: %d %s", code, body)
 	}
 	if lines, err := os.ReadFile(filepath.Join(dir, "bbox-state", "outpoints.jsonl")); err != nil || len(lines) == 0 {
 		t.Fatalf("the outpoint rows: %v", err)
 	}
 	// An unknown member is refused, never answered empty.
-	if code, _ := r.post("/lookup", "", []byte(`{"service":"ls_bbox","query":{"office":"`+v.Office+`","to":"`+v.RecipientIdentityKey+`","fast":"x"}}`)); code == 200 {
+	if code, _ := r.Post("/lookup", "", []byte(`{"service":"ls_bbox","query":{"office":"`+v.Office+`","to":"`+v.RecipientIdentityKey+`","fast":"x"}}`)); code == 200 {
 		t.Fatal("an unknown query member answered")
 	}
 	// tm_bbox_ left to anytx is refused at mount, and so is a carried
 	// tm_bbox_ topic BBOX_OFFICES does not configure.
-	r.stop()
-	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.cfg.Topics, ","))
-	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
+	r.Stop()
+	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.Cfg.Topics, ","))
+	if _, err := host.New(t.Context(), r.Cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
 		t.Fatalf("two managers on one topic: %v", err)
 	}
 	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(topics, ","))
 	extra := "tm_bbox_third_mkvbqzxtrw"
 	t.Setenv("OVERLAY_TOPICS", strings.Join(append(append([]string{}, carried...), extra), ","))
-	r.cfg.Topics = append(append([]string{}, carried...), extra)
-	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), extra) {
+	r.Cfg.Topics = append(append([]string{}, carried...), extra)
+	if _, err := host.New(t.Context(), r.Cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), extra) {
 		t.Fatalf("a carried office bbox does not configure: %v", err)
 	}
 }

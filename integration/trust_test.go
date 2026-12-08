@@ -15,6 +15,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
 
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 )
 
@@ -23,19 +24,19 @@ import (
 // peers.
 func trustRig(t *testing.T, hdr *testutil.Headers, key []byte, peers []string) *rig {
 	t.Helper()
-	r := &rig{t: t, hdr: hdr, dir: t.TempDir()}
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: t.TempDir()}}
 	g := gaspRig(t, hdr, topics, []string{"anytx"}, peers) // borrow its configuration
-	g.stop()
-	r.cfg = g.cfg
+	g.Stop()
+	r.Cfg = g.Cfg
 	if key != nil {
-		f := filepath.Join(r.dir, "bridge-marker.key")
+		f := filepath.Join(r.Dir, "bridge-marker.key")
 		if err := os.WriteFile(f, key, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		r.cfg.TrustBridgeVerify, r.cfg.BridgeMarkerKeyFile = true, f
+		r.Cfg.TrustBridgeVerify, r.Cfg.BridgeMarkerKeyFile = true, f
 	}
-	r.start()
-	t.Cleanup(r.stop)
+	r.Start()
+	t.Cleanup(r.Stop)
 	return r
 }
 
@@ -43,7 +44,7 @@ func trustRig(t *testing.T, hdr *testutil.Headers, key []byte, peers []string) *
 // (a loopback client) or, with remote set, straight into the handler as if
 // from that address.
 func (r *rig) marked(body []byte, remote string, markers ...string) (int, string) {
-	r.t.Helper()
+	r.T.Helper()
 	if remote != "" {
 		req := httptest.NewRequest(http.MethodPost, "/submit", bytes.NewReader(body))
 		req.RemoteAddr = remote
@@ -52,17 +53,17 @@ func (r *rig) marked(body []byte, remote string, markers ...string) (int, string
 			req.Header.Add(spv.MarkerHeader, m)
 		}
 		w := httptest.NewRecorder()
-		r.h.Handler.ServeHTTP(w, req)
+		r.H.Handler.ServeHTTP(w, req)
 		return w.Code, w.Body.String()
 	}
-	req, _ := http.NewRequest(http.MethodPost, r.srv.URL+"/submit", bytes.NewReader(body))
+	req, _ := http.NewRequest(http.MethodPost, r.Srv.URL+"/submit", bytes.NewReader(body))
 	req.Header.Set("x-topics", "tm_a")
 	for _, m := range markers {
 		req.Header.Add(spv.MarkerHeader, m)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		r.t.Fatal(err)
+		r.T.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
@@ -148,7 +149,7 @@ func TestBridgeMarker(t *testing.T) {
 	peer.list = []*gasp.Output{{Txid: root.Txid, OutputIndex: 0, Score: 5}}
 	peer.serve(root, root, gbad)
 	peer.serve(root, transaction.Outpoint{Txid: *f.Src.TxID(), Index: 2}, f.Src)
-	if tl := r.h.Syncer.Pull(t.Context(), "tm_a", peer.URL); tl.Objects["refused"] != 1 {
+	if tl := r.H.Syncer.Pull(t.Context(), "tm_a", peer.URL); tl.Objects["refused"] != 1 {
 		t.Fatalf("a bad script by GASP on a trusting host: %+v", tl)
 	}
 

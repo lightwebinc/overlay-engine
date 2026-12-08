@@ -18,6 +18,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	_ "github.com/lightwebinc/overlay-engine/modules/blogs"
 )
@@ -112,18 +113,18 @@ func TestBlogsMounts(t *testing.T) {
 	} {
 		t.Setenv(k, val)
 	}
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: carried, Modules: []string{"anytx", "blogs"},
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour,
 		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
-	}}
-	r.start()
-	t.Cleanup(r.stop)
+	}}}
+	r.Start()
+	t.Cleanup(r.Stop)
 	submit := func(name, want string) {
 		t.Helper()
-		code, body := r.submit(v.Topic, v.beef(t, name))
+		code, body := r.Submit(v.Topic, v.beef(t, name))
 		if want == "" {
 			if code == 200 {
 				t.Fatalf("%s: admitted: %s", name, body)
@@ -136,7 +137,7 @@ func TestBlogsMounts(t *testing.T) {
 	}
 	ask := func(query string) []string {
 		t.Helper()
-		code, body := r.post("/lookup", "", []byte(`{"service":"ls_log","query":`+query+`}`))
+		code, body := r.Post("/lookup", "", []byte(`{"service":"ls_log","query":`+query+`}`))
 		var a answer
 		if code != 200 || json.Unmarshal([]byte(body), &a) != nil || a.Type != "output-list" {
 			t.Fatalf("ls_log %s: %d %s", query, code, body)
@@ -184,7 +185,7 @@ func TestBlogsMounts(t *testing.T) {
 		}
 	}
 	check("live")
-	r.restart()
+	r.Restart()
 	check("restarted")
 	// The sweep retracts seqs 1 and 2.
 	submit("sweep", "[0]")
@@ -194,26 +195,26 @@ func TestBlogsMounts(t *testing.T) {
 	if got := ask(q("seq", 3)); len(got) != 1 {
 		t.Fatalf("seq 3: %v", got)
 	}
-	r.restart()
+	r.Restart()
 	if got := ask(q("seq", 2)); len(got) != 0 {
 		t.Fatalf("a retracted batch is answered after a restart: %v", got)
 	}
 	if got := ask(`{"stream":"` + v.Stream + `","tree":"` + v.txid("sweep") + `"}`); len(got) != 1 {
 		t.Fatalf("the sweep by its tombstone: %v", got)
 	}
-	if code, _ := r.post("/lookup", "", []byte(`{"service":"ls_log","query":{"stream":"`+v.Stream+`"}}`)); code == 200 {
+	if code, _ := r.Post("/lookup", "", []byte(`{"service":"ls_log","query":{"stream":"`+v.Stream+`"}}`)); code == 200 {
 		t.Fatal("a malformed question answered")
 	}
 	// A blogs topic left to anytx is refused at mount.
-	r.stop()
-	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.cfg.Topics, ","))
-	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
+	r.Stop()
+	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.Cfg.Topics, ","))
+	if _, err := host.New(t.Context(), r.Cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
 		t.Fatalf("two managers on one topic: %v", err)
 	}
 	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(topics, ","))
 	t.Setenv("OVERLAY_TOPICS", strings.Join(append(append([]string{}, carried...), "tm_log_other_abcdefghij"), ","))
-	r.cfg.Topics = append(r.cfg.Topics, "tm_log_other_abcdefghij")
-	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "BLOGS_STREAMS does not configure it") {
+	r.Cfg.Topics = append(r.Cfg.Topics, "tm_log_other_abcdefghij")
+	if _, err := host.New(t.Context(), r.Cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "BLOGS_STREAMS does not configure it") {
 		t.Fatalf("a stream topic nobody configures: %v", err)
 	}
 }

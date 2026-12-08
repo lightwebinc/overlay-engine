@@ -14,6 +14,7 @@ contract manager an `engine.TopicManager` and a contract service an
 | --- | --- |
 | [Write a module](#write-a-module) | the contract, with a complete example |
 | [Mount it](#mount-it) | a binary that carries your module |
+| [Test it](#test-it) | the whole host in process, for your module's tests |
 | [Rules a module keeps](#rules-a-module-keeps) | what the host expects of every module |
 | [Optional parts](#optional-parts) | restore, spends, replay, in-place changes, prechecks, refusals |
 | [Mounted modules](#mounted-modules) | what this binary compiles in |
@@ -22,7 +23,7 @@ contract manager an `engine.TopicManager` and a contract service an
 
 `modules/example` is a complete module in one file, and
 `integration/example_test.go` runs it through the whole host (submit,
-lookup, restart). Its parts:
+lookup, restart) on `pkg/hosttest`. Its parts:
 
 | Part | What it is | In the example |
 | --- | --- | --- |
@@ -131,6 +132,39 @@ topic the host does not carry, a topic or lookup name claimed twice, and a
 carried topic no module manages. `anytx` manages every carried topic unless
 `OVERLAY_ANYTX_TOPICS` names its own, so a host that mounts another module
 beside it sets that.
+
+## Test it
+
+`pkg/hosttest` runs the whole host in process for a module's tests, in the
+module's own repository: the engine, the verifier, a file-backed store under
+a temporary directory and the HTTP routes, on a stand-in for the header API.
+
+```go
+headers := hosttest.NewHeaders(t, 200, map[uint32]chainhash.Hash{100: root})
+h := hosttest.New(t, hosttest.Options{
+	Modules:  []string{"yourmodule"},
+	Settings: map[string]string{"OVERLAY_TOPICS": "tm_yours"},
+	Headers:  headers,
+})
+status, body := h.Submit("tm_yours", beef)
+status, body = h.Lookup("ls_yours", `{}`)
+h.Restart()
+```
+
+| Part | What it is |
+| --- | --- |
+| `Options.Modules` | the modules to mount, by registered name: the test binary imports your module's package, as a host binary does |
+| `Options.Settings` | the settings a deployed host reads from its environment, yours included; the process environment is not read |
+| `Headers` | the block roots the host checks proofs against: `Set` adds or replaces one and moves the tip |
+| `Submit`, `Lookup`, `Get`, `Post`, `URL` | the host's routes, as a client reaches them |
+| `Restart` | the host built again on the same store: what your module restores |
+| `Start` | `New` returning the error, to test a setting or a topic your module refuses at start |
+
+The host verifies what it is sent as a deployed one does, so a test submits
+transactions whose scripts verify and whose proofs lead to a root the
+`Headers` hold. `integration/example_test.go` is a complete test; the
+transactions it submits come from this repository's own fixture, where
+yours come from your application.
 
 ## Rules a module keeps
 

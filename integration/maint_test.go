@@ -18,6 +18,7 @@ import (
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	"github.com/lightwebinc/overlay-engine/pkg/store"
 )
@@ -28,30 +29,30 @@ func newRigWith(t *testing.T, f *testutil.Fixture, adjust func(c *config.Config)
 	hdr := testutil.NewHeaders(200, map[uint32]chainhash.Hash{testutil.SourceHeight: f.Root()})
 	t.Cleanup(hdr.Close)
 	dir := t.TempDir()
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: topics, Modules: []string{"anytx"},
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, BackupDir: filepath.Join(dir, "backups"), RetentionEvery: time.Hour,
 		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
-	}}
-	adjust(r.cfg)
-	r.start()
-	t.Cleanup(r.stop)
+	}}}
+	adjust(r.Cfg)
+	r.Start()
+	t.Cleanup(r.Stop)
 	return r
 }
 
 func (r *rig) admin(method, path, body string, out any) int {
-	r.t.Helper()
-	req, _ := http.NewRequest(method, r.srv.URL+path, strings.NewReader(body))
+	r.T.Helper()
+	req, _ := http.NewRequest(method, r.Srv.URL+path, strings.NewReader(body))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		r.t.Fatal(err)
+		r.T.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if out != nil && resp.StatusCode == http.StatusOK {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-			r.t.Fatal(err)
+			r.T.Fatal(err)
 		}
 	}
 	return resp.StatusCode
@@ -99,7 +100,7 @@ func TestAdminRoutes(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ck.Dir, "blobs")); !os.IsNotExist(err) {
 		t.Fatal("a checkpoint without blobs has a blob snapshot")
 	}
-	if _, _, err := r.h.Store.DropTopic(t.Context(), "tm_b"); err != nil {
+	if _, _, err := r.H.Store.DropTopic(t.Context(), "tm_b"); err != nil {
 		t.Fatal(err)
 	}
 	var gc store.GCResult
@@ -118,7 +119,7 @@ func TestAdminRoutes(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(rt.method, rt.path, strings.NewReader(`{"name":"x"}`))
 		req.RemoteAddr = "192.0.2.10:4000"
-		r.h.Handler.ServeHTTP(rec, req)
+		r.H.Handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("%s from afar: %d", rt.path, rec.Code)
 		}
@@ -156,11 +157,11 @@ func TestGASPHorizon(t *testing.T) {
 	mustSubmit(t, a, "tm_a", testutil.BEEF(t, f.Spend(t, 1)))
 	mustSubmit(t, a, "tm_b", testutil.BEEF(t, f.Spend(t, 2)))
 	time.Sleep(10 * time.Millisecond)
-	b := gaspRig(t, hdr, topics, []string{"anytx"}, []string{a.srv.URL})
-	b.stop()
-	b.cfg.AnytxKeepTopics, b.cfg.AnytxKeep = []string{"tm_a"}, 5*time.Millisecond
-	b.start()
-	tally := b.h.Syncer.Round(t.Context())
+	b := gaspRig(t, hdr, topics, []string{"anytx"}, []string{a.Srv.URL})
+	b.Stop()
+	b.Cfg.AnytxKeepTopics, b.Cfg.AnytxKeep = []string{"tm_a"}, 5*time.Millisecond
+	b.Start()
+	tally := b.H.Syncer.Round(t.Context())
 	if tally.Objects["expired"] != 2 || tally.Objects["admitted"] != 1 || tally.Results["ok"] != 2 {
 		t.Fatalf("round: %+v", tally)
 	}
@@ -173,7 +174,7 @@ func TestGASPHorizon(t *testing.T) {
 	if got := metric(t, b, `overlay_go_gasp_objects_total{result="expired",topic="tm_a"}`); got != "2" {
 		t.Fatalf("expired metric: %s", got)
 	}
-	if again := b.h.Syncer.Round(t.Context()); again.Objects["expired"] != 0 || again.Missing != 0 {
+	if again := b.H.Syncer.Round(t.Context()); again.Objects["expired"] != 0 || again.Missing != 0 {
 		t.Fatalf("second round: %+v", again)
 	}
 }
@@ -203,16 +204,16 @@ func TestCheckpointRestoreBbox(t *testing.T) {
 	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(topics, ","))
 	t.Setenv("BBOX_OFFICES", v.Office)
 	t.Setenv("BBOX_STATE_DIR", state)
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: carried, Modules: []string{"anytx", "bbox"},
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour, BackupDir: filepath.Join(dir, "backups"),
 		StateDirs:       map[string]string{"bbox": state},
 		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
-	}}
-	r.start()
-	t.Cleanup(r.stop)
+	}}}
+	r.Start()
+	t.Cleanup(r.Stop)
 	byName := map[string]string{}
 	beefs := map[string][]byte{}
 	for _, x := range v.Transactions {
@@ -226,13 +227,13 @@ func TestCheckpointRestoreBbox(t *testing.T) {
 	later := []string{"sweep", "spend-tombstone"}
 	for _, x := range v.Transactions {
 		if !slices.Contains(later, x.Name) {
-			r.submit(v.Topic, beefs[x.Name])
+			r.Submit(v.Topic, beefs[x.Name])
 		}
 	}
 	ask := func(query map[string]string) string {
 		t.Helper()
 		q, _ := json.Marshal(map[string]any{"service": "ls_bbox", "query": query})
-		code, body := r.post("/lookup", "", q)
+		code, body := r.Post("/lookup", "", q)
 		var a answer
 		if code != 200 || json.Unmarshal([]byte(body), &a) != nil {
 			t.Fatalf("ls_bbox %v: %d %s", query, code, body)
@@ -256,7 +257,7 @@ func TestCheckpointRestoreBbox(t *testing.T) {
 	if got := ask(spent); got != "" {
 		t.Fatalf("the sweep is answered before it is admitted: %s", got)
 	}
-	code, body := r.post("/admin/checkpoint", "", []byte(`{"name":"before-sweep"}`))
+	code, body := r.Post("/admin/checkpoint", "", []byte(`{"name":"before-sweep"}`))
 	var ck store.CheckpointResult
 	if code != 200 || json.Unmarshal([]byte(body), &ck) != nil || ck.States["bbox"].Files != 1 || ck.BlobFiles == 0 {
 		t.Fatalf("checkpoint: %d %s", code, body)
@@ -269,7 +270,7 @@ func TestCheckpointRestoreBbox(t *testing.T) {
 		t.Fatal("the checkpoint's outpoint rows are not the live ones of its instant")
 	}
 	for _, name := range later {
-		r.submit(v.Topic, beefs[name])
+		r.Submit(v.Topic, beefs[name])
 	}
 	if got := ask(spent); got != byName["sweep"] {
 		t.Fatalf("live, the sweep: %q", got)
@@ -278,13 +279,13 @@ func TestCheckpointRestoreBbox(t *testing.T) {
 		t.Fatal("the sweep wrote no outpoint row")
 	}
 	wantReceipt := ask(receipt)
-	r.stop()
-	res, err := store.Restore(t.Context(), ck.Dir, store.RestoreOptions{IndexURL: r.cfg.IndexURL, BlobsURL: r.cfg.BlobsURL,
-		States: r.cfg.StateDirs, KeepLive: []string{termsroute.LedgerFile, termsroute.UnsettleableFile}, Aside: "it"})
+	r.Stop()
+	res, err := store.Restore(t.Context(), ck.Dir, store.RestoreOptions{IndexURL: r.Cfg.IndexURL, BlobsURL: r.Cfg.BlobsURL,
+		States: r.Cfg.StateDirs, KeepLive: []string{termsroute.LedgerFile, termsroute.UnsettleableFile}, Aside: "it"})
 	if err != nil || res.States["bbox"].Files != 1 || len(res.Warnings) != 0 {
 		t.Fatalf("restore: %+v %v", res, err)
 	}
-	r.start()
+	r.Start()
 	if got := ask(spent); got != "" {
 		t.Fatalf("restored, the sweep after the checkpoint is answered: %q", got)
 	}
@@ -295,11 +296,11 @@ func TestCheckpointRestoreBbox(t *testing.T) {
 		t.Fatal("the restored outpoint rows are not the checkpoint's")
 	}
 	// The sweep again: admitted afresh, rows and index together.
-	r.submit(v.Topic, beefs["sweep"])
+	r.Submit(v.Topic, beefs["sweep"])
 	if got := ask(spent); got != byName["sweep"] {
 		t.Fatalf("the sweep admitted again: %q", got)
 	}
-	rep, err := r.h.Store.Check(t.Context())
+	rep, err := r.H.Store.Check(t.Context())
 	if err != nil || !rep.OK() {
 		t.Fatalf("check: %s %v", rep, err)
 	}

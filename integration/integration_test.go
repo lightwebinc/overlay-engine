@@ -1,7 +1,8 @@
 // Package integration runs the whole host (internal/host, exactly what the
 // binary runs) on a file-backed store under a temporary directory and a
 // stand-in for the bridge's header API. No daemon, no docker: `make
-// integration`.
+// integration`. The harness is internal/hostrig; pkg/hosttest is the same
+// host for a module's own repository.
 package integration
 
 import (
@@ -33,6 +34,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	_ "github.com/lightwebinc/overlay-engine/modules/anytx"
 	_ "github.com/lightwebinc/overlay-engine/modules/bsecret"
@@ -41,81 +43,27 @@ import (
 
 var topics = []string{"tm_a", "tm_b"}
 
-type rig struct {
-	t   *testing.T
-	cfg *config.Config
-	hdr *testutil.Headers
-	h   *host.Host
-	srv *httptest.Server
-	dir string
-}
+// rig is one host in process (internal/hostrig, the engine's own harness)
+// with what these tests ask of it.
+type rig struct{ *hostrig.Rig }
 
+// newRig is a host carrying topics under anytx, on a header stand-in that
+// holds the fixture's block.
 func newRig(t *testing.T, f *testutil.Fixture) *rig {
 	t.Helper()
 	hdr := testutil.NewHeaders(200, map[uint32]chainhash.Hash{testutil.SourceHeight: f.Root()})
 	t.Cleanup(hdr.Close)
 	dir := t.TempDir()
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: topics, Modules: []string{"anytx"},
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, BackupDir: filepath.Join(dir, "backups"), RetentionEvery: time.Hour,
 		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
-	}}
-	r.start()
-	t.Cleanup(r.stop)
+	}}}
+	r.Start()
+	t.Cleanup(r.Stop)
 	return r
-}
-
-func (r *rig) start() {
-	r.t.Helper()
-	h, err := host.New(r.t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	if !h.Probe(r.t.Context()) {
-		r.t.Fatal("host not ready")
-	}
-	r.h, r.srv = h, httptest.NewServer(h.Handler)
-}
-
-func (r *rig) stop() {
-	if r.srv != nil {
-		r.srv.Close()
-		_ = r.h.Close(context.Background())
-		r.srv, r.h = nil, nil
-	}
-}
-
-func (r *rig) restart() { r.stop(); r.start() }
-
-func (r *rig) post(path, topicsHdr string, body []byte) (int, string) {
-	r.t.Helper()
-	req, _ := http.NewRequest(http.MethodPost, r.srv.URL+path, bytes.NewReader(body))
-	if topicsHdr != "" {
-		req.Header.Set("x-topics", topicsHdr)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
-}
-
-func (r *rig) submit(topicsHdr string, beef []byte) (int, string) {
-	return r.post("/submit", topicsHdr, beef)
-}
-
-func (r *rig) get(path string) (int, string) {
-	resp, err := http.Get(r.srv.URL + path)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
 }
 
 type answer struct {
@@ -127,14 +75,14 @@ type answer struct {
 }
 
 func (r *rig) lookup(query string) answer {
-	r.t.Helper()
-	code, body := r.post("/lookup", "", []byte(`{"service":"ls_anytx","query":`+query+`}`))
+	r.T.Helper()
+	code, body := r.Post("/lookup", "", []byte(`{"service":"ls_anytx","query":`+query+`}`))
 	if code != 200 {
-		r.t.Fatalf("lookup %s: %d %s", query, code, body)
+		r.T.Fatalf("lookup %s: %d %s", query, code, body)
 	}
 	var a answer
 	if err := json.Unmarshal([]byte(body), &a); err != nil {
-		r.t.Fatal(err)
+		r.T.Fatal(err)
 	}
 	return a
 }
@@ -162,7 +110,7 @@ func mined(t *testing.T, r *rig, tx *transaction.Transaction, height, tip uint32
 		t.Fatal(err)
 	}
 	tx.MerklePath = mp
-	r.hdr.Set(height, *tx.TxID(), tip)
+	r.Hdr.Set(height, *tx.TxID(), tip)
 }
 
 // TestSubmitLookupRestart: valid and invalid BEEF, the STEAK and lookup
@@ -173,7 +121,7 @@ func TestSubmitLookupRestart(t *testing.T) {
 	r := newRig(t, f)
 
 	tx := f.Spend(t, 0)
-	code, body := r.submit("tm_a", testutil.BEEF(t, tx))
+	code, body := r.Submit("tm_a", testutil.BEEF(t, tx))
 	if code != 200 || body != `{"tm_a":{"outputsToAdmit":[0,1],"coinsToRetain":[]}}` {
 		t.Fatalf("valid submit: %d %s", code, body)
 	}
@@ -194,17 +142,17 @@ func TestSubmitLookupRestart(t *testing.T) {
 	// store does not hold, an uncarried topic. Each refused, nothing stored.
 	bad := f.Spend(t, 1)
 	bad.Inputs[0].UnlockingScript = f.Spend(t, 2).Inputs[0].UnlockingScript
-	if code, body := r.submit("tm_a", testutil.BEEF(t, bad)); code != 400 || !strings.Contains(body, "refused") {
+	if code, body := r.Submit("tm_a", testutil.BEEF(t, bad)); code != 400 || !strings.Contains(body, "refused") {
 		t.Fatalf("bad script: %d %s", code, body)
 	}
-	if code, _ := r.submit("tm_a", []byte("not a beef at all")); code != 400 {
+	if code, _ := r.Submit("tm_a", []byte("not a beef at all")); code != 400 {
 		t.Fatalf("garbage: %d", code)
 	}
 	foreign := testutil.NewFixture(t, 0x22).Spend(t, 0)
-	if code, body := r.submit("tm_a", testutil.BEEF(t, foreign)); code != 400 || !strings.Contains(body, "merkle") {
+	if code, body := r.Submit("tm_a", testutil.BEEF(t, foreign)); code != 400 || !strings.Contains(body, "merkle") {
 		t.Fatalf("unknown root: %d %s", code, body)
 	}
-	if code, _ := r.submit("tm_zz", testutil.BEEF(t, tx)); code != 400 {
+	if code, _ := r.Submit("tm_zz", testutil.BEEF(t, tx)); code != 400 {
 		t.Fatalf("uncarried topic: %d", code)
 	}
 	if n := len(r.lookup(outpoint(bad, 0)).Outputs); n != 0 {
@@ -212,18 +160,18 @@ func TestSubmitLookupRestart(t *testing.T) {
 	}
 
 	// Duplicate: the ordinary path answers empty arrays for the topic.
-	code, dup := r.submit("tm_a", testutil.BEEF(t, tx))
+	code, dup := r.Submit("tm_a", testutil.BEEF(t, tx))
 	if code != 200 || dup != `{"tm_a":{"outputsToAdmit":[],"coinsToRetain":[]}}` {
 		t.Fatalf("duplicate: %d %s", code, dup)
 	}
-	_, mt := r.get("/metrics")
+	_, mt := r.Get("/metrics")
 	if !strings.Contains(mt, `overlay_go_admissions_total{topic="tm_a"} 2`) || !strings.Contains(mt, `overlay_go_duplicates_total{topic="tm_a"} 1`) {
 		t.Fatalf("a duplicate was counted as an admission:\n%s\n%s", grep(mt, "overlay_go_admissions_total{"), grep(mt, "overlay_go_duplicates_total{"))
 	}
 
 	// A committed-record carrier (non-final by design) is admitted.
 	carrier := f.Carrier(t, 3)
-	if code, body := r.submit(`["tm_a","tm_b"]`, testutil.BEEF(t, carrier)); code != 200 ||
+	if code, body := r.Submit(`["tm_a","tm_b"]`, testutil.BEEF(t, carrier)); code != 200 ||
 		body != `{"tm_a":{"outputsToAdmit":[0],"coinsToRetain":[]},"tm_b":{"outputsToAdmit":[0],"coinsToRetain":[]}}` {
 		t.Fatalf("carrier on two topics: %d %s", code, body)
 	}
@@ -235,7 +183,7 @@ func TestSubmitLookupRestart(t *testing.T) {
 	if err := spend.Sign(); err != nil {
 		t.Fatal(err)
 	}
-	if code, body := r.submit("tm_a", testutil.BEEF(t, spend)); code != 200 {
+	if code, body := r.Submit("tm_a", testutil.BEEF(t, spend)); code != 200 {
 		t.Fatalf("spend: %d %s", code, body)
 	}
 	if n := len(r.lookup(outpoint(tx, 0)).Outputs); n != 0 {
@@ -248,7 +196,7 @@ func TestSubmitLookupRestart(t *testing.T) {
 
 	// Every stage of an admission was observed under the module that mounts
 	// the topic (before the restart: a duplicate admits nothing).
-	_, staged := r.get("/metrics")
+	_, staged := r.Get("/metrics")
 	for _, s := range []string{"parse", "merkle", "scripts", "fee", "lock", "admit", "payload", "commit", "notify"} {
 		series := `overlay_go_admission_stage_seconds_count{module="anytx",stage="` + s + `"} `
 		i := strings.Index(staged, series)
@@ -265,17 +213,17 @@ func TestSubmitLookupRestart(t *testing.T) {
 
 	// Restart: everything admitted is still there, and the duplicate answer
 	// is unchanged.
-	r.restart()
+	r.Restart()
 	if n := len(r.lookup(`{"all":true}`).Outputs); n != before || n != 3 {
 		t.Fatalf("after restart %d outputs, before %d, want 3 (tx.1, carrier.0, spend.0)", n, before)
 	}
-	if code, again := r.submit("tm_a", testutil.BEEF(t, tx)); code != 200 || again != dup {
+	if code, again := r.Submit("tm_a", testutil.BEEF(t, tx)); code != 200 || again != dup {
 		t.Fatalf("duplicate after restart: %d %s, before %s", code, again, dup)
 	}
 
 	// Metrics: the stage series exist from start (preset), and the store's
 	// families exist.
-	_, metrics := r.get("/metrics")
+	_, metrics := r.Get("/metrics")
 	if !strings.Contains(metrics, `overlay_go_admission_stage_seconds_count{module="anytx",stage="notify"} `) {
 		t.Fatal("stage series not preset after a restart")
 	}
@@ -291,15 +239,15 @@ func TestSubmitLookupRestart(t *testing.T) {
 func TestOrdinaryPath(t *testing.T) {
 	f := testutil.NewFixture(t, 0x31)
 	r := newRig(t, f)
-	if engine.GetAdmissionStorage(r.h.Engine.Storage) != nil {
+	if engine.GetAdmissionStorage(r.H.Engine.Storage) != nil {
 		t.Fatal("engine storage advertises the admission capability")
 	}
 	tx := f.Spend(t, 0)
-	if code, body := r.submit("tm_a,tm_b", testutil.BEEF(t, tx)); code != 200 {
+	if code, body := r.Submit("tm_a,tm_b", testutil.BEEF(t, tx)); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
 	var blobs []string
-	_ = filepath.WalkDir(filepath.Join(r.dir, "blobs"), func(p string, d os.DirEntry, _ error) error {
+	_ = filepath.WalkDir(filepath.Join(r.Dir, "blobs"), func(p string, d os.DirEntry, _ error) error {
 		if d != nil && !d.IsDir() {
 			blobs = append(blobs, p)
 		}
@@ -308,10 +256,10 @@ func TestOrdinaryPath(t *testing.T) {
 	if len(blobs) != 1 || !strings.HasSuffix(blobs[0], tx.TxID().String()+".beef") {
 		t.Fatalf("blob files: %v (one per txid, whatever the topics)", blobs)
 	}
-	if _, err := os.Stat(filepath.Join(r.dir, "index", "LOCK")); err != nil {
+	if _, err := os.Stat(filepath.Join(r.Dir, "index", "LOCK")); err != nil {
 		t.Fatalf("no pebble index: %v", err)
 	}
-	rep, err := r.h.Store.Check(t.Context())
+	rep, err := r.H.Store.Check(t.Context())
 	if err != nil || !rep.OK() || rep.Outputs != 4 || rep.Transactions != 1 {
 		t.Fatalf("check: %s %v", rep, err)
 	}
@@ -324,29 +272,29 @@ func TestReorg(t *testing.T) {
 	r := newRig(t, f)
 	tx := f.Spend(t, 0)
 	mined(t, r, tx, 150, 200)
-	if code, body := r.submit("tm_a", testutil.BEEF(t, tx)); code != 200 {
+	if code, body := r.Submit("tm_a", testutil.BEEF(t, tx)); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
-	o, err := r.h.Store.FindOutput(t.Context(), &transaction.Outpoint{Txid: *tx.TxID()}, nil, nil, false)
+	o, err := r.H.Store.FindOutput(t.Context(), &transaction.Outpoint{Txid: *tx.TxID()}, nil, nil, false)
 	if err != nil || o == nil || o.BlockHeight != 150 || o.MerkleRoot == nil || o.MerkleState != engine.MerkleStateUnmined {
 		t.Fatalf("stored coordinates: %+v %v", o, err)
 	}
-	if err := r.h.Reconcile(t.Context()); err != nil {
+	if err := r.H.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	ops, err := r.h.Store.FindOutpointsByMerkleState(t.Context(), "tm_a", engine.MerkleStateValidated, 10)
+	ops, err := r.H.Store.FindOutpointsByMerkleState(t.Context(), "tm_a", engine.MerkleStateValidated, 10)
 	if err != nil || len(ops) != 2 {
 		t.Fatalf("validated: %v %v", ops, err)
 	}
 	// The block at 150 is replaced.
-	r.hdr.Set(150, chainhash.Hash{7}, 201)
-	if err := r.h.Reconcile(t.Context()); err != nil {
+	r.Hdr.Set(150, chainhash.Hash{7}, 201)
+	if err := r.H.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if ops, _ := r.h.Store.FindOutpointsByMerkleState(t.Context(), "tm_a", engine.MerkleStateInvalidated, 10); len(ops) != 2 {
+	if ops, _ := r.H.Store.FindOutpointsByMerkleState(t.Context(), "tm_a", engine.MerkleStateInvalidated, 10); len(ops) != 2 {
 		t.Fatalf("invalidated: %v", ops)
 	}
-	_, mt := r.get("/metrics")
+	_, mt := r.Get("/metrics")
 	if !strings.Contains(mt, `overlay_go_reconcile_tip_height 201`) {
 		t.Fatalf("tip: %s", grep(mt, "reconcile"))
 	}
@@ -361,10 +309,10 @@ func TestRetention(t *testing.T) {
 	r := newRig(t, f)
 	tx := f.Spend(t, 0)
 	mined(t, r, tx, 150, 200)
-	if code, body := r.submit("tm_a", testutil.BEEF(t, tx)); code != 200 {
+	if code, body := r.Submit("tm_a", testutil.BEEF(t, tx)); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
-	if err := r.h.Reconcile(t.Context()); err != nil {
+	if err := r.H.Reconcile(t.Context()); err != nil {
 		t.Fatal(err) // proven before it is spent
 	}
 	spend := transaction.NewTransaction()
@@ -374,32 +322,32 @@ func TestRetention(t *testing.T) {
 	if err := spend.Sign(); err != nil {
 		t.Fatal(err)
 	}
-	if code, body := r.submit("tm_a", testutil.BEEF(t, spend)); code != 200 {
+	if code, body := r.Submit("tm_a", testutil.BEEF(t, spend)); code != 200 {
 		t.Fatalf("spend: %d %s", code, body)
 	}
-	if m, _ := r.h.Store.Index.Tx(t.Context(), *tx.TxID()); m == nil || !m.AllSpent || m.ProvenHeight != 150 || m.DeletedHeight != 200 {
+	if m, _ := r.H.Store.Index.Tx(t.Context(), *tx.TxID()); m == nil || !m.AllSpent || m.ProvenHeight != 150 || m.DeletedHeight != 200 {
 		t.Fatalf("meta after the engine removed the spent rows: %+v", m)
 	}
-	if res, err := r.h.Store.Retention(t.Context(), 240, 100); err != nil || res.Unlinked != 0 {
+	if res, err := r.H.Store.Retention(t.Context(), 240, 100); err != nil || res.Unlinked != 0 {
 		t.Fatalf("too shallow: %+v %v", res, err)
 	}
-	res, err := r.h.Store.Retention(t.Context(), 400, 100)
+	res, err := r.H.Store.Retention(t.Context(), 400, 100)
 	if err != nil || res.Unlinked != 1 {
 		t.Fatalf("retention: %+v %v", res, err)
 	}
-	if ok, _ := r.h.Store.Blobs.Has(t.Context(), *tx.TxID()); ok {
+	if ok, _ := r.H.Store.Blobs.Has(t.Context(), *tx.TxID()); ok {
 		t.Fatal("blob still held")
 	}
-	if ok, _ := r.h.Store.Blobs.Has(t.Context(), *spend.TxID()); !ok {
+	if ok, _ := r.H.Store.Blobs.Has(t.Context(), *spend.TxID()); !ok {
 		t.Fatal("the unspent spender's blob went")
 	}
 	if n := len(r.lookup(`{"all":true}`).Outputs); n != 1 {
 		t.Fatalf("lookup all: %d", n)
 	}
-	if m, _ := r.h.Store.Index.Tx(t.Context(), *tx.TxID()); m == nil || m.Blob {
+	if m, _ := r.H.Store.Index.Tx(t.Context(), *tx.TxID()); m == nil || m.Blob {
 		t.Fatalf("meta after retention: %+v", m)
 	}
-	_, mt := r.get("/metrics")
+	_, mt := r.Get("/metrics")
 	if !strings.Contains(mt, `overlay_go_store_retention_blobs_unlinked_total 1`) {
 		t.Fatalf("metrics: %s", grep(mt, "retention"))
 	}
@@ -411,11 +359,11 @@ func TestBackupRestore(t *testing.T) {
 	f := testutil.NewFixture(t, 0x61)
 	r := newRig(t, f)
 	for i := 0; i < 3; i++ {
-		if code, body := r.submit("tm_a", testutil.BEEF(t, f.Spend(t, uint32(i)))); code != 200 { //nolint:gosec // small
+		if code, body := r.Submit("tm_a", testutil.BEEF(t, f.Spend(t, uint32(i)))); code != 200 { //nolint:gosec // small
 			t.Fatalf("%d %s", code, body)
 		}
 	}
-	code, body := r.post("/admin/checkpoint", "", []byte(`{"name":"it-1"}`))
+	code, body := r.Post("/admin/checkpoint", "", []byte(`{"name":"it-1"}`))
 	if code != 200 {
 		t.Fatalf("checkpoint: %d %s", code, body)
 	}
@@ -423,43 +371,43 @@ func TestBackupRestore(t *testing.T) {
 		Dir string `json:"dir"`
 	}
 	_ = json.Unmarshal([]byte(body), &ans)
-	if ans.Dir != filepath.Join(r.cfg.BackupDir, "it-1") {
+	if ans.Dir != filepath.Join(r.Cfg.BackupDir, "it-1") {
 		t.Fatalf("dir %q", ans.Dir)
 	}
 	for _, bad := range []string{`{"name":"../x"}`, `{"name":"a/b"}`, `{"name":""}`, `{"name":"it-1"}`} {
-		if code, _ := r.post("/admin/checkpoint", "", []byte(bad)); code == 200 {
+		if code, _ := r.Post("/admin/checkpoint", "", []byte(bad)); code == 200 {
 			t.Fatalf("%s accepted", bad)
 		}
 	}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/admin/checkpoint", strings.NewReader(`{"name":"remote"}`))
 	req.RemoteAddr = "192.0.2.10:4000"
-	r.h.Handler.ServeHTTP(rec, req)
+	r.H.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("remote checkpoint: %d", rec.Code)
 	}
-	if code, body := r.submit("tm_a", testutil.BEEF(t, f.Spend(t, 3))); code != 200 {
+	if code, body := r.Submit("tm_a", testutil.BEEF(t, f.Spend(t, 3))); code != 200 {
 		t.Fatalf("%d %s", code, body) // after the checkpoint: not in it
 	}
 
-	cfg := *r.cfg
+	cfg := *r.Cfg
 	cfg.IndexURL = "pebble://" + filepath.Join(ans.Dir, "index")
 	cfg.BlobsURL = "file://" + filepath.Join(ans.Dir, "blobs")
 	cfg.BackupDir = ""
-	restored := &rig{t: t, hdr: r.hdr, cfg: &cfg, dir: ans.Dir}
-	restored.start()
-	defer restored.stop()
+	restored := &rig{&hostrig.Rig{T: t, Hdr: r.Hdr, Cfg: &cfg, Dir: ans.Dir}}
+	restored.Start()
+	defer restored.Stop()
 	if n := len(restored.lookup(`{"all":true}`).Outputs); n != 6 {
 		t.Fatalf("restored answers %d outputs, want 6 (three admissions of two)", n)
 	}
 	if n := len(r.lookup(`{"all":true}`).Outputs); n != 8 {
 		t.Fatalf("live answers %d, want 8", n)
 	}
-	rep, err := restored.h.Store.Check(t.Context())
+	rep, err := restored.H.Store.Check(t.Context())
 	if err != nil || !rep.OK() || rep.Blobs != 3 {
 		t.Fatalf("restored check: %s %v", rep, err)
 	}
-	if code, _ := restored.post("/admin/checkpoint", "", []byte(`{"name":"x"}`)); code != 404 {
+	if code, _ := restored.Post("/admin/checkpoint", "", []byte(`{"name":"x"}`)); code != 404 {
 		t.Fatalf("checkpoint route without a backup dir: %d", code)
 	}
 }
@@ -475,7 +423,7 @@ func TestConcurrentSubmits(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			codes[i], _ = r.submit("tm_a", testutil.BEEF(t, f.Spend(t, uint32(i)))) //nolint:gosec // small
+			codes[i], _ = r.Submit("tm_a", testutil.BEEF(t, f.Spend(t, uint32(i)))) //nolint:gosec // small
 		}(i)
 	}
 	wg.Wait()
@@ -487,7 +435,7 @@ func TestConcurrentSubmits(t *testing.T) {
 	if got := len(r.lookup(`{"all":true}`).Outputs); got != 2*n {
 		t.Fatalf("%d outputs, want %d", got, 2*n)
 	}
-	_, mt := r.get("/metrics")
+	_, mt := r.Get("/metrics")
 	if !strings.Contains(mt, fmt.Sprintf(`overlay_go_admissions_total{topic="tm_a"} %d`, 2*n)) {
 		t.Fatalf("%s", grep(mt, "admissions_total"))
 	}
@@ -517,26 +465,26 @@ func TestBsecretMounts(t *testing.T) {
 	} {
 		t.Setenv(k, v)
 	}
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: append(append([]string{}, topics...), "tm_bsecret_"+crypt), Modules: []string{"anytx", "bsecret"},
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour,
 		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
-	}}
-	r.start()
-	t.Cleanup(r.stop)
+	}}}
+	r.Start()
+	t.Cleanup(r.Stop)
 	org := "02" + strings.Repeat("ab", 31) + "01"
-	code, body := r.post("/lookup", "", []byte(`{"service":"ls_bsecret","query":{"crypt":"`+crypt+`","vaultsOf":"`+org+`"}}`))
+	code, body := r.Post("/lookup", "", []byte(`{"service":"ls_bsecret","query":{"crypt":"`+crypt+`","vaultsOf":"`+org+`"}}`))
 	if code != 200 || body != `{"type":"output-list","outputs":[]}` {
 		t.Fatalf("ls_bsecret: %d %s", code, body)
 	}
-	code, body = r.post("/lookup", "", []byte(`{"service":"ls_bsecret","query":{"crypt":"`+crypt+`","audit":"`+org+`","vault":"`+strings.Repeat("00", 32)+`"}}`))
+	code, body = r.Post("/lookup", "", []byte(`{"service":"ls_bsecret","query":{"crypt":"`+crypt+`","audit":"`+org+`","vault":"`+strings.Repeat("00", 32)+`"}}`))
 	if code != 400 || !strings.Contains(body, "priced on this host") {
 		t.Fatalf("a priced class through the engine: %d %s", code, body)
 	}
 	// anytx still answers its own topics.
-	if code, _ := r.post("/lookup", "", []byte(`{"service":"ls_anytx","query":{"all":true}}`)); code != 200 {
+	if code, _ := r.Post("/lookup", "", []byte(`{"service":"ls_anytx","query":{"all":true}}`)); code != 200 {
 		t.Fatal("ls_anytx")
 	}
 	var terms *http.Response
@@ -555,17 +503,17 @@ func TestBsecretMounts(t *testing.T) {
 		t.Fatalf("terms: %d %s", terms.StatusCode, tb)
 	}
 	// A tm_bsecret_ topic left to anytx is refused at mount.
-	r.stop()
-	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.cfg.Topics, ","))
-	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
+	r.Stop()
+	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.Cfg.Topics, ","))
+	if _, err := host.New(t.Context(), r.Cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
 		t.Fatalf("two managers on one topic: %v", err)
 	}
 	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(topics, ","))
 	t.Setenv("BSECRET_LISTEN", "")
 	t.Setenv("BSECRET_PRICES", "")
 	t.Setenv("OVERLAY_TOPICS", strings.Join(append(append([]string{}, topics...), "tm_bsecret_"+crypt, "tm_bsecret_other_abcdefghij"), ","))
-	r.cfg.Topics = append(r.cfg.Topics, "tm_bsecret_other_abcdefghij")
-	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "BSECRET_CRYPTS does not configure it") {
+	r.Cfg.Topics = append(r.Cfg.Topics, "tm_bsecret_other_abcdefghij")
+	if _, err := host.New(t.Context(), r.Cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "BSECRET_CRYPTS does not configure it") {
 		t.Fatalf("a crypt topic nobody configures: %v", err)
 	}
 }
@@ -697,26 +645,26 @@ func TestBstoreMounts(t *testing.T) {
 	} {
 		t.Setenv(k, v)
 	}
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: carried, Modules: []string{"anytx", "bstore"},
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour,
 		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
-	}}
-	r.start()
-	t.Cleanup(r.stop)
+	}}}
+	r.Start()
+	t.Cleanup(r.Stop)
 	carrier := b.put(bucket, "a.txt")
 	entryQ := []byte(`{"service":"ls_bstore","query":{"bucket":"` + bucket + `","entry":"` + carrier.TxID().String() + `"}}`)
 	answered := func() int {
-		code, body := r.post("/lookup", "", entryQ)
+		code, body := r.Post("/lookup", "", entryQ)
 		var a answer
 		if code != 200 || json.Unmarshal([]byte(body), &a) != nil || a.Type != "output-list" {
 			t.Fatalf("ls_bstore: %d %s", code, body)
 		}
 		return len(a.Outputs)
 	}
-	code, body := r.submit(records, testutil.BEEF(t, carrier))
+	code, body := r.Submit(records, testutil.BEEF(t, carrier))
 	if code != 200 || !strings.Contains(body, `"outputsToAdmit":[0]`) {
 		t.Fatalf("the carrier: %d %s", code, body)
 	}
@@ -724,7 +672,7 @@ func TestBstoreMounts(t *testing.T) {
 		t.Fatal("the entry is not answered")
 	}
 	// Restarted, the index is rebuilt from the store and the journal.
-	r.restart()
+	r.Restart()
 	if answered() != 1 {
 		t.Fatal("the entry is not answered after a restart")
 	}
@@ -732,11 +680,11 @@ func TestBstoreMounts(t *testing.T) {
 		t.Fatalf("no journal: %v", err)
 	}
 	// The blob topic refuses everything.
-	if code, body := r.submit(blobs, testutil.BEEF(t, carrier)); code == 200 || !strings.Contains(body, "piece") {
+	if code, body := r.Submit(blobs, testutil.BEEF(t, carrier)); code == 200 || !strings.Contains(body, "piece") {
 		t.Fatalf("the blob topic: %d %s", code, body)
 	}
 	// A priced class through the engine is refused, where to ask said.
-	code, body = r.post("/lookup", "", []byte(`{"service":"ls_bstore","query":{"bucket":"`+bucket+`","owner":"`+hex.EncodeToString(b.priv.PubKey().Compressed())+`","export":"`+strings.Repeat("00", 32)+`","after":""}}`))
+	code, body = r.Post("/lookup", "", []byte(`{"service":"ls_bstore","query":{"bucket":"`+bucket+`","owner":"`+hex.EncodeToString(b.priv.PubKey().Compressed())+`","export":"`+strings.Repeat("00", 32)+`","after":""}}`))
 	if code != 400 || !strings.Contains(body, "priced on this host") {
 		// An export of a chain the host does not serve is refused before any price.
 		if code != 400 || !strings.Contains(body, "does not serve") {
@@ -749,7 +697,7 @@ func TestBstoreMounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, body := r.submit(records, sweepBEEF); code != 200 || !strings.Contains(body, `"outputsToAdmit":[0]`) {
+	if code, body := r.Submit(records, sweepBEEF); code != 200 || !strings.Contains(body, `"outputsToAdmit":[0]`) {
 		t.Fatalf("the sweep: %d %s", code, body)
 	}
 	if answered() != 0 {
@@ -758,7 +706,7 @@ func TestBstoreMounts(t *testing.T) {
 	decided := false
 	for i := 0; i < 100 && !decided; i++ {
 		time.Sleep(100 * time.Millisecond)
-		_, body := r.submit(records, testutil.BEEF(t, carrier))
+		_, body := r.Submit(records, testutil.BEEF(t, carrier))
 		decided = strings.Contains(body, `"outputsToAdmit":[0]`)
 	}
 	if !decided {
@@ -783,17 +731,17 @@ func TestBstoreMounts(t *testing.T) {
 		t.Fatalf("terms: %d %s", terms.StatusCode, tb)
 	}
 	// A bstore topic left to anytx is refused at mount.
-	r.stop()
-	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.cfg.Topics, ","))
-	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
+	r.Stop()
+	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.Cfg.Topics, ","))
+	if _, err := host.New(t.Context(), r.Cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
 		t.Fatalf("two managers on one topic: %v", err)
 	}
 	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(topics, ","))
 	t.Setenv("BSTORE_LISTEN", "")
 	t.Setenv("BSTORE_PRICES", "")
 	t.Setenv("OVERLAY_TOPICS", strings.Join(append(append([]string{}, carried...), "tm_bstore_other_abcdefghij"), ","))
-	r.cfg.Topics = append(r.cfg.Topics, "tm_bstore_other_abcdefghij")
-	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "BSTORE_BUCKETS does not configure it") {
+	r.Cfg.Topics = append(r.Cfg.Topics, "tm_bstore_other_abcdefghij")
+	if _, err := host.New(t.Context(), r.Cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "BSTORE_BUCKETS does not configure it") {
 		t.Fatalf("a bucket topic nobody configures: %v", err)
 	}
 }
