@@ -51,10 +51,9 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
   [catch-up.md](catch-up.md)): the restarted host pulls once at start and
   every `OVERLAY_GASP_INTERVAL_SECONDS` after, so an object lost in the
   window is back within one interval of the restart. Not on the replay-only
-  topics, whose applications forbid an unordered sync: on bsecret's, bstore's
-  and borg's the module's ordered replay brings it back on the same schedule
-  (each token with its parent; [catch-up.md](catch-up.md)); bweb's and bdns's
-  have no replayer yet and are not repaired. The
+  topics, whose applications forbid an unordered sync: on those the module's
+  ordered replay brings it back on the same schedule (each token with its
+  parent; [catch-up.md](catch-up.md)). The
   WAL is one log, so a pull's cursor written after an admission is never kept
   when the admission is lost. The edge's retry cache repairs multicast loss
   before delivery, not after it. On a consumer NVMe an fsync is about 1.5 ms, so
