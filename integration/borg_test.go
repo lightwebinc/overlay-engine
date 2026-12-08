@@ -17,6 +17,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	_ "github.com/lightwebinc/overlay-engine/modules/borg"
 )
@@ -148,15 +149,15 @@ func TestBorgMounts(t *testing.T) {
 	t.Setenv("BORG_HALLS", v.Hall)
 	t.Setenv("BORG_STATE_DIR", filepath.Join(dir, "borg-state"))
 	t.Setenv("BORG_HEADERS_URL", hdr.URL)
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: carried, Modules: []string{"anytx", "borg"},
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour,
 		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
-	}}
-	r.start()
-	t.Cleanup(r.stop)
+	}}}
+	r.Start()
+	t.Cleanup(r.Stop)
 
 	type steak map[string]struct {
 		OutputsToAdmit []uint32 `json:"outputsToAdmit"`
@@ -174,7 +175,7 @@ func TestBorgMounts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		code, body := r.submit(v.Topic, beef)
+		code, body := r.Submit(v.Topic, beef)
 		var s steak
 		_ = json.Unmarshal([]byte(body), &s)
 		switch {
@@ -236,7 +237,7 @@ func TestBorgMounts(t *testing.T) {
 			}
 		}
 		// A member answer carries its inclusion path as context.
-		_, body := r.post("/lookup", "", []byte(`{"service":"ls_borg","query":`+q(`"org":"`+org+`","member":"`+borgAlice+`"`)+`}`))
+		_, body := r.Post("/lookup", "", []byte(`{"service":"ls_borg","query":`+q(`"org":"`+org+`","member":"`+borgAlice+`"`)+`}`))
 		var a struct {
 			Outputs []struct {
 				Context []int `json:"context"`
@@ -247,31 +248,31 @@ func TestBorgMounts(t *testing.T) {
 		}
 	}
 	check("live")
-	r.restart()
+	r.Restart()
 	check("restarted")
 	// A duplicate answers empty.
-	if code, body := r.submit(v.Topic, duplicate); code != 200 || !strings.Contains(body, `"outputsToAdmit":[]`) {
+	if code, body := r.Submit(v.Topic, duplicate); code != 200 || !strings.Contains(body, `"outputsToAdmit":[]`) {
 		t.Fatalf("duplicate: %d %s", code, body)
 	}
 	if lines, err := os.ReadFile(filepath.Join(dir, "borg-state", "borg-rows.jsonl")); err != nil || len(lines) == 0 {
 		t.Fatalf("the rows journal: %v", err)
 	}
 	// An unknown member is refused, never answered empty.
-	if code, _ := r.post("/lookup", "", []byte(`{"service":"ls_borg","query":`+q(`"org":"`+org+`","fast":"x"`)+`}`)); code == 200 {
+	if code, _ := r.Post("/lookup", "", []byte(`{"service":"ls_borg","query":`+q(`"org":"`+org+`","fast":"x"`)+`}`)); code == 200 {
 		t.Fatal("an unknown query member answered")
 	}
 	// tm_borg_ left to anytx is refused at mount, and so is a carried
 	// tm_borg_ topic BORG_HALLS does not configure.
-	r.stop()
-	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.cfg.Topics, ","))
-	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
+	r.Stop()
+	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(r.Cfg.Topics, ","))
+	if _, err := host.New(t.Context(), r.Cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), "claimed by both") {
 		t.Fatalf("two managers on one topic: %v", err)
 	}
 	t.Setenv("OVERLAY_ANYTX_TOPICS", strings.Join(topics, ","))
 	extra := "tm_borg_third_mkvbqzxtrw"
 	t.Setenv("OVERLAY_TOPICS", strings.Join(append(append([]string{}, carried...), extra), ","))
-	r.cfg.Topics = append(append([]string{}, carried...), extra)
-	if _, err := host.New(t.Context(), r.cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), extra) {
+	r.Cfg.Topics = append(append([]string{}, carried...), extra)
+	if _, err := host.New(t.Context(), r.Cfg, "it", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || !strings.Contains(err.Error(), extra) {
 		t.Fatalf("a carried hall borg does not configure: %v", err)
 	}
 }
@@ -307,12 +308,12 @@ func TestReplayBorg(t *testing.T) {
 	a := replayRig(t, hdr, env(t.TempDir()), carried, []string{"anytx", "borg"}, nil)
 	for _, c := range v.Cases {
 		if c.Verdict == "admit" {
-			if code, body := a.submit(v.Topic, v.beef(t, c.Name)); code != 200 {
+			if code, body := a.Submit(v.Topic, v.beef(t, c.Name)); code != 200 {
 				t.Fatalf("host a, %s: %d %s", c.Name, code, body)
 			}
 		}
 	}
-	b := replayRig(t, hdr, env(t.TempDir()), carried, []string{"anytx", "borg"}, []string{a.srv.URL})
+	b := replayRig(t, hdr, env(t.TempDir()), carried, []string{"anytx", "borg"}, []string{a.Srv.URL})
 	for _, n := range []string{"org-token-genesis", "group-token-create"} {
 		mustSubmit(t, b, v.Topic, v.beef(t, n))
 	}
@@ -339,14 +340,14 @@ func TestReplayBorg(t *testing.T) {
 	if snap(b) == want {
 		t.Fatal("host b is level before the round")
 	}
-	tally := b.h.Syncer.ReplayRound(t.Context())
+	tally := b.H.Syncer.ReplayRound(t.Context())
 	if got := snap(b); got != want {
 		t.Fatalf("after one round (%+v):\n%s\nwant\n%s", tally, got, want)
 	}
 	if tally.Results["ok"] != 1 || tally.Objects["admitted"] != 7 {
 		t.Fatalf("round: %+v", tally)
 	}
-	peer := a.srv.URL
+	peer := a.Srv.URL
 	for series, want := range map[string]string{
 		`overlay_go_replay_rounds_total{peer="` + peer + `",result="ok"}`:                         "1",
 		`overlay_go_replay_objects_total{kind="token",result="admitted",topic="` + v.Topic + `"}`: "3",
@@ -363,7 +364,7 @@ func TestReplayBorg(t *testing.T) {
 	if got := metricValue(t, a, `overlay_go_gasp_served_total{result="replay-only",route="sync"}`); got != "0" {
 		t.Errorf("GASP was asked for the topic %s times", got)
 	}
-	again := b.h.Syncer.ReplayRound(t.Context())
+	again := b.H.Syncer.ReplayRound(t.Context())
 	if len(again.Objects) != 0 || again.Results["ok"] != 1 {
 		t.Fatalf("a second round: %+v", again)
 	}

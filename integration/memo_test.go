@@ -23,14 +23,14 @@ func TestAppliedCheckedOncePerTopic(t *testing.T) {
 	}
 	beef := testutil.BEEF(t, f.Spend(t, 0))
 	before := reads()
-	if code, body := r.submit("tm_a,tm_b", beef); code != 200 {
+	if code, body := r.Submit("tm_a,tm_b", beef); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
 	if got := reads() - before; got != 2 {
 		t.Fatalf("a fresh object on two topics read the applied record %v times, want 2", got)
 	}
 	before = reads()
-	if code, body := r.submit("tm_a,tm_b", beef); code != 200 {
+	if code, body := r.Submit("tm_a,tm_b", beef); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
 	if got := reads() - before; got != 2 {

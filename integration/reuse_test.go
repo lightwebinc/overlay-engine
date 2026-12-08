@@ -17,6 +17,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	"github.com/lightwebinc/overlay-engine/modules/anytx"
 	"github.com/lightwebinc/overlay-engine/pkg/module"
@@ -101,7 +102,7 @@ func TestReloadKeepsUnchangedModules(t *testing.T) {
 	rl := host.NewReloader(ctx, h, src, "it", log, nil)
 	srv := httptest.NewServer(rl)
 	t.Cleanup(func() { srv.Close(); cancel(); _ = rl.Close(context.Background()) })
-	r := &rig{t: t, srv: srv}
+	r := &rig{&hostrig.Rig{T: t, Srv: srv}}
 	waitRunning := func(want int32) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -131,10 +132,10 @@ func TestReloadKeepsUnchangedModules(t *testing.T) {
 		t.Fatalf("a topic for anytx rebuilt the probe: builds %d restores %d", b, rs)
 	}
 	waitRunning(1)
-	if code, body := r.submit("tm_b", testutil.BEEF(t, f.Spend(t, 0))); code != 200 {
+	if code, body := r.Submit("tm_b", testutil.BEEF(t, f.Spend(t, 0))); code != 200 {
 		t.Fatalf("tm_b after the reload: %d %s", code, body)
 	}
-	if code, body := r.submit("tm_p_1", testutil.BEEF(t, f.Spend(t, 1))); code != 200 || !strings.Contains(body, "tm_p_1") {
+	if code, body := r.Submit("tm_p_1", testutil.BEEF(t, f.Spend(t, 1))); code != 200 || !strings.Contains(body, "tm_p_1") {
 		t.Fatalf("the kept probe topic after the reload: %d %s", code, body)
 	}
 
@@ -163,7 +164,7 @@ func TestReloadKeepsUnchangedModules(t *testing.T) {
 		t.Fatalf("a rollback rebuilt the probe: builds %d", b)
 	}
 	waitRunning(1)
-	if code, _ := r.submit("tm_p_2", testutil.BEEF(t, f.Spend(t, 2))); code != 200 {
+	if code, _ := r.Submit("tm_p_2", testutil.BEEF(t, f.Spend(t, 2))); code != 200 {
 		t.Fatalf("tm_p_2 after the rollback: %d", code)
 	}
 }

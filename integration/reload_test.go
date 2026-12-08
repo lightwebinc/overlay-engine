@@ -17,6 +17,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 )
 
@@ -65,11 +66,11 @@ func TestReloadTopics(t *testing.T) {
 	rl := host.NewReloader(ctx, h, src, "it", log, nil)
 	srv := httptest.NewServer(rl)
 	t.Cleanup(func() { srv.Close(); cancel(); _ = rl.Close(context.Background()) })
-	r := &rig{t: t, srv: srv}
+	r := &rig{&hostrig.Rig{T: t, Srv: srv}}
 
 	topicsListed := func() map[string]json.RawMessage {
 		t.Helper()
-		_, body := r.get("/listTopicManagers")
+		_, body := r.Get("/listTopicManagers")
 		var m map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(body), &m); err != nil {
 			t.Fatal(body, err)
@@ -77,10 +78,10 @@ func TestReloadTopics(t *testing.T) {
 		return m
 	}
 	tx := f.Spend(t, 0)
-	if code, body := r.submit("tm_a", testutil.BEEF(t, tx)); code != 200 {
+	if code, body := r.Submit("tm_a", testutil.BEEF(t, tx)); code != 200 {
 		t.Fatalf("before: %d %s", code, body)
 	}
-	if code, _ := r.submit("tm_b", testutil.BEEF(t, f.Spend(t, 1))); code != 400 {
+	if code, _ := r.Submit("tm_b", testutil.BEEF(t, f.Spend(t, 1))); code != 400 {
 		t.Fatalf("tm_b before the reload: %d, want 400", code)
 	}
 
@@ -103,14 +104,14 @@ func TestReloadTopics(t *testing.T) {
 		t.Fatalf("listed %v, want tm_a and tm_b", m)
 	}
 	tx2 := f.Spend(t, 1)
-	if code, body := r.submit("tm_b", testutil.BEEF(t, tx2)); code != 200 || !strings.Contains(body, `"tm_b":{"outputsToAdmit":[0,1]`) {
+	if code, body := r.Submit("tm_b", testutil.BEEF(t, tx2)); code != 200 || !strings.Contains(body, `"tm_b":{"outputsToAdmit":[0,1]`) {
 		t.Fatalf("tm_b after the reload: %d %s", code, body)
 	}
 	// What was admitted before the reload is still answered.
 	if n := len(r.lookup(outpoint(tx, 1)).Outputs); n != 1 {
 		t.Fatalf("a row admitted before the reload is not answered (%d)", n)
 	}
-	if code, body := r.submit("tm_a", testutil.BEEF(t, tx)); code != 200 || body != `{"tm_a":{"outputsToAdmit":[],"coinsToRetain":[]}}` {
+	if code, body := r.Submit("tm_a", testutil.BEEF(t, tx)); code != 200 || body != `{"tm_a":{"outputsToAdmit":[],"coinsToRetain":[]}}` {
 		t.Fatalf("the earlier object is not a duplicate after the reload: %d %s", code, body)
 	}
 
@@ -120,7 +121,7 @@ func TestReloadTopics(t *testing.T) {
 	if err == nil || !res.RolledBack {
 		t.Fatalf("a file that does not build: %+v %v", res, err)
 	}
-	if code, _ := r.submit("tm_b", testutil.BEEF(t, f.Spend(t, 2))); code != 200 {
+	if code, _ := r.Submit("tm_b", testutil.BEEF(t, f.Spend(t, 2))); code != 200 {
 		t.Fatalf("after a rollback the previous topics are not served: %d", code)
 	}
 
@@ -129,16 +130,16 @@ func TestReloadTopics(t *testing.T) {
 	if res, err = rl.Reload(t.Context()); err != nil || len(res.Removed) != 1 {
 		t.Fatalf("drop: %+v %v", res, err)
 	}
-	if code, _ := r.submit("tm_b", testutil.BEEF(t, f.Spend(t, 3))); code != 400 {
+	if code, _ := r.Submit("tm_b", testutil.BEEF(t, f.Spend(t, 3))); code != 400 {
 		t.Fatalf("tm_b after it was dropped: %d, want 400", code)
 	}
-	_, mt := r.get("/metrics")
+	_, mt := r.Get("/metrics")
 	if !strings.Contains(mt, `overlay_go_reloads_total{result="ok"} 2`) || !strings.Contains(mt, `overlay_go_reloads_total{result="rolled_back"} 1`) {
 		t.Fatalf("reload counts:\n%s", grep(mt, "overlay_go_reloads_total"))
 	}
 
 	// The admin route answers loopback callers.
-	code, body := r.post("/admin/reload", "", nil)
+	code, body := r.Post("/admin/reload", "", nil)
 	if code != 200 || !strings.Contains(body, `"changed":false`) {
 		t.Fatalf("POST /admin/reload: %d %s", code, body)
 	}
@@ -227,7 +228,7 @@ func TestReloadUnderLoad(t *testing.T) {
 	}
 	// Each of the four was admitted exactly once, through the reload: two
 	// outputs each, nothing lost, nothing twice.
-	r := &rig{t: t, srv: srv}
+	r := &rig{&hostrig.Rig{T: t, Srv: srv}}
 	if got := len(r.lookup(`{"all":true}`).Outputs); got != 8 {
 		t.Fatalf("%d outputs answered after the reload, want 8", got)
 	}
@@ -236,7 +237,7 @@ func TestReloadUnderLoad(t *testing.T) {
 	if rl.Host() == h {
 		t.Fatal("the reload did not serve the next host")
 	}
-	if code, _ := r.submit("tm_c", four[0]); code != 200 {
+	if code, _ := r.Submit("tm_c", four[0]); code != 200 {
 		t.Fatalf("the topic the reload added: %d", code)
 	}
 }

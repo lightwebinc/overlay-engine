@@ -90,7 +90,7 @@ func (a *assetStub) questions() int {
 // its BEEF carries, and whether its subject is proven.
 func stored(t *testing.T, r *rig, service, query string) []string {
 	t.Helper()
-	code, body := r.post("/lookup", "", []byte(`{"service":"`+service+`","query":`+query+`}`))
+	code, body := r.Post("/lookup", "", []byte(`{"service":"`+service+`","query":`+query+`}`))
 	var a answer
 	if code != 200 || json.Unmarshal([]byte(body), &a) != nil {
 		t.Fatalf("%s %s: %d %s", service, query, code, body)
@@ -305,7 +305,7 @@ func TestReplayBweb(t *testing.T) {
 		t.Helper()
 		last := 0.0
 		for seq, tx := range s.tokens {
-			o, err := r.h.Store.FindOutput(t.Context(), &transaction.Outpoint{Txid: *tx.TxID()}, &topic, nil, false)
+			o, err := r.H.Store.FindOutput(t.Context(), &transaction.Outpoint{Txid: *tx.TxID()}, &topic, nil, false)
 			if err != nil || o == nil {
 				t.Fatalf("token %d is not stored: %v", seq, err)
 			}
@@ -325,9 +325,9 @@ func TestReplayBweb(t *testing.T) {
 		if snap(b, skip) == want {
 			t.Fatal("host b is level before the round")
 		}
-		peer := a.srv.URL
+		peer := a.Srv.URL
 		asked := metricValue(t, a, `bweb_lookups_total{kind="token"}`)
-		tally := b.h.Syncer.ReplayRound(t.Context())
+		tally := b.H.Syncer.ReplayRound(t.Context())
 		if got := snap(b, skip); got != want {
 			t.Fatalf("after one round (%+v):\n%s\nwant\n%s", tally, got, want)
 		}
@@ -367,28 +367,28 @@ func TestReplayBweb(t *testing.T) {
 		if now := metricValue(t, a, `bweb_lookups_total{kind="token"}`); (now != asked) != questions {
 			t.Errorf("token questions of host a went from %s to %s", asked, now)
 		}
-		again := b.h.Syncer.ReplayRound(t.Context())
+		again := b.H.Syncer.ReplayRound(t.Context())
 		if len(again.Objects) != 0 || again.Results["ok"] != 1 {
 			t.Fatalf("a second round: %+v", again)
 		}
 		// Restarted, host b's index lists only the unspent token; what its
 		// topic applied is not offered again.
-		b.restart()
-		if again = b.h.Syncer.ReplayRound(t.Context()); len(again.Objects) != 0 || again.Results["ok"] != 1 {
+		b.Restart()
+		if again = b.H.Syncer.ReplayRound(t.Context()); len(again.Objects) != 0 || again.Results["ok"] != 1 {
 			t.Fatalf("a round after a restart: %+v", again)
 		}
 	}
 	hosts := func(t *testing.T, skip string, questions bool) {
 		t.Run("none", func(t *testing.T) {
 			before := asset.questions()
-			b := replayRig(t, hdr, env(asset.URL), carried, mods, []string{a.srv.URL})
+			b := replayRig(t, hdr, env(asset.URL), carried, mods, []string{a.Srv.URL})
 			level(t, b, 0, skip, questions)
 			if asset.questions() == before {
 				t.Error("the chain source was not asked for the chain tree")
 			}
 		})
 		t.Run("prefix", func(t *testing.T) {
-			b := replayRig(t, hdr, env(""), carried, mods, []string{a.srv.URL})
+			b := replayRig(t, hdr, env(""), carried, mods, []string{a.Srv.URL})
 			for _, beef := range s.beefs[:2] {
 				mustSubmit(t, b, topic, beef)
 			}
@@ -411,12 +411,12 @@ func TestReplayBweb(t *testing.T) {
 	// admitted, each on the parent the peer gave, and the records; the
 	// host then answers the site's settings as a does.
 	t.Run("none, no chain source", func(t *testing.T) {
-		b := replayRig(t, hdr, env(""), carried, mods, []string{a.srv.URL})
-		tally := b.h.Syncer.ReplayRound(t.Context())
+		b := replayRig(t, hdr, env(""), carried, mods, []string{a.Srv.URL})
+		tally := b.H.Syncer.ReplayRound(t.Context())
 		if tally.Results["ok"] != 1 || tally.Objects["admitted"] != len(s.tokens)-1+3 || len(tally.Objects) != 1 {
 			t.Fatalf("round: %+v", tally)
 		}
-		if got := metricValue(t, b, `overlay_go_replay_gaps{peer="`+a.srv.URL+`",topic="`+topic+`"}`); got != "1" {
+		if got := metricValue(t, b, `overlay_go_replay_gaps{peer="`+a.Srv.URL+`",topic="`+topic+`"}`); got != "1" {
 			t.Errorf("gaps = %s, want 1", got)
 		}
 		if got := answered(t, b, "ls_bweb", `{"kind":"tokens",`+site+`}`); fmt.Sprint(got) != fmt.Sprint(sorted(chain[1:]...)) {
@@ -439,7 +439,7 @@ func TestReplayBweb(t *testing.T) {
 	for k, v := range env("") {
 		t.Setenv(k, v)
 	}
-	a.restart()
+	a.Restart()
 	if got := answered(t, a, "ls_bweb", `{"kind":"tokens",`+site+`}`); fmt.Sprint(got) != fmt.Sprint(chain[len(chain)-1:]) {
 		t.Fatalf("restarted, host a lists %v, want only %v", got, chain[len(chain)-1:])
 	}

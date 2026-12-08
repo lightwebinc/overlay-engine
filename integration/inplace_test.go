@@ -20,6 +20,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	"github.com/lightwebinc/overlay-engine/modules/anytx"
 	"github.com/lightwebinc/overlay-engine/pkg/module"
@@ -230,7 +231,7 @@ func TestReloadTakesChangesInPlace(t *testing.T) {
 	rl := host.NewReloader(ctx, h, src, "it", log, nil)
 	srv := httptest.NewServer(rl)
 	t.Cleanup(func() { srv.Close(); cancel(); _ = rl.Close(context.Background()) })
-	r := &rig{t: t, srv: srv}
+	r := &rig{&hostrig.Rig{T: t, Srv: srv}}
 	waitRunning := func(want int32) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -266,7 +267,7 @@ func TestReloadTakesChangesInPlace(t *testing.T) {
 	}
 	counts(1, 1, 1)
 	waitRunning(1)
-	if code, body := r.submit("tm_ip_y", testutil.BEEF(t, f.Spend(t, 0))); code != 200 || !strings.Contains(body, "tm_ip_y") {
+	if code, body := r.Submit("tm_ip_y", testutil.BEEF(t, f.Spend(t, 0))); code != 200 || !strings.Contains(body, "tm_ip_y") {
 		t.Fatalf("the added topic: %d %s", code, body)
 	}
 
@@ -325,7 +326,7 @@ func TestReloadTakesChangesInPlace(t *testing.T) {
 	}
 	counts(2, 2, 4)
 	waitRunning(1)
-	if code, _ := r.submit("tm_ip_y", testutil.BEEF(t, f.Spend(t, 1))); code != 200 {
+	if code, _ := r.Submit("tm_ip_y", testutil.BEEF(t, f.Spend(t, 1))); code != 200 {
 		t.Fatalf("serving after a refused reload: %d", code)
 	}
 
@@ -338,10 +339,10 @@ func TestReloadTakesChangesInPlace(t *testing.T) {
 	}
 	counts(3, 3, 5)
 	waitRunning(1)
-	if code, _ := r.submit("tm_ip_fail", testutil.BEEF(t, f.Spend(t, 2))); code == 200 {
+	if code, _ := r.Submit("tm_ip_fail", testutil.BEEF(t, f.Spend(t, 2))); code == 200 {
 		t.Fatal("the topic of a failed change is carried")
 	}
-	if code, _ := r.submit("tm_ip_y", testutil.BEEF(t, f.Spend(t, 3))); code != 200 {
+	if code, _ := r.Submit("tm_ip_y", testutil.BEEF(t, f.Spend(t, 3))); code != 200 {
 		t.Fatalf("serving after the rollback: %d", code)
 	}
 	if n := ipDups.Load(); n != 0 {

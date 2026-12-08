@@ -15,6 +15,7 @@ import (
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 	"github.com/lightwebinc/overlay-engine/pkg/module"
 )
@@ -83,24 +84,24 @@ func TestPrecheckReachesTheManager(t *testing.T) {
 	t.Cleanup(hdr.Close)
 	dir := t.TempDir()
 	t.Setenv("OVERLAY_ANYTX_TOPICS", "tm_a")
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: topics, Modules: []string{"anytx", "precheck-test"},
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour,
 		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
-	}}
-	r.start()
-	t.Cleanup(r.stop)
+	}}}
+	r.Start()
+	t.Cleanup(r.Stop)
 	p0, f0, a0 := pre.counts()
 	beef := testutil.BEEF(t, f.Spend(t, 0))
-	if code, body := r.submit("tm_a,tm_b", beef); code != 200 {
+	if code, body := r.Submit("tm_a,tm_b", beef); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
 	if p, found, absent := pre.counts(); p-p0 != 1 || found-f0 != 1 || absent != a0 {
 		t.Fatalf("prechecks %d, admissions that found the precheck %d, that did not %d", p-p0, found-f0, absent-a0)
 	}
-	if code, body := r.submit("tm_a,tm_b", beef); code != 200 {
+	if code, body := r.Submit("tm_a,tm_b", beef); code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
 	if p, found, absent := pre.counts(); p-p0 != 2 || found-f0 != 1 || absent != a0 {

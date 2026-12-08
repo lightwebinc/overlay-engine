@@ -352,7 +352,7 @@ func replayBdns(t *testing.T, kind zonerec.Chain, height uint32) {
 		qs = append(qs, `{"kind":"`+k+`",`+zone+`}`)
 	}
 	snap := func(r *rig) string {
-		_, state := r.post("/lookup", "", []byte(`{"service":"ls_bdns","query":{"kind":"state",`+zone+`}}`))
+		_, state := r.Post("/lookup", "", []byte(`{"service":"ls_bdns","query":{"kind":"state",`+zone+`}}`))
 		out := []string{"state: " + state}
 		for _, q := range qs {
 			out = append(out, q+": "+strings.Join(answered(t, r, "ls_bdns", q), ","))
@@ -369,7 +369,7 @@ func replayBdns(t *testing.T, kind zonerec.Chain, height uint32) {
 	}
 	score := func(r *rig, tx *transaction.Transaction) float64 {
 		t.Helper()
-		o, err := r.h.Store.FindOutput(t.Context(), &transaction.Outpoint{Txid: *tx.TxID()}, &topic, nil, false)
+		o, err := r.H.Store.FindOutput(t.Context(), &transaction.Outpoint{Txid: *tx.TxID()}, &topic, nil, false)
 		if err != nil || o == nil {
 			t.Fatalf("%s is not stored: %v", tx.TxID(), err)
 		}
@@ -412,8 +412,8 @@ func replayBdns(t *testing.T, kind zonerec.Chain, height uint32) {
 		if snap(b) == want {
 			t.Fatal("host b is level before the round")
 		}
-		peer := a.srv.URL
-		tally := b.h.Syncer.ReplayRound(t.Context())
+		peer := a.Srv.URL
+		tally := b.H.Syncer.ReplayRound(t.Context())
 		if got := snap(b); got != want {
 			t.Fatalf("after one round (%+v):\n%s\nwant\n%s", tally, got, want)
 		}
@@ -453,26 +453,26 @@ func replayBdns(t *testing.T, kind zonerec.Chain, height uint32) {
 		if got := metricValue(t, b, `overlay_go_replay_questions_total{peer="`+peer+`",result="refused"}`); got != "0" {
 			t.Errorf("host a refused %s questions", got)
 		}
-		again := b.h.Syncer.ReplayRound(t.Context())
+		again := b.H.Syncer.ReplayRound(t.Context())
 		if len(again.Objects) != 0 || again.Results["ok"] != 1 {
 			t.Fatalf("a second round: %+v", again)
 		}
-		b.restart()
-		if again = b.h.Syncer.ReplayRound(t.Context()); len(again.Objects) != 0 || again.Results["ok"] != 1 || snap(b) != want {
+		b.Restart()
+		if again = b.H.Syncer.ReplayRound(t.Context()); len(again.Objects) != 0 || again.Results["ok"] != 1 || snap(b) != want {
 			t.Fatalf("a round after a restart: %+v", again)
 		}
 	}
 	hosts := func(t *testing.T) {
 		t.Run("none", func(t *testing.T) {
 			before := asset.questions()
-			b := replayRig(t, hdr, env(asset.URL), carried, mods, []string{a.srv.URL})
+			b := replayRig(t, hdr, env(asset.URL), carried, mods, []string{a.Srv.URL})
 			level(t, b, 0)
 			if asset.questions() == before {
 				t.Error("the chain view was not asked for the chain tree")
 			}
 		})
 		t.Run("prefix", func(t *testing.T) {
-			b := replayRig(t, hdr, env(""), carried, mods, []string{a.srv.URL})
+			b := replayRig(t, hdr, env(""), carried, mods, []string{a.Srv.URL})
 			c.publish(b, 0, 1)
 			level(t, b, 2)
 		})
@@ -500,8 +500,8 @@ func replayBdns(t *testing.T, kind zonerec.Chain, height uint32) {
 	// With no chain view a host that holds none is given nothing: a peer
 	// stores the first token alone, and its parent is the chain tree.
 	t.Run("none, no chain view", func(t *testing.T) {
-		b := replayRig(t, hdr, env(""), carried, mods, []string{a.srv.URL})
-		tally := b.h.Syncer.ReplayRound(t.Context())
+		b := replayRig(t, hdr, env(""), carried, mods, []string{a.Srv.URL})
+		tally := b.H.Syncer.ReplayRound(t.Context())
 		if tally.Objects["admitted"] != len(c.records) || len(tally.Objects) != 1 || logOf(b) != "[]" {
 			t.Fatalf("round: %+v, log %s", tally, logOf(b))
 		}
@@ -510,7 +510,7 @@ func replayBdns(t *testing.T, kind zonerec.Chain, height uint32) {
 				t.Errorf("%s objects admitted = %s, want 0", k, got)
 			}
 		}
-		if got := metricValue(t, b, `overlay_go_replay_gaps{peer="`+a.srv.URL+`",topic="`+topic+`"}`); got != "1" {
+		if got := metricValue(t, b, `overlay_go_replay_gaps{peer="`+a.Srv.URL+`",topic="`+topic+`"}`); got != "1" {
 			t.Errorf("gaps = %s, want 1", got)
 		}
 	})
@@ -523,7 +523,7 @@ func replayBdns(t *testing.T, kind zonerec.Chain, height uint32) {
 	for k, v := range env("") {
 		t.Setenv(k, v)
 	}
-	a.restart()
+	a.Restart()
 	if got := snap(a); got != want {
 		t.Fatalf("restarted, host a answers\n%s\nwant\n%s", got, want)
 	}

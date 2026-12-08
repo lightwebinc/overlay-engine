@@ -21,6 +21,7 @@ import (
 	bstorerec "github.com/lightwebinc/bstore/storerec"
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	"github.com/lightwebinc/overlay-engine/internal/host"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 )
 
@@ -98,7 +99,7 @@ func TestBstoreBucketsInPlace(t *testing.T) {
 	rl := host.NewReloader(ctx, h, src, "it", log, nil)
 	srv := httptest.NewServer(rl)
 	t.Cleanup(func() { srv.Close(); cancel(); _ = rl.Close(context.Background()) })
-	r := &rig{t: t, srv: srv}
+	r := &rig{&hostrig.Rig{T: t, Srv: srv}}
 	carrier := func(bk string, i int) *transaction.Transaction {
 		tx := b.put(bk, fmt.Sprintf("k%d", i))
 		tx.Inputs[0].SourceTXID = tree.TxID()
@@ -112,7 +113,7 @@ func TestBstoreBucketsInPlace(t *testing.T) {
 	// lookup is the answer's status and how many outputs it lists.
 	lookup := func(bk, txid string) (int, int) {
 		t.Helper()
-		code, body := r.post("/lookup", "", []byte(`{"service":"ls_bstore","query":{"bucket":"`+bk+`","entry":"`+txid+`"}}`))
+		code, body := r.Post("/lookup", "", []byte(`{"service":"ls_bstore","query":{"bucket":"`+bk+`","entry":"`+txid+`"}}`))
 		var a answer
 		if code != 200 {
 			return code, 0
@@ -134,7 +135,7 @@ func TestBstoreBucketsInPlace(t *testing.T) {
 	var all []string
 	for i := range n {
 		tx := carrier("pa_qzvmkwerty", i)
-		if code, body := r.submit("tm_bstore_pa_qzvmkwerty", testutil.BEEF(t, tx)); code != 200 || !strings.Contains(body, `"outputsToAdmit":[0]`) {
+		if code, body := r.Submit("tm_bstore_pa_qzvmkwerty", testutil.BEEF(t, tx)); code != 200 || !strings.Contains(body, `"outputsToAdmit":[0]`) {
 			t.Fatalf("entry %d: %d %s", i, code, body)
 		}
 		all = append(all, tx.TxID().String())
@@ -169,7 +170,7 @@ func TestBstoreBucketsInPlace(t *testing.T) {
 	}
 	reload("a bucket added", "pa_qzvmkwerty", "pb_qzvmkwerta")
 	added := carrier("pb_qzvmkwerta", n)
-	if code, body := r.submit("tm_bstore_pb_qzvmkwerta", testutil.BEEF(t, added)); code != 200 || !strings.Contains(body, `"outputsToAdmit":[0]`) {
+	if code, body := r.Submit("tm_bstore_pb_qzvmkwerta", testutil.BEEF(t, added)); code != 200 || !strings.Contains(body, `"outputsToAdmit":[0]`) {
 		t.Fatalf("the added bucket: %d %s", code, body)
 	}
 	if answered("pb_qzvmkwerta", added.TxID().String()) != 1 {
@@ -178,7 +179,7 @@ func TestBstoreBucketsInPlace(t *testing.T) {
 	reload("the bucket dropped", "pa_qzvmkwerty")
 	// A fresh funding output, so the refusal is the topic's, not a spent
 	// input's.
-	if code, body := r.submit("tm_bstore_pb_qzvmkwerta", testutil.BEEF(t, carrier("pb_qzvmkwerta", n+1))); code == 200 {
+	if code, body := r.Submit("tm_bstore_pb_qzvmkwerta", testutil.BEEF(t, carrier("pb_qzvmkwerta", n+1))); code == 200 {
 		t.Fatalf("a dropped bucket's topic is still carried: %s", body)
 	}
 	if code, k := lookup("pb_qzvmkwerta", added.TxID().String()); code == 200 && k != 0 {

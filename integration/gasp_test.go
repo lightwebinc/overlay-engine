@@ -21,6 +21,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/catchup"
 	"github.com/lightwebinc/overlay-engine/internal/config"
+	"github.com/lightwebinc/overlay-engine/internal/hostrig"
 	"github.com/lightwebinc/overlay-engine/internal/testutil"
 )
 
@@ -36,26 +37,26 @@ func gaspRig(t *testing.T, hdr *testutil.Headers, carried, modules, peers []stri
 func gaspRigWith(t *testing.T, hdr *testutil.Headers, carried, modules, peers []string, edit func(*config.Config)) *rig {
 	t.Helper()
 	dir := t.TempDir()
-	r := &rig{t: t, hdr: hdr, dir: dir, cfg: &config.Config{
+	r := &rig{&hostrig.Rig{T: t, Hdr: hdr, Dir: dir, Cfg: &config.Config{
 		Topics: carried, Modules: modules,
 		IndexURL: "pebble://" + filepath.Join(dir, "index"), BlobsURL: "file://" + filepath.Join(dir, "blobs"),
 		WALSync: 20 * time.Millisecond, StoreCacheMB: 16, RetentionEvery: time.Hour,
 		ChainTrackerURL: hdr.URL, Network: spv.NetworkAll, GenesisHash: config.GenesisTest,
 		Finality: spv.FinalityIgnore, VerifyTimeout: 5 * time.Second, ReconcileDepth: 150, ReconcileEvery: time.Hour,
 		GASPPeers: peers, GASPInterval: time.Minute, GASPConcurrency: 4, GASPAllow: loopback, GASPServePerSec: 2000,
-	}}
+	}}}
 	if edit != nil {
-		edit(r.cfg)
+		edit(r.Cfg)
 	}
-	r.start()
-	t.Cleanup(r.stop)
+	r.Start()
+	t.Cleanup(r.Stop)
 	return r
 }
 
 // utxos is a topic's unspent outputs as txid.vout, sorted.
 func utxos(t *testing.T, r *rig, topic string) []string {
 	t.Helper()
-	outs, err := r.h.Store.FindUTXOsForTopic(t.Context(), topic, 0, 0, false)
+	outs, err := r.H.Store.FindUTXOsForTopic(t.Context(), topic, 0, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +71,7 @@ func utxos(t *testing.T, r *rig, topic string) []string {
 // answered is a lookup's outputs as txid.vout, sorted.
 func answered(t *testing.T, r *rig, service, query string) []string {
 	t.Helper()
-	code, body := r.post("/lookup", "", []byte(`{"service":"`+service+`","query":`+query+`}`))
+	code, body := r.Post("/lookup", "", []byte(`{"service":"`+service+`","query":`+query+`}`))
 	var a answer
 	if code != 200 || json.Unmarshal([]byte(body), &a) != nil || a.Type != "output-list" {
 		t.Fatalf("%s %s: %d %s", service, query, code, body)
@@ -93,14 +94,14 @@ func answered(t *testing.T, r *rig, service, query string) []string {
 
 func mustSubmit(t *testing.T, r *rig, topicsHdr string, beef []byte) {
 	t.Helper()
-	if code, body := r.submit(topicsHdr, beef); code != 200 || strings.Contains(body, `"outputsToAdmit":[]`) {
+	if code, body := r.Submit(topicsHdr, beef); code != 200 || strings.Contains(body, `"outputsToAdmit":[]`) {
 		t.Fatalf("submit %s: %d %s", topicsHdr, code, body)
 	}
 }
 
 func metric(t *testing.T, r *rig, series string) string {
 	t.Helper()
-	_, m := r.get("/metrics")
+	_, m := r.Get("/metrics")
 	for _, l := range strings.Split(m, "\n") {
 		if strings.HasPrefix(l, series+" ") {
 			return strings.TrimPrefix(l, series+" ")
@@ -121,7 +122,7 @@ func TestGASPCatchUp(t *testing.T) {
 	hdr := testutil.NewHeaders(200, map[uint32]chainhash.Hash{testutil.SourceHeight: f.Root()})
 	t.Cleanup(hdr.Close)
 	a := gaspRig(t, hdr, topics, []string{"anytx"}, nil)
-	b := gaspRig(t, hdr, topics, []string{"anytx"}, []string{a.srv.URL})
+	b := gaspRig(t, hdr, topics, []string{"anytx"}, []string{a.Srv.URL})
 
 	s0 := f.Spend(t, 0)
 	mustSubmit(t, a, "tm_a", testutil.BEEF(t, s0))
@@ -145,7 +146,7 @@ func TestGASPCatchUp(t *testing.T) {
 			t.Fatalf("%s: b already level before the pull", topic)
 		}
 	}
-	tally := b.h.Syncer.Round(t.Context())
+	tally := b.H.Syncer.Round(t.Context())
 	if tally.Pulls != 2 || tally.Results["ok"] != 2 || tally.Objects["admitted"] != 5 || tally.Missing != 6 {
 		t.Fatalf("round: %+v", tally)
 	}
@@ -169,26 +170,26 @@ func TestGASPCatchUp(t *testing.T) {
 	if got := metric(t, b, `overlay_go_gasp_objects_total{result="admitted",topic="tm_a"}`); got != "3" {
 		t.Fatalf("admitted on tm_a: %s", got)
 	}
-	if got := metric(t, b, `overlay_go_gasp_nodes_fetched_total{peer="`+a.srv.URL+`"}`); got != nodes {
+	if got := metric(t, b, `overlay_go_gasp_nodes_fetched_total{peer="`+a.Srv.URL+`"}`); got != nodes {
 		t.Fatalf("nodes metric: %s", got)
 	}
 	if got := metric(t, a, `overlay_go_gasp_served_total{result="ok",route="node"}`); got != nodes {
 		t.Fatalf("a served nodes: %s", got)
 	}
-	cursor, err := b.h.Store.GetLastInteraction(t.Context(), a.srv.URL, "tm_a")
+	cursor, err := b.H.Store.GetLastInteraction(t.Context(), a.Srv.URL, "tm_a")
 	if err != nil || cursor <= 0 {
 		t.Fatalf("cursor: %v %v", cursor, err)
 	}
 
 	// Nothing new: nothing fetched. After a restart, the same.
-	if again := b.h.Syncer.Round(t.Context()); again.Missing != 0 || again.Nodes != 0 || again.Results["ok"] != 2 {
+	if again := b.H.Syncer.Round(t.Context()); again.Missing != 0 || again.Nodes != 0 || again.Results["ok"] != 2 {
 		t.Fatalf("second round: %+v", again)
 	}
-	b.restart()
-	if after := b.h.Syncer.Round(t.Context()); after.Missing != 0 || after.Nodes != 0 {
+	b.Restart()
+	if after := b.H.Syncer.Round(t.Context()); after.Missing != 0 || after.Nodes != 0 {
 		t.Fatalf("after restart: %+v", after)
 	}
-	if c2, _ := b.h.Store.GetLastInteraction(t.Context(), a.srv.URL, "tm_a"); c2 != cursor {
+	if c2, _ := b.H.Store.GetLastInteraction(t.Context(), a.Srv.URL, "tm_a"); c2 != cursor {
 		t.Fatalf("cursor after restart %v, before %v", c2, cursor)
 	}
 
@@ -201,13 +202,13 @@ func TestGASPCatchUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustSubmit(t, a, "tm_a", testutil.BEEF(t, n))
-	if next := b.h.Syncer.Round(t.Context()); next.Missing != 1 || next.Objects["admitted"] != 1 || next.Nodes != 1 {
+	if next := b.H.Syncer.Round(t.Context()); next.Missing != 1 || next.Objects["admitted"] != 1 || next.Nodes != 1 {
 		t.Fatalf("new object: %+v", next)
 	}
 	if ua, ub := utxos(t, a, "tm_a"), utxos(t, b, "tm_a"); !slices.Equal(ua, ub) {
 		t.Fatalf("after the new object:\na %v\nb %v", ua, ub)
 	}
-	if c3, _ := b.h.Store.GetLastInteraction(t.Context(), a.srv.URL, "tm_a"); c3 <= cursor {
+	if c3, _ := b.H.Store.GetLastInteraction(t.Context(), a.Srv.URL, "tm_a"); c3 <= cursor {
 		t.Fatalf("cursor did not advance: %v -> %v", cursor, c3)
 	}
 }
@@ -244,8 +245,8 @@ func TestGASPBlogs(t *testing.T) {
 	}
 	modules := []string{"anytx", "blogs"}
 	a := gaspRig(t, hdr, carried, modules, nil)
-	b := gaspRig(t, hdr, carried, modules, []string{a.srv.URL})
-	c := gaspRig(t, hdr, carried, modules, []string{a.srv.URL})
+	b := gaspRig(t, hdr, carried, modules, []string{a.Srv.URL})
+	c := gaspRig(t, hdr, carried, modules, []string{a.Srv.URL})
 	for _, n := range []string{"funding-tree", "carrier-seq-1", "carrier-seq-2", "carrier-seq-3", "anchor-interval-1", "anchor-interval-2"} {
 		mustSubmit(t, a, v.Topic, v.beef(t, n))
 	}
@@ -263,7 +264,7 @@ func TestGASPBlogs(t *testing.T) {
 		t.Fatalf("b answers seq 2 before the pull: %v", got)
 	}
 
-	tally := b.h.Syncer.Round(t.Context())
+	tally := b.H.Syncer.Round(t.Context())
 	if tally.Objects["admitted"] != 3 || tally.Results["ok"] != len(topics)+1 {
 		t.Fatalf("b's round: %+v", tally)
 	}
@@ -283,12 +284,12 @@ func TestGASPBlogs(t *testing.T) {
 	// c lacks the first anchor: the second fails, round after round, and
 	// holds the topic's cursor until it is skipped; the batches arrive.
 	topicCursor := func() float64 {
-		x, _ := c.h.Store.GetLastInteraction(t.Context(), a.srv.URL, v.Topic)
+		x, _ := c.H.Store.GetLastInteraction(t.Context(), a.Srv.URL, v.Topic)
 		return x
 	}
 	var last catchup.Tally
 	for i := 1; i <= 5; i++ {
-		last = c.h.Syncer.Round(t.Context())
+		last = c.H.Syncer.Round(t.Context())
 		if i < 5 && (last.Objects["failed"] != 1 || last.Results["incomplete"] != 1) {
 			t.Fatalf("c's round %d: %+v", i, last)
 		}
@@ -297,7 +298,7 @@ func TestGASPBlogs(t *testing.T) {
 		t.Fatalf("c's fifth round: %+v", last)
 	}
 	held := topicCursor()
-	if final := c.h.Syncer.Round(t.Context()); final.Missing != 0 || final.Results["ok"] != len(topics)+1 {
+	if final := c.H.Syncer.Round(t.Context()); final.Missing != 0 || final.Results["ok"] != len(topics)+1 {
 		t.Fatalf("after the skip: %+v (cursor %v)", final, held)
 	}
 	for _, question := range questions[:3] {
@@ -366,7 +367,7 @@ func TestGASPRefusesBadNodes(t *testing.T) {
 	peer := newFakePeer(t)
 	b := gaspRig(t, hdr, topics, []string{"anytx"}, []string{peer.URL})
 	cursor := func() float64 {
-		x, _ := b.h.Store.GetLastInteraction(t.Context(), peer.URL, "tm_a")
+		x, _ := b.H.Store.GetLastInteraction(t.Context(), peer.URL, "tm_a")
 		return x
 	}
 
@@ -378,11 +379,11 @@ func TestGASPRefusesBadNodes(t *testing.T) {
 	peer.serve(root, transaction.Outpoint{Txid: *f.Src.TxID(), Index: 0}, f.Src)
 
 	peer.fail.Store(503)
-	if tl := b.h.Syncer.Pull(t.Context(), "tm_a", peer.URL); tl.Objects["retry"] != 1 || tl.Results["incomplete"] != 1 || cursor() != 0 {
+	if tl := b.H.Syncer.Pull(t.Context(), "tm_a", peer.URL); tl.Objects["retry"] != 1 || tl.Results["incomplete"] != 1 || cursor() != 0 {
 		t.Fatalf("a 503 node: %+v, cursor %v", tl, cursor())
 	}
 	peer.fail.Store(0)
-	if tl := b.h.Syncer.Pull(t.Context(), "tm_a", peer.URL); tl.Objects["refused"] != 1 || tl.Results["ok"] != 1 || cursor() != 5 {
+	if tl := b.H.Syncer.Pull(t.Context(), "tm_a", peer.URL); tl.Objects["refused"] != 1 || tl.Results["ok"] != 1 || cursor() != 5 {
 		t.Fatalf("an invalid script: %+v, cursor %v", tl, cursor())
 	}
 	if got := utxos(t, b, "tm_a"); len(got) != 0 {
@@ -396,7 +397,7 @@ func TestGASPRefusesBadNodes(t *testing.T) {
 	peer.list = []*gasp.Output{{Txid: root2.Txid, OutputIndex: 0, Score: 9}}
 	peer.serve(root2, root2, other)
 	for i := 1; i <= 5; i++ {
-		tl := b.h.Syncer.Pull(t.Context(), "tm_a", peer.URL)
+		tl := b.H.Syncer.Pull(t.Context(), "tm_a", peer.URL)
 		want := "failed"
 		if i == 5 {
 			want = "skipped"
@@ -428,7 +429,7 @@ func TestGASPRoutes(t *testing.T) {
 
 	post := func(r *rig, path, topic, body string) (int, string, http.Header) {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodPost, r.srv.URL+path, strings.NewReader(body))
+		req, _ := http.NewRequest(http.MethodPost, r.Srv.URL+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if topic != "" {
 			req.Header.Set("X-BSV-Topic", topic)
@@ -493,15 +494,15 @@ func TestGASPRoutes(t *testing.T) {
 
 	// A host whose allow-list leaves loopback out refuses this caller; a
 	// budget of one request a second answers the third quick one with 429.
-	a.stop()
-	a.cfg.GASPAllow = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
-	a.start()
+	a.Stop()
+	a.Cfg.GASPAllow = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	a.Start()
 	if code, body, _ := post(a, "/requestSyncResponse", "tm_a", `{"version":1,"since":0}`); code != 403 || !strings.Contains(body, "configured peers only") {
 		t.Fatalf("a caller outside the allow-list: %d %s", code, body)
 	}
-	a.stop()
-	a.cfg.GASPAllow, a.cfg.GASPServePerSec = loopback, 1
-	a.start()
+	a.Stop()
+	a.Cfg.GASPAllow, a.Cfg.GASPServePerSec = loopback, 1
+	a.Start()
 	codes := []int{}
 	var retry string
 	for range 3 {
@@ -539,7 +540,7 @@ func TestGASPOrder(t *testing.T) {
 	hdr := testutil.NewHeaders(200, map[uint32]chainhash.Hash{testutil.SourceHeight: f.Root()})
 	t.Cleanup(hdr.Close)
 	a := gaspRig(t, hdr, topics, []string{"anytx"}, nil)
-	b := gaspRig(t, hdr, topics, []string{"anytx"}, []string{a.srv.URL})
+	b := gaspRig(t, hdr, topics, []string{"anytx"}, []string{a.Srv.URL})
 	spend := func(parent *transaction.Transaction) *transaction.Transaction {
 		tx := transaction.NewTransaction()
 		tx.AddInputFromTx(parent, 0, f.Unlocker())
@@ -558,7 +559,7 @@ func TestGASPOrder(t *testing.T) {
 		for _, tx := range []*transaction.Transaction{p, c1, c2} {
 			mustSubmit(t, a, "tm_a", testutil.BEEF(t, tx))
 		}
-		tally := b.h.Syncer.Pull(t.Context(), "tm_a", a.srv.URL)
+		tally := b.H.Syncer.Pull(t.Context(), "tm_a", a.Srv.URL)
 		if tally.Objects["admitted"] != 3 || tally.Results["ok"] != 1 {
 			t.Fatalf("chain %d: %+v", round, tally)
 		}
