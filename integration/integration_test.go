@@ -99,7 +99,7 @@ func (r *rig) post(path, topicsHdr string, body []byte) (int, string) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(b)
 }
@@ -113,7 +113,7 @@ func (r *rig) get(path string) (int, string) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(b)
 }
@@ -550,7 +550,7 @@ func TestBsecretMounts(t *testing.T) {
 		t.Fatal("the terms route did not listen")
 	}
 	tb, _ := io.ReadAll(terms.Body)
-	terms.Body.Close()
+	_ = terms.Body.Close()
 	if terms.StatusCode != 200 || string(tb) != `{"service":"ls_bsecret","terms":1,"classes":[{"class":"audit","satoshis":20},{"class":"audit-after","satoshis":20}]}` {
 		t.Fatalf("terms: %d %s", terms.StatusCode, tb)
 	}
@@ -778,7 +778,7 @@ func TestBstoreMounts(t *testing.T) {
 		t.Fatal("the terms route did not listen")
 	}
 	tb, _ := io.ReadAll(terms.Body)
-	terms.Body.Close()
+	_ = terms.Body.Close()
 	if terms.StatusCode != 200 || string(tb) != `{"service":"ls_bstore","terms":1,"classes":[{"class":"history","satoshis":5},{"class":"export","satoshis":20}]}` {
 		t.Fatalf("terms: %d %s", terms.StatusCode, tb)
 	}

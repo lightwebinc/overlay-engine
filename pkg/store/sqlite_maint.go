@@ -28,14 +28,14 @@ func migrateSQLite(ctx context.Context, db *sql.DB) error {
 			def              sql.NullString
 		)
 		if err := rows.Scan(&cid, &name, &typ, &notnull, &def, &pk); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 		if name == "at" {
 			has = true
 		}
 	}
-	rows.Close()
+	_ = rows.Close()
 	if err := rows.Err(); err != nil || has {
 		return err
 	}
@@ -53,7 +53,7 @@ func (s *sqliteIndex) Rows(ctx context.Context, topic string, fn func(*Record) e
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		r, err := scanRecord(rows)
 		if err != nil {
@@ -118,7 +118,7 @@ func (s *sqliteIndex) Forget(ctx context.Context, topic string, txid chainhash.H
 			if rows.Next() {
 				r, err = scanRecord(rows)
 			}
-			rows.Close()
+			_ = rows.Close()
 			if err != nil {
 				return err
 			}
@@ -131,9 +131,9 @@ func (s *sqliteIndex) Forget(ctx context.Context, topic string, txid chainhash.H
 			f.Rows++
 			last = r
 		}
-		var inTopic, any int
+		var inTopic, total int
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN topic = ? THEN 1 ELSE 0 END), 0), COUNT(*) FROM outputs WHERE txid = ?`,
-			topic, txid[:]).Scan(&inTopic, &any); err != nil {
+			topic, txid[:]).Scan(&inTopic, &total); err != nil {
 			return err
 		}
 		if inTopic == 0 {
@@ -159,12 +159,12 @@ func (s *sqliteIndex) Forget(ctx context.Context, topic string, txid chainhash.H
 			return err
 		}
 		switch {
-		case any == 0 && applied == 0:
+		case total == 0 && applied == 0:
 			if _, err := tx.ExecContext(ctx, `DELETE FROM transactions WHERE txid = ?`, txid[:]); err != nil {
 				return err
 			}
 			f.Meta, f.Blob, f.BlobBytes = true, blob == 1, uint64(size) //nolint:gosec // non-negative
-		case any == 0 && last != nil:
+		case total == 0 && last != nil:
 			m := &TxMeta{}
 			lastRowRemoved(m, last, tip)
 			if _, err := tx.ExecContext(ctx, `UPDATE transactions SET all_spent = 1, proven_height = MAX(proven_height, ?),
@@ -225,7 +225,7 @@ func (s *sqliteIndex) TxPage(ctx context.Context, after *chainhash.Hash, limit i
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []TxMeta
 	for rows.Next() {
 		var b []byte
@@ -256,7 +256,7 @@ func (s *sqliteIndex) AppliedPage(ctx context.Context, topic string, after *chai
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []AppliedRecord
 	for rows.Next() {
 		var b []byte

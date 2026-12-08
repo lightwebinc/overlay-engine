@@ -253,7 +253,7 @@ func (g *Gate) read(ctx context.Context) (BridgeLoad, error) {
 	if err != nil {
 		return BridgeLoad{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return BridgeLoad{}, &httpStatus{resp.StatusCode}
 	}

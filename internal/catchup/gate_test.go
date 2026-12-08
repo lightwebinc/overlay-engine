@@ -180,8 +180,8 @@ func TestGateMaxHold(t *testing.T) {
 // unreadable bridge holds nothing.
 func TestGatePoll(t *testing.T) {
 	var shed, depth atomic.Int64
-	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, bridgeBody, shed.Load(), depth.Load(), 0, 0)
+	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, bridgeBody, shed.Load(), depth.Load(), 0, 0)
 	}))
 	t.Cleanup(bridge.Close)
 	g, m := testGate(t, GateOptions{URL: bridge.URL})
@@ -197,7 +197,7 @@ func TestGatePoll(t *testing.T) {
 		t.Fatalf("unreachable: held %v errors %v", g.held(), ptest.ToFloat64(m.CatchupHoldSignalErrors))
 	}
 	// Not a bridge: no series, open.
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("up 1\n")) }))
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("up 1\n")) }))
 	t.Cleanup(other.Close)
 	g2, m2 := testGate(t, GateOptions{URL: other.URL})
 	g2.Poll(t.Context())

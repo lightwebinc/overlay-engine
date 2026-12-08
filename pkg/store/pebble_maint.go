@@ -24,7 +24,7 @@ func (p *pebbleIndex) Rows(ctx context.Context, topic string, fn func(*Record) e
 	if err != nil {
 		return err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	for ok := it.First(); ok; ok = it.Next() {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -77,7 +77,7 @@ func (p *pebbleIndex) expired(ctx context.Context, topic string, spent bool, bef
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []*Record
 	for ok := it.First(); ok && (limit <= 0 || len(out) < limit); ok = it.Next() {
 		if ctx.Err() != nil {
@@ -104,7 +104,7 @@ func (p *pebbleIndex) hasPrefix(pre []byte) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	ok := it.First()
 	return ok, it.Error()
 }
@@ -116,7 +116,7 @@ func (p *pebbleIndex) appliedTopics(txid chainhash.Hash) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []string
 	for ok := it.First(); ok; ok = it.Next() {
 		out = append(out, string(it.Key()[33:]))
@@ -137,7 +137,7 @@ func (p *pebbleIndex) Forget(ctx context.Context, topic string, txid chainhash.H
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	removed := map[uint32]bool{}
 	var last *Record
 	for _, v := range vouts {
@@ -189,7 +189,7 @@ func (p *pebbleIndex) Forget(ctx context.Context, topic string, txid chainhash.H
 		at := uint64(0)
 		if err == nil {
 			at = appliedAt(v)
-			closer.Close()
+			_ = closer.Close()
 		}
 		if err == nil && at < appliedBefore {
 			if err := b.Delete(kA(txid, topic), nil); err != nil {
@@ -237,7 +237,7 @@ func (p *pebbleIndex) DeleteTx(ctx context.Context, txid chainhash.Hash) (*TxMet
 		return nil, err
 	}
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	if err := b.Delete(kX(txid), nil); err != nil {
 		return nil, err
 	}
@@ -256,7 +256,7 @@ func (p *pebbleIndex) TxPage(ctx context.Context, after *chainhash.Hash, limit i
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []TxMeta
 	for ok := it.First(); ok && (limit <= 0 || len(out) < limit); ok = it.Next() {
 		if ctx.Err() != nil {
@@ -282,7 +282,7 @@ func (p *pebbleIndex) AppliedPage(ctx context.Context, topic string, after *chai
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []AppliedRecord
 	for ok := it.First(); ok && (limit <= 0 || len(out) < limit); ok = it.Next() {
 		if ctx.Err() != nil {

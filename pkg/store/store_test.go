@@ -37,7 +37,7 @@ func open(t *testing.T, backend, dir string) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -227,7 +227,7 @@ func TestConformance(t *testing.T) {
 		}
 
 		// Reopen: everything persists; another genesis is refused.
-		s.Close()
+		_ = s.Close()
 		s = open(t, backend, dir)
 		if utxos, err := s.FindUTXOsForTopic(ctx, "tm_a", 0, 0, true); err != nil || len(utxos) != 3 || utxos[0].Beef == nil {
 			t.Fatalf("after reopen: %d %v", len(utxos), err)
@@ -235,7 +235,7 @@ func TestConformance(t *testing.T) {
 		if ok, err := s.DoesAppliedTransactionExist(ctx, &overlay.AppliedTransaction{Txid: a.TxID(), Topic: "tm_a"}); err != nil || !ok {
 			t.Fatalf("applied after reopen: %v %v", ok, err)
 		}
-		s.Close()
+		_ = s.Close()
 		idx, blobs := urls(backend, dir)
 		if _, err := Open(ctx, Config{IndexURL: idx, BlobsURL: blobs, Network: "all", Genesis: "00" + genesis[2:]}); !errors.Is(err, ErrScope) {
 			t.Fatalf("other genesis opened: %v", err)
@@ -443,7 +443,7 @@ func TestCheckpointRestore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer r.Close()
+		defer func() { _ = r.Close() }()
 		utxos, err := r.FindUTXOsForTopic(ctx, "tm_a", 0, 0, true)
 		if err != nil || len(utxos) != 2 || utxos[0].Beef == nil || utxos[1].Beef == nil {
 			t.Fatalf("restored: %d %v", len(utxos), err)

@@ -121,7 +121,7 @@ func TestCheckpointInstant(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			defer f.Close()
+			defer func() { _ = f.Close() }()
 			for i := 0; ; i++ {
 				select {
 				case <-stop:
@@ -149,7 +149,7 @@ func TestCheckpointInstant(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			defer f.Close()
+			defer func() { _ = f.Close() }()
 			for i := 0; ; i++ {
 				select {
 				case <-stop:
@@ -226,7 +226,7 @@ func TestCheckpointInstant(t *testing.T) {
 				}
 			}
 			mustCheck(t, c, fmt.Sprintf("checkpoint %d", i))
-			c.Close()
+			_ = c.Close()
 		}
 	})
 }
@@ -259,7 +259,7 @@ func TestRestore(t *testing.T) {
 			if _, err := f.WriteString(text); err != nil {
 				t.Fatal(err)
 			}
-			f.Close()
+			_ = f.Close()
 		}
 		var a []*transaction.Transaction
 		for i := 0; i < 3; i++ {
@@ -300,7 +300,7 @@ func TestRestore(t *testing.T) {
 				t.Fatalf("restore under a running engine: %v", err)
 			}
 		}
-		s.Close()
+		_ = s.Close()
 		res, err := Restore(ctx, ckpt, o)
 		if err != nil {
 			t.Fatal(err)
@@ -333,7 +333,7 @@ func TestRestore(t *testing.T) {
 		if rep.Transactions != 3 || rep.Outputs != 6 || len(rep.Unreferenced) != 2 {
 			t.Fatalf("restored: %s", rep)
 		}
-		r.Close()
+		_ = r.Close()
 
 		// A ledger that does not continue the checkpoint's: the
 		// checkpoint's goes back, with a warning.
@@ -652,7 +652,7 @@ func TestMaintenanceRaces(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer c.Close()
+		defer func() { _ = c.Close() }()
 		mustCheck(t, c, "the checkpoint taken during the races")
 	})
 }

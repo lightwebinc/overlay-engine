@@ -113,7 +113,7 @@ func (p *pebbleIndex) syncLoop(d time.Duration) {
 func (p *pebbleIndex) Sync() error {
 	start := time.Now()
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	if err := b.LogData(nil, nil); err != nil {
 		return err
 	}
@@ -301,7 +301,7 @@ func (p *pebbleIndex) get(topic string, op transaction.Outpoint) (*Record, error
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer func() { _ = closer.Close() }()
 	r := &Record{Topic: topic, Outpoint: op}
 	if err := decodeRecord(v, r); err != nil {
 		return nil, err
@@ -319,7 +319,7 @@ func (p *pebbleIndex) Meta(context.Context) (*Meta, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer func() { _ = closer.Close() }()
 	parts := strings.SplitN(string(v), "\x00", 3)
 	if len(parts) != 3 {
 		return nil, errors.New("store: malformed meta record")
@@ -360,7 +360,7 @@ func (p *pebbleIndex) ByTxid(_ context.Context, txid chainhash.Hash) ([]*Record,
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []*Record
 	for ok := it.First(); ok; ok = it.Next() {
 		rest := it.Key()[33:]
@@ -387,7 +387,7 @@ func (p *pebbleIndex) Scan(_ context.Context, topic string, since uint64, limit 
 		if err != nil {
 			return nil, err
 		}
-		defer it.Close()
+		defer func() { _ = it.Close() }()
 		var out []*Record
 		for ok := it.First(); ok && (limit == 0 || uint32(len(out)) < limit); ok = it.Next() {
 			k := it.Key()[len(pre):]
@@ -410,7 +410,7 @@ func (p *pebbleIndex) Scan(_ context.Context, topic string, since uint64, limit 
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []*Record
 	for ok := it.First(); ok && (limit == 0 || uint32(len(out)) < limit); ok = it.Next() {
 		k := it.Key()
@@ -435,7 +435,7 @@ func (p *pebbleIndex) ByMerkleState(_ context.Context, topic string, state uint8
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []transaction.Outpoint
 	for ok := it.First(); ok && (limit == 0 || uint32(len(out)) < limit); ok = it.Next() {
 		k := it.Key()
@@ -453,7 +453,7 @@ func (p *pebbleIndex) AtHeight(_ context.Context, topic string, height uint32) (
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []*Record
 	for ok := it.First(); ok; ok = it.Next() {
 		k := it.Key()
@@ -478,7 +478,7 @@ func (p *pebbleIndex) Insert(_ context.Context, recs []*Record, tx *TxMeta) erro
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	for _, r := range recs {
 		if err := validTopic(r.Topic); err != nil {
 			return err
@@ -551,7 +551,7 @@ func (p *pebbleIndex) Tx(_ context.Context, txid chainhash.Hash) (*TxMeta, error
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer func() { _ = closer.Close() }()
 	return decodeTx(txid, v)
 }
 
@@ -571,7 +571,7 @@ func (p *pebbleIndex) SetTxBlob(_ context.Context, txid chainhash.Hash, present 
 		m.BlobBytes = 0
 	}
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	if err := putTx(b, m); err != nil {
 		return err
 	}
@@ -586,7 +586,7 @@ func (p *pebbleIndex) Delete(ctx context.Context, topic string, op transaction.O
 		return err
 	}
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	if err := remove(b, old); err != nil {
 		return err
 	}
@@ -613,7 +613,7 @@ func (p *pebbleIndex) MarkSpent(_ context.Context, topic string, ops []transacti
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	spentNow := map[transaction.Outpoint]bool{}
 	txids := map[chainhash.Hash]bool{}
 	for _, op := range ops {
@@ -675,7 +675,7 @@ func (p *pebbleIndex) rewrite(topic string, op transaction.Outpoint, fn func(r *
 	r := *old
 	fn(&r)
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	if err := write(b, old, &r); err != nil {
 		return err
 	}
@@ -698,7 +698,7 @@ func (p *pebbleIndex) SetMerkleRoot(_ context.Context, txid chainhash.Hash, root
 		return err
 	}
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	for _, old := range recs {
 		r := *old
 		r.MerkleRoot = root
@@ -716,7 +716,7 @@ func (p *pebbleIndex) SetMerkleStates(_ context.Context, updates []StateUpdate) 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	for _, u := range updates {
 		old, err := p.get(u.Topic, u.Outpoint)
 		if err != nil {
@@ -739,7 +739,7 @@ func (p *pebbleIndex) PutApplied(_ context.Context, txid chainhash.Hash, topic s
 		return err
 	}
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	if err := b.Set(kA(txid, topic), binary.BigEndian.AppendUint64(nil, nowMicros()), nil); err != nil {
 		return err
 	}
@@ -748,7 +748,7 @@ func (p *pebbleIndex) PutApplied(_ context.Context, txid chainhash.Hash, topic s
 
 func (p *pebbleIndex) DeleteApplied(_ context.Context, txid chainhash.Hash, topic string) error {
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	if err := b.Delete(kA(txid, topic), nil); err != nil {
 		return err
 	}
@@ -760,7 +760,7 @@ func (p *pebbleIndex) Applied(ctx context.Context, topic string) ([]chainhash.Ha
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []chainhash.Hash
 	for ok := it.First(); ok; ok = it.Next() {
 		if ctx.Err() != nil {
@@ -785,13 +785,13 @@ func (p *pebbleIndex) HasApplied(_ context.Context, txid chainhash.Hash, topic s
 	if err != nil {
 		return false, err
 	}
-	closer.Close()
+	_ = closer.Close()
 	return true, nil
 }
 
 func (p *pebbleIndex) SetInteraction(_ context.Context, host, topic string, since float64) error {
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	if err := b.Set(kI(host, topic), binary.BigEndian.AppendUint64(nil, math.Float64bits(since)), nil); err != nil {
 		return err
 	}
@@ -806,7 +806,7 @@ func (p *pebbleIndex) Interaction(_ context.Context, host, topic string) (float6
 	if err != nil {
 		return 0, err
 	}
-	defer closer.Close()
+	defer func() { _ = closer.Close() }()
 	if len(v) != 8 {
 		return 0, errors.New("store: malformed interaction")
 	}
@@ -820,7 +820,7 @@ func (p *pebbleIndex) RetentionCandidates(ctx context.Context, maxHeight uint32,
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []chainhash.Hash
 	for ok := it.First(); ok && (limit <= 0 || len(out) < limit); ok = it.Next() {
 		if ctx.Err() != nil {
@@ -851,7 +851,7 @@ func (p *pebbleIndex) Tip(context.Context) (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer closer.Close()
+	defer func() { _ = closer.Close() }()
 	if len(v) != 4 {
 		return 0, errors.New("store: malformed tip")
 	}
@@ -864,7 +864,7 @@ func (p *pebbleIndex) SetTip(ctx context.Context, height uint32) error {
 		return err
 	}
 	b := p.db.NewBatch()
-	defer b.Close()
+	defer func() { _ = b.Close() }()
 	if err := b.Set(kTip, binary.BigEndian.AppendUint32(nil, height), nil); err != nil {
 		return err
 	}
@@ -876,7 +876,7 @@ func (p *pebbleIndex) Txs(ctx context.Context, fn func(TxMeta) error) error {
 	if err != nil {
 		return err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	for ok := it.First(); ok; ok = it.Next() {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -899,7 +899,7 @@ func (p *pebbleIndex) Topics(context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var out []string
 	for ok := it.First(); ok; {
 		k := it.Key()
@@ -957,7 +957,7 @@ func (p *pebbleIndex) count(lo, hi []byte) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var n uint64
 	for ok := it.First(); ok; ok = it.Next() {
 		n++

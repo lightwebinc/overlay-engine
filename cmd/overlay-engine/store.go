@@ -137,7 +137,7 @@ func storeMain(args []string) int {
 		}
 		return 1
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	switch pos[0] {
 	case "stats":
@@ -272,8 +272,8 @@ func storeRestore(ctx context.Context, dir, index, blobs string, states map[stri
 		return 1
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 8, 2, ' ', 0)
-	fmt.Fprintf(w, "index\t%s (the one in place: %s)\n", res.Index, orNone(res.IndexAside))
-	fmt.Fprintf(w, "blobs\t%d linked back, %d held already\n", res.BlobsLinked, res.BlobsHeld)
+	_, _ = fmt.Fprintf(w, "index\t%s (the one in place: %s)\n", res.Index, orNone(res.IndexAside))
+	_, _ = fmt.Fprintf(w, "blobs\t%d linked back, %d held already\n", res.BlobsLinked, res.BlobsHeld)
 	names := make([]string, 0, len(res.States))
 	for n := range res.States {
 		names = append(names, n)
@@ -288,7 +288,7 @@ func storeRestore(ctx context.Context, dir, index, blobs string, states map[stri
 		if len(st.KeptLive) > 0 {
 			line += ", kept live: " + strings.Join(st.KeptLive, ", ")
 		}
-		fmt.Fprintf(w, "state %s\t%s (the one in place: %s)\n", n, line, orNone(st.Aside))
+		_, _ = fmt.Fprintf(w, "state %s\t%s (the one in place: %s)\n", n, line, orNone(st.Aside))
 	}
 	if rc := flush(w); rc != 0 {
 		return rc
@@ -304,16 +304,16 @@ func orNone(s string) string {
 	return s
 }
 
-func printStats(st store.StoreStats) int {
+func printStats(st store.StatsReport) int {
 	w := tabwriter.NewWriter(os.Stdout, 0, 8, 2, ' ', 0)
-	fmt.Fprintf(w, "index\t%s\n", st.Backend)
+	_, _ = fmt.Fprintf(w, "index\t%s\n", st.Backend)
 	if st.Meta != nil {
-		fmt.Fprintf(w, "network\t%s\ngenesis\t%s\ncreated\t%s\n", st.Meta.Network, st.Meta.Genesis, st.Meta.Created)
+		_, _ = fmt.Fprintf(w, "network\t%s\ngenesis\t%s\ncreated\t%s\n", st.Meta.Network, st.Meta.Genesis, st.Meta.Created)
 	}
-	fmt.Fprintf(w, "transactions\t%d (blob held %d, %d bytes; all spent and held %d)\n", st.Transactions, st.WithBlob, st.BlobBytes, st.Candidates)
-	fmt.Fprintf(w, "applied\t%d\n", st.Applied)
+	_, _ = fmt.Fprintf(w, "transactions\t%d (blob held %d, %d bytes; all spent and held %d)\n", st.Transactions, st.WithBlob, st.BlobBytes, st.Candidates)
+	_, _ = fmt.Fprintf(w, "applied\t%d\n", st.Applied)
 	if st.Files >= 0 {
-		fmt.Fprintf(w, "blob files\t%d (%d bytes)\n", st.Files, st.FileBytes)
+		_, _ = fmt.Fprintf(w, "blob files\t%d (%d bytes)\n", st.Files, st.FileBytes)
 	}
 	topics := make([]string, 0, len(st.Topics))
 	for t := range st.Topics {
@@ -321,20 +321,20 @@ func printStats(st store.StoreStats) int {
 	}
 	sort.Strings(topics)
 	for _, t := range topics {
-		fmt.Fprintf(w, "topic %s\t%d outputs, %d unspent\n", t, st.Topics[t].Outputs, st.Topics[t].Unspent)
+		_, _ = fmt.Fprintf(w, "topic %s\t%d outputs, %d unspent\n", t, st.Topics[t].Outputs, st.Topics[t].Unspent)
 	}
 	return flush(w)
 }
 
 func printCheckpoint(res store.CheckpointResult) int {
 	w := tabwriter.NewWriter(os.Stdout, 0, 8, 2, ' ', 0)
-	fmt.Fprintf(w, "checkpoint\t%s\n", res.Dir)
-	fmt.Fprintf(w, "pause\t%.1f ms (admissions and index writes held)\n", res.PauseMS)
-	fmt.Fprintf(w, "took\t%.0f ms\n", res.TookMS)
+	_, _ = fmt.Fprintf(w, "checkpoint\t%s\n", res.Dir)
+	_, _ = fmt.Fprintf(w, "pause\t%.1f ms (admissions and index writes held)\n", res.PauseMS)
+	_, _ = fmt.Fprintf(w, "took\t%.0f ms\n", res.TookMS)
 	if res.Blobs {
-		fmt.Fprintf(w, "blobs\t%d files linked\n", res.BlobFiles)
+		_, _ = fmt.Fprintf(w, "blobs\t%d files linked\n", res.BlobFiles)
 	} else {
-		fmt.Fprintf(w, "blobs\tnone (-no-blobs)\n")
+		_, _ = fmt.Fprintf(w, "blobs\tnone (-no-blobs)\n")
 	}
 	names := make([]string, 0, len(res.States))
 	for n := range res.States {
@@ -344,10 +344,10 @@ func printCheckpoint(res store.CheckpointResult) int {
 	for _, n := range names {
 		st := res.States[n]
 		if st.Absent {
-			fmt.Fprintf(w, "state %s\t%s absent\n", n, st.Dir)
+			_, _ = fmt.Fprintf(w, "state %s\t%s absent\n", n, st.Dir)
 			continue
 		}
-		fmt.Fprintf(w, "state %s\t%s: %d files, %d bytes\n", n, st.Dir, st.Files, st.Bytes)
+		_, _ = fmt.Fprintf(w, "state %s\t%s: %d files, %d bytes\n", n, st.Dir, st.Files, st.Bytes)
 	}
 	return flush(w)
 }
@@ -358,13 +358,13 @@ func printGC(res store.GCResult) {
 	if res.DryRun {
 		mode = "dry run: nothing removed"
 	}
-	fmt.Fprintf(w, "gc\t%s; %d transactions and %d blob files read in %.1f s\n", mode, res.Transactions, res.Files, res.TookMS/1000)
-	fmt.Fprintf(w, "class\tfound\tbytes\tremoved\tremoved bytes\n")
+	_, _ = fmt.Fprintf(w, "gc\t%s; %d transactions and %d blob files read in %.1f s\n", mode, res.Transactions, res.Files, res.TookMS/1000)
+	_, _ = fmt.Fprintf(w, "class\tfound\tbytes\tremoved\tremoved bytes\n")
 	for _, c := range []struct {
 		name string
 		c    store.GCClass
 	}{{"dropped", res.Dropped}, {"rowless", res.RowlessTxs}, {"unreferenced", res.Unreferenced}, {"meta", res.Metas}, {"temp", res.Temp}, {"protected", res.Protected}} {
-		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\n", c.name, c.c.Found, c.c.Bytes, c.c.Removed, c.c.RemovedBytes)
+		_, _ = fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\n", c.name, c.c.Found, c.c.Bytes, c.c.Removed, c.c.RemovedBytes)
 	}
 	_ = w.Flush()
 	if !res.Rowless && res.RowlessTxs.Found > 0 {
@@ -378,7 +378,7 @@ func printPrune(res store.PruneResult) {
 	if res.DryRun {
 		mode = "dry run: older than the cut, nothing removed"
 	}
-	fmt.Fprintf(w, "prune\t%s; cut %s; %.1f s\n", mode, res.Cut.Format(time.RFC3339), res.TookMS/1000)
+	_, _ = fmt.Fprintf(w, "prune\t%s; cut %s; %.1f s\n", mode, res.Cut.Format(time.RFC3339), res.TookMS/1000)
 	topics := make([]string, 0, len(res.Topics))
 	for t := range res.Topics {
 		topics = append(topics, t)
@@ -394,10 +394,10 @@ func printPrune(res store.PruneResult) {
 		if res.DryRun {
 			extra = fmt.Sprintf(", %d transactions", pt.Transactions)
 		}
-		fmt.Fprintf(w, "topic %s\t%d outputs, %d applied records%s; %s\n", t, pt.Outputs, pt.Applied, extra, oldest)
+		_, _ = fmt.Fprintf(w, "topic %s\t%d outputs, %d applied records%s; %s\n", t, pt.Outputs, pt.Applied, extra, oldest)
 	}
 	if !res.DryRun {
-		fmt.Fprintf(w, "transactions forgotten\t%d (%d blobs, %d bytes)\n", res.Transactions, res.Blobs, res.BlobBytes)
+		_, _ = fmt.Fprintf(w, "transactions forgotten\t%d (%d blobs, %d bytes)\n", res.Transactions, res.Blobs, res.BlobBytes)
 	}
 	_ = w.Flush()
 }
@@ -430,7 +430,7 @@ func storeGet(ctx context.Context, s *store.Store, raw string, withBeef bool) in
 	}
 	meta, _ := s.Index.Tx(ctx, op.Txid)
 	if meta != nil {
-		fmt.Fprintf(w, "blob\theld=%v bytes=%d all_spent=%v\n", meta.Blob, meta.BlobBytes, meta.AllSpent)
+		_, _ = fmt.Fprintf(w, "blob\theld=%v bytes=%d all_spent=%v\n", meta.Blob, meta.BlobBytes, meta.AllSpent)
 	}
 	if rc := flush(w); rc != 0 {
 		return rc
@@ -459,7 +459,7 @@ func printRecord(w io.Writer, r *store.Record) {
 	if r.MerkleRoot != nil {
 		root = r.MerkleRoot.String()
 	}
-	fmt.Fprintf(w, "%s\t%s\tspent=%v\tscore=%d\theight=%d\tstate=%s\tspend=%s\troot=%s\tconsumed=%d\tconsumed_by=%d\tancillary=%d\n",
+	_, _ = fmt.Fprintf(w, "%s\t%s\tspent=%v\tscore=%d\theight=%d\tstate=%s\tspend=%s\troot=%s\tconsumed=%d\tconsumed_by=%d\tancillary=%d\n",
 		r.Outpoint.String(), r.Topic, r.Spent, r.Score, r.BlockHeight, engine.MerkleState(r.MerkleState), spend, root,
 		len(r.OutputsConsumed), len(r.ConsumedBy), len(r.AncillaryTxids))
 }
@@ -524,7 +524,7 @@ func admin(ctx context.Context, engineURL, method, route string, body any, out a
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		var e struct {
@@ -577,7 +577,7 @@ func remotePrune(ctx context.Context, engineURL string, dryRun bool, keepHours f
 }
 
 func remoteStats(ctx context.Context, engineURL string, files bool) int {
-	var st store.StoreStats
+	var st store.StatsReport
 	route := "/admin/stats"
 	if files {
 		route += "?files=1"

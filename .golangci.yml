@@ -8,9 +8,3 @@ linters:
 formatters:
   enable:
     - gofmt
-
-# Baseline: findings in code older than this commit are not reported, so the
-# lint job gates new and changed code only. The baseline is to be cleared:
-# fix the old findings, then delete this block.
-issues:
-  new-from-rev: 7e1351bfb1c981c59928d8676537e14722e72797

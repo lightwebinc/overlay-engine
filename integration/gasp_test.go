@@ -321,7 +321,7 @@ type fakePeer struct {
 func newFakePeer(t *testing.T) *fakePeer {
 	p := &fakePeer{nodes: map[string]*gasp.Node{}}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /requestSyncResponse", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /requestSyncResponse", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(&gasp.InitialResponse{UTXOList: p.list})
 	})
 	mux.HandleFunc("POST /requestForeignGASPNode", func(w http.ResponseWriter, r *http.Request) {
@@ -437,7 +437,7 @@ func TestGASPRoutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		var b strings.Builder
 		_, _ = fmt.Fprint(&b, mustRead(t, resp))
 		return resp.StatusCode, b.String(), resp.Header
