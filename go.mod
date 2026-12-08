@@ -11,7 +11,7 @@ require (
 	github.com/bsv-blockchain/go-sdk v1.7.11
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.9.0
-	github.com/lightwebinc/bcommon v0.46.1
+	github.com/lightwebinc/bcommon v0.47.0
 	github.com/lightwebinc/bdns v0.9.0
 	github.com/lightwebinc/bfinger v0.9.4
 	github.com/lightwebinc/blogs v0.7.3
