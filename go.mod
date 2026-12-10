@@ -3,11 +3,13 @@ module github.com/lightwebinc/overlay-engine
 go 1.27.4
 
 // go-overlay-services v1.3.10 is the first release with Engine.Verifier, the
-// hook this host sets to its own verifier (internal/host). It requires go-sdk
-// v1.7.8 or later; this binary builds on v1.7.11.
+// hook this host sets to its own verifier (internal/host); v1.3.11 also uses
+// it for GASP graph validation and completes a synced graph from storage when
+// an unproven output spends an output this host already stores. It requires
+// go-sdk v1.7.8 or later; this binary builds on v1.7.11.
 
 require (
-	github.com/bsv-blockchain/go-overlay-services v1.3.10
+	github.com/bsv-blockchain/go-overlay-services v1.3.11
 	github.com/bsv-blockchain/go-sdk v1.7.11
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.9.1
