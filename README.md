@@ -15,7 +15,7 @@
 
 A Go overlay host for the BSV blockchain. It runs the engine of
 [go-overlay-services](https://github.com/bsv-blockchain/go-overlay-services)
-at a released tag (v1.3.10), unmodified: no fork, no patch, no `replace`.
+at a released tag (v1.3.11), unmodified: no fork, no patch, no `replace`.
 Around that engine this repository adds what a host needs to run it in
 production: storage, verification, application modules, repair between
 hosts, backups and metrics. It serves BRC-22 `POST /submit` and BRC-24
@@ -32,7 +32,7 @@ admits and indexes.
 
 | Piece | What | Where |
 | --- | --- | --- |
-| the engine | go-overlay-services `pkg/core/engine` v1.3.10 as released: admission, spends, lookups, the GASP types | a dependency (`go.mod`) |
+| the engine | go-overlay-services `pkg/core/engine` v1.3.11 as released: admission, spends, lookups, the GASP types | a dependency (`go.mod`) |
 | storage | the engine's `Storage` on an index (Pebble, or SQLite) and BEEF blobs as files; retention, checkpoints, restore, gc, a CLI | `pkg/store`, [docs/storage.md](docs/storage.md) |
 | verification | every object verified by SPV with overlay-bridge `pkg/spv` (set through the engine's `Verifier` hook), against a header source read over HTTP | `internal/host`, `internal/pipeline`, `internal/tracker` |
 | modules | topic managers and lookup services written to an engine-neutral contract (bcommon `module`), compiled in and chosen by configuration | `pkg/module`, `modules/`, [docs/modules.md](docs/modules.md) |
