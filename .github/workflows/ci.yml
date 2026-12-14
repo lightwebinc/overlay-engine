@@ -19,7 +19,7 @@ jobs:
   # included: they are file-backed and need no daemon), the build, and
   # LICENSE-THIRD-PARTY against what the binary links.
   go:
-    uses: lightwebinc/ci/.github/workflows/go-host.yml@5e3a118fc997d254cbc49b9bf14c4fd3ec3974d0 # v0.7.2
+    uses: lightwebinc/ci/.github/workflows/go-host.yml@7a61e80500dcc2f6ae0c6a638e4cb5c974488078 # v0.7.3
     with:
       gofmt: true
       tidy-check: true
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - name: quickstart
         run: make quickstart-check
 
@@ -52,7 +52,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
