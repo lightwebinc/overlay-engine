@@ -228,8 +228,14 @@ func Handler(d Deps) http.Handler {
 // panic (overlay_go_panics_total{module="host",where="http"}; a panic inside
 // a module's manager or service is recovered nearer, under the module's
 // name). net/http would only close the connection and log.
+//
+// A route that panics after it began its answer cannot answer 500: the
+// status is sent. The panic is reported and the connection is cut
+// (http.ErrAbortHandler), so the client sees a broken answer and never a
+// whole-looking one with a second body after it.
 func recovered(d Deps, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sw := &startedWriter{ResponseWriter: w}
 		defer func() {
 			v := recover()
 			if v == nil {
@@ -238,12 +244,34 @@ func recovered(d Deps, next http.Handler) http.Handler {
 			if v == http.ErrAbortHandler { //nolint:errorlint // net/http's sentinel, compared as it compares it
 				panic(v)
 			}
-			_ = d.Guard.Report(safe.Host, "http", v, "method", r.Method, "path", r.URL.Path)
+			_ = d.Guard.Report(safe.Host, "http", v, "method", r.Method, "path", r.URL.Path, "answer_started", sw.started)
+			if sw.started {
+				panic(http.ErrAbortHandler)
+			}
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 		}()
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(sw, r)
 	})
 }
+
+// startedWriter notes whether the answer's header was sent.
+type startedWriter struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (w *startedWriter) WriteHeader(code int) {
+	w.started = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *startedWriter) Write(p []byte) (int, error) {
+	w.started = true
+	return w.ResponseWriter.Write(p)
+}
+
+// Unwrap gives http.ResponseController the writer underneath.
+func (w *startedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func submit(d Deps, carried map[string]bool, w http.ResponseWriter, r *http.Request) {
 	malformed := func(code int, msg string) {
@@ -257,12 +285,18 @@ func submit(d Deps, carried map[string]bool, w http.ResponseWriter, r *http.Requ
 	}
 	// The client's budget, also before the body: a request over it costs
 	// the host nothing but this answer.
-	if which, wait := d.Budget.Take(r.RemoteAddr, r.ContentLength); which != "" {
+	reserved, which, wait := d.Budget.Take(r.RemoteAddr, r.ContentLength)
+	if which != "" {
 		d.Metrics.SubmitLimited.WithLabelValues(which).Inc()
 		w.Header().Set("Retry-After", strconv.Itoa(retrySeconds(wait)))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "over this client's submit budget (" + which + "); send again after Retry-After"})
 		return
 	}
+	// A body of undeclared length holds the largest body of the client's
+	// budget until the request ends; what it did not use goes back then,
+	// on every path out of here.
+	var read int64
+	defer func() { reserved.Used(read) }()
 	topics, err := ParseTopics(r.Header.Values("X-Topics"))
 	if err != nil {
 		malformed(http.StatusBadRequest, err.Error())
@@ -279,11 +313,7 @@ func submit(d Deps, carried map[string]bool, w http.ResponseWriter, r *http.Requ
 		return
 	}
 	body, err := readBody(w, r, MaxBody)
-	if r.ContentLength < 0 {
-		// A body of undeclared length is charged once read: the client's
-		// next request waits for what this one overdrew.
-		d.Budget.Charge(r.RemoteAddr, int64(len(body)))
-	}
+	read = int64(len(body))
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {

@@ -384,7 +384,9 @@ func (s *Syncer) Pull(ctx context.Context, topic, peer string) (tally Tally) {
 	result := "ok"
 	defer func() {
 		if v := recover(); v != nil {
-			// The cursor did not move: the next round pulls this again.
+			// Outside an object's admission (those are recovered in admit
+			// and counted as attempts). The cursor did not move: the next
+			// round pulls this again.
 			_ = s.o.Guard.Report(safe.Host, "gasp", v, "topic", topic, "peer", peer)
 			result = "error"
 		}
@@ -572,12 +574,7 @@ func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, pro
 		wg.Add(1)
 		go func(m *missingTx) {
 			defer func() { <-sem; wg.Done() }()
-			defer func() {
-				if v := recover(); v != nil {
-					m.early, m.err = failed, s.o.Guard.Report(safe.Host, "gasp", v, "topic", topic, "peer", peer, "txid", m.txid.String())
-				}
-			}()
-			s.fetch(ctx, remote, proven, topic, peer, m)
+			s.fetchRecovered(ctx, remote, proven, topic, peer, m)
 		}(m)
 	}
 	wg.Wait()
@@ -621,6 +618,17 @@ func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, pro
 	return next, complete, nil
 }
 
+// fetchRecovered is fetch with a panic in it made the object's failure
+// (counted as an attempt by account, like any other).
+func (s *Syncer) fetchRecovered(ctx context.Context, remote *engine.OverlayGASPRemote, proven *provenCache, topic, peer string, m *missingTx) {
+	defer func() {
+		if v := recover(); v != nil {
+			m.early, m.err = failed, s.o.Guard.Report(safe.Host, "gasp", v, "topic", topic, "peer", peer, "txid", m.txid.String())
+		}
+	}()
+	s.fetch(ctx, remote, proven, topic, peer, m)
+}
+
 // fetch assembles one missing transaction with the ancestry SPV needs, unless
 // the topic holds it already.
 func (s *Syncer) fetch(ctx context.Context, remote *engine.OverlayGASPRemote, proven *provenCache, topic, peer string, m *missingTx) {
@@ -659,7 +667,17 @@ func (s *Syncer) fetch(ctx context.Context, remote *engine.OverlayGASPRemote, pr
 
 // admit submits one fetched transaction through the pipeline, the admission
 // path every object off the lane takes.
-func (s *Syncer) admit(ctx context.Context, topic string, m *missingTx, undecided map[chainhash.Hash]bool) (outcome, error) {
+//
+// A panic on the way (the pipeline's, the engine's) is this object's
+// failure, recovered here so that account counts the attempt: an object
+// that panics every round is skipped like any other that keeps failing,
+// instead of holding the topic's cursor for ever.
+func (s *Syncer) admit(ctx context.Context, topic string, m *missingTx, undecided map[chainhash.Hash]bool) (o outcome, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			o, err = failed, s.o.Guard.Report(safe.Host, "gasp", v, "topic", topic, "txid", m.txid.String())
+		}
+	}()
 	if m.early != "" {
 		return m.early, m.err
 	}

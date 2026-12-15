@@ -181,6 +181,14 @@ yours come from your application.
   and counts it `pending`, and catch-up asks again. bcommon's
   `module.Refused` is both, by its `NotYet` field.
 - Any other error a manager returns is answered 500, a fault of the host.
+- A panic in a manager or a lookup service is recovered and handled as an
+  error it returned ([metrics.md](metrics.md), "Panics"). Neither is
+  transactional. The engine inserts a topic's admitted outputs and marks
+  its inputs spent, then notifies the lookup services, then records the
+  transaction as applied: a notification that fails or panics leaves the
+  outputs inserted and the inputs spent with no applied record, and the
+  services notified before it stay notified. A lookup service should fail
+  a notification only when it must.
 - Metrics use the module's own prefix (through `Host.Metrics()` or
   `Host.Registerer`), never `overlay_go_`.
 - Background work (a route of its own, a retention tick) starts with

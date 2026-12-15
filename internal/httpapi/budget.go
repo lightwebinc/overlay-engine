@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"container/list"
 	"math"
 	"net/netip"
 	"sync"
@@ -24,7 +25,6 @@ const DefaultSubmitClients = 65536
 const (
 	BudgetRequests = "requests"
 	BudgetBytes    = "bytes"
-	BudgetClients  = "clients"
 )
 
 // SubmitBudget is each remote client's budget on POST /submit: a token
@@ -38,9 +38,15 @@ const (
 // the proxy. Loopback callers are never budgeted: they are the host's own
 // bridge and applications.
 //
-// The clients tracked are bounded. A client whose buckets have refilled is
-// forgotten (it is then the same as a new one, so nothing is lost); with
-// MaxClients still in use a new client is refused until one is.
+// The clients tracked are bounded, and a full map never refuses anyone:
+//   - once a second, every client whose buckets have refilled is forgotten
+//     (it is then the same as a new one, so nothing is lost);
+//   - a new client arriving at a full map takes the place of one of the
+//     least recently seen, a refilled one if there is one among them;
+//   - with the map filling (four fifths for IPv6, nine tenths for IPv4) a
+//     client not yet tracked is tracked by its range instead (an IPv6 /48,
+//     an IPv4 /24), so a range spraying source addresses shares one budget
+//     and cannot push out the clients in use, which keep their own.
 type SubmitBudget struct {
 	reqRate, reqBurst   float64
 	byteRate, byteBurst float64
@@ -48,11 +54,13 @@ type SubmitBudget struct {
 	now                 func() time.Time
 
 	mu      sync.Mutex
-	clients map[netip.Addr]*submitClient
+	clients map[netip.Prefix]*list.Element // of *submitClient
+	seen    *list.List                     // most recently seen first
 	swept   time.Time
 }
 
 type submitClient struct {
+	key         netip.Prefix
 	reqs, bytes float64
 	at          time.Time
 }
@@ -68,7 +76,7 @@ func NewSubmitBudget(c SubmitBudgetConfig) *SubmitBudget {
 	b := &SubmitBudget{
 		reqRate: float64(c.PerSec), reqBurst: 2 * float64(c.PerSec),
 		byteRate: float64(c.BytesPerSec), byteBurst: 2 * float64(c.BytesPerSec),
-		max: c.MaxClients, now: time.Now, clients: map[netip.Addr]*submitClient{},
+		max: c.MaxClients, now: time.Now, clients: map[netip.Prefix]*list.Element{}, seen: list.New(),
 	}
 	if b.byteRate > 0 {
 		b.byteBurst = math.Max(b.byteBurst, MaxBody)
@@ -76,22 +84,27 @@ func NewSubmitBudget(c SubmitBudgetConfig) *SubmitBudget {
 	return b
 }
 
-// clientOf is the budget key of a request's RemoteAddr and whether it is
-// budgeted at all. An address that does not parse shares one key.
-func clientOf(remoteAddr string) (netip.Addr, bool) {
+// clientOf is a request's RemoteAddr as budget keys: the client's own (an
+// IPv4 address, an IPv6 /64) and its range's (an IPv4 /24, an IPv6 /48),
+// and whether it is budgeted at all. An address that does not parse shares
+// one key.
+func clientOf(remoteAddr string) (own, wide netip.Prefix, budgeted bool) {
 	ap, err := netip.ParseAddrPort(remoteAddr)
 	if err != nil {
-		return netip.Addr{}, true
+		return netip.Prefix{}, netip.Prefix{}, true
 	}
 	a := ap.Addr().Unmap().WithZone("")
 	if a.IsLoopback() {
-		return a, false
+		return own, wide, false
 	}
 	if a.Is6() {
-		p, _ := a.Prefix(64)
-		a = p.Addr()
+		own, _ = a.Prefix(64)
+		wide, _ = a.Prefix(48)
+	} else {
+		own, _ = a.Prefix(32)
+		wide, _ = a.Prefix(24)
 	}
-	return a, true
+	return own, wide, true
 }
 
 // refill brings a client's buckets up to now.
@@ -103,89 +116,145 @@ func (b *SubmitBudget) refill(c *submitClient, now time.Time) {
 	}
 }
 
+func (b *SubmitBudget) full(c *submitClient) bool {
+	return c.reqs >= b.reqBurst && c.bytes >= b.byteBurst
+}
+
+func (b *SubmitBudget) forget(e *list.Element) {
+	delete(b.clients, e.Value.(*submitClient).key)
+	b.seen.Remove(e)
+}
+
 // sweep forgets every client whose buckets are full again.
 func (b *SubmitBudget) sweep(now time.Time) {
-	for k, c := range b.clients {
+	for e := b.seen.Front(); e != nil; {
+		next := e.Next()
+		c := e.Value.(*submitClient)
 		b.refill(c, now)
-		if c.reqs >= b.reqBurst && c.bytes >= b.byteBurst {
-			delete(b.clients, k)
+		if b.full(c) {
+			b.forget(e)
 		}
+		e = next
 	}
 	b.swept = now
 }
 
-// Take charges one request with a body of contentLength bytes (below zero:
-// not declared; Charge is then called with what was read) to the caller's
-// budget. It answers "" when the request may go on; else the budget that
-// refused it (BudgetRequests, BudgetBytes, BudgetClients) and how long
-// until it would pass, and charges nothing. A nil budget refuses nothing.
-func (b *SubmitBudget) Take(remoteAddr string, contentLength int64) (string, time.Duration) {
-	if b == nil {
-		return "", 0
+// evictScan is how many of the least recently seen clients evict looks at
+// for a refilled one.
+const evictScan = 16
+
+// evict makes room for one client: of the least recently seen, a refilled
+// one (forgetting it loses nothing), else the least recently seen of all.
+func (b *SubmitBudget) evict(now time.Time) {
+	e := b.seen.Back()
+	for i := 0; e != nil && i < evictScan; i, e = i+1, e.Prev() {
+		c := e.Value.(*submitClient)
+		b.refill(c, now)
+		if b.full(c) {
+			b.forget(e)
+			return
+		}
 	}
-	key, budgeted := clientOf(remoteAddr)
+	if e = b.seen.Back(); e != nil {
+		b.forget(e)
+	}
+}
+
+// client is the caller's tracked state, created (full) when new. A client
+// already tracked by its own key keeps it; a new one is tracked by its
+// range once the map is filling.
+func (b *SubmitBudget) client(own, wide netip.Prefix, now time.Time) *submitClient {
+	if e := b.clients[own]; e != nil {
+		b.seen.MoveToFront(e)
+		return e.Value.(*submitClient)
+	}
+	key := own
+	fill := b.max * 8 / 10
+	if own.Addr().Is4() {
+		fill = b.max * 9 / 10
+	}
+	if len(b.clients) >= fill {
+		key = wide
+		if e := b.clients[key]; e != nil {
+			b.seen.MoveToFront(e)
+			return e.Value.(*submitClient)
+		}
+	}
+	if len(b.clients) >= b.max {
+		b.evict(now)
+	}
+	c := &submitClient{key: key, reqs: b.reqBurst, bytes: b.byteBurst, at: now}
+	b.clients[key] = b.seen.PushFront(c)
+	return c
+}
+
+// Reserved is the MaxBody a request of undeclared length holds of its
+// client's byte budget while its body is read. Call Used with what was read.
+type Reserved struct {
+	b *SubmitBudget
+	c *submitClient
+}
+
+// Used gives back what the request reserved and did not read. A nil
+// Reserved (a declared length, no byte budget) does nothing.
+func (r *Reserved) Used(n int64) {
+	if r == nil {
+		return
+	}
+	r.b.mu.Lock()
+	defer r.b.mu.Unlock()
+	// A client forgotten meanwhile had refilled: the refund is then to a
+	// record nothing reads, and nothing is owed.
+	r.c.bytes = math.Min(r.b.byteBurst, r.c.bytes+float64(MaxBody-min(max(n, 0), MaxBody)))
+}
+
+// Take charges one request with a body of contentLength bytes to the
+// caller's budget. It answers "" when the request may go on; else the
+// budget that refused it (BudgetRequests, BudgetBytes) and how long until
+// it would pass, and charges nothing. A nil budget refuses nothing.
+//
+// A body of undeclared length (contentLength below zero) is charged the
+// largest body there is, MaxBody, before it is read, so requests in flight
+// can never hold more unread bytes than the client's budget; the caller
+// gives back the rest through the Reserved once the body is read.
+func (b *SubmitBudget) Take(remoteAddr string, contentLength int64) (*Reserved, string, time.Duration) {
+	if b == nil {
+		return nil, "", 0
+	}
+	own, wide, budgeted := clientOf(remoteAddr)
 	if !budgeted {
-		return "", 0
+		return nil, "", 0
 	}
 	now := b.now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	// Idle clients go once a second at most, so the map follows the clients
-	// in use and a full map costs one pass, not one a request.
+	// Idle clients go once a second, so the map follows the clients in use.
 	if now.Sub(b.swept) >= time.Second {
 		b.sweep(now)
 	}
-	c := b.clients[key]
-	if c == nil {
-		if len(b.clients) >= b.max {
-			return BudgetClients, time.Second
-		}
-		c = &submitClient{reqs: b.reqBurst, bytes: b.byteBurst, at: now}
-		b.clients[key] = c
-	}
+	c := b.client(own, wide, now)
 	b.refill(c, now)
 	if b.reqRate > 0 && c.reqs < 1 {
-		return BudgetRequests, seconds((1 - c.reqs) / b.reqRate)
+		return nil, BudgetRequests, seconds((1 - c.reqs) / b.reqRate)
 	}
-	if b.byteRate > 0 {
-		// An undeclared length needs a balance above zero: it is charged
-		// after the read, and may overdraw once by one body at most.
-		need := math.Max(1, float64(contentLength))
-		if c.bytes < need {
-			return BudgetBytes, seconds((need - c.bytes) / b.byteRate)
-		}
+	need := float64(max(contentLength, 0))
+	if contentLength < 0 {
+		need = MaxBody
+	}
+	if b.byteRate > 0 && c.bytes < need {
+		return nil, BudgetBytes, seconds((need - c.bytes) / b.byteRate)
 	}
 	if b.reqRate > 0 {
 		c.reqs--
 	}
-	if b.byteRate > 0 && contentLength > 0 {
-		c.bytes -= float64(contentLength)
+	if b.byteRate == 0 {
+		return nil, "", 0
 	}
-	return "", 0
-}
-
-// Charge takes n body bytes from the caller's budget after the fact, for a
-// body whose length was not declared. The balance may go below zero.
-func (b *SubmitBudget) Charge(remoteAddr string, n int64) {
-	if b == nil || b.byteRate == 0 || n <= 0 {
-		return
+	c.bytes -= need
+	if contentLength < 0 {
+		return &Reserved{b: b, c: c}, "", 0
 	}
-	key, budgeted := clientOf(remoteAddr)
-	if !budgeted {
-		return
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	c := b.clients[key]
-	if c == nil {
-		// Forgotten while its body was read (its buckets were full).
-		if len(b.clients) >= b.max {
-			return
-		}
-		c = &submitClient{reqs: b.reqBurst, bytes: b.byteBurst, at: b.now()}
-		b.clients[key] = c
-	}
-	c.bytes -= float64(n)
+	return nil, "", 0
 }
 
 // Clients is how many clients are tracked now.

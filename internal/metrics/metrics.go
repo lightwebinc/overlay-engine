@@ -179,7 +179,7 @@ var PanicModuleWheres = []string{"build", "restore", "change", "background", "ma
 
 // SubmitBudgets are the budget label values of
 // overlay_go_submit_limited_total.
-var SubmitBudgets = []string{"requests", "bytes", "clients"}
+var SubmitBudgets = []string{"requests", "bytes"}
 
 // GASP results: the result label values of overlay_go_gasp_syncs_total,
 // overlay_go_gasp_objects_total and overlay_go_gasp_served_total.
@@ -395,7 +395,7 @@ func New(topics []string) *Metrics {
 	m.ModuleFailed = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: Namespace, Name: "module_failed",
 		Help: "1 for a mounted module whose background work (its terms route, its retention tick) ended in a panic and no longer runs; its topic managers and lookup services still serve, and so does every other module. 0 again once the module is built again (a restart, or a reload that rebuilds it)."}, []string{"module"})
 	m.SubmitLimited = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "submit_limited_total",
-		Help: "POST /submit requests answered 429 by the per-client budget, by the budget that refused: requests (OVERLAY_SUBMIT_PER_SEC), bytes (OVERLAY_SUBMIT_BYTES_PER_SEC), clients (more clients at once than the host tracks). Not counted in overlay_go_submits_total."}, []string{"budget"})
+		Help: "POST /submit requests answered 429 by the per-client budget, by the budget that refused: requests (OVERLAY_SUBMIT_PER_SEC), bytes (OVERLAY_SUBMIT_BYTES_PER_SEC). Not counted in overlay_go_submits_total."}, []string{"budget"})
 	reg.MustRegister(m.Panics, m.ModuleFailed, m.SubmitLimited)
 	for _, w := range PanicHostWheres {
 		m.Panics.WithLabelValues("host", w)

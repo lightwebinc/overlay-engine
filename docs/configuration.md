@@ -157,22 +157,35 @@ seconds until it would pass) and is counted in
 `overlay_go_submit_limited_total`; it is charged nothing.
 
 - **A client** is the connection's remote address: one IPv4 address, or one
-  IPv6 /64. The host has no trusted proxy setting and reads no forwarding
-  header: behind a reverse proxy every caller is the proxy's address, so
-  set the budget for the proxy as a whole or turn it off (0) and budget at
-  the proxy.
+  IPv6 /64. Bridges that reach the host from one IPv4 address (behind one
+  NAT) or from one IPv6 /64 are one client and share one budget: size it
+  for them together.
+- **No proxy awareness.** The host has no trusted proxy setting and reads
+  no forwarding header. Behind a reverse proxy on the same host every
+  caller is loopback, so the budget is off: budget at the proxy. Behind a
+  proxy on another host every caller is the proxy's address and all of
+  them share one bucket: size it for the proxy as a whole, or set 0 and
+  budget at the proxy.
 - **Loopback callers are never budgeted.** They are the host's own bridge
   and applications, which the operator sizes (the bridge's
   `-engine-workers` and `-engine-queue`).
 - **Before the body.** A request that declares its length
   (`Content-Length`) is judged by it and refused unread when the bytes left
-  do not cover it. A body of undeclared length (chunked) needs a balance
-  above zero and is charged once read, so a client can overdraw once, by
-  one body at most, and then waits for it.
-- **Bounded.** At most 65,536 clients are tracked. A client whose buckets
-  have refilled (idle for two seconds at the defaults) is forgotten, which
-  loses nothing: it is then the same as a new one. With every slot in use a
-  new client answers 429 (`budget="clients"`) until one frees.
+  do not cover it. A body of undeclared length (chunked) is charged the
+  largest body, 64 MiB, before it is read, and given back what it did not
+  use when the request ends: bodies in flight can never hold more memory
+  than the client's byte budget. A client that sends without a length
+  therefore gets few uploads at once (eight at the default); a bridge
+  declares its lengths.
+- **Bounded, and a full table refuses nobody.** At most 65,536 clients are
+  tracked. Once a second every client whose buckets have refilled (idle
+  for two seconds at the defaults) is forgotten, which loses nothing: it
+  is then the same as a new one. A new client arriving at a full table
+  takes the place of one of the least recently seen. While the table is
+  filling (four fifths for IPv6, nine tenths for IPv4) a client not yet
+  tracked is tracked by its range, an IPv6 /48 or an IPv4 /24, so a range
+  that sprays source addresses shares one budget and cannot push out the
+  clients in use, which keep their own.
 
 The defaults sit above what one bridge sends: a bridge submits with a few
 workers, and the engine admits a few thousand

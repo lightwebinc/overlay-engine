@@ -40,6 +40,17 @@ func (l *locks) stripe(txid chainhash.Hash) *sync.RWMutex {
 	return &l.stripes[binary.LittleEndian.Uint16(txid[:2])%stripeCount]
 }
 
+// striped runs fn holding txid's stripe exclusively. The unlock is deferred:
+// a panic in fn that the host recovers (internal/safe) must not leave the
+// stripe locked, or every later admission of a txid on it would wait for
+// ever.
+func (l *locks) striped(txid chainhash.Hash, fn func() error) error {
+	stripe := l.stripe(txid)
+	stripe.Lock()
+	defer stripe.Unlock()
+	return fn()
+}
+
 // writing runs fn holding writes shared.
 func (l *locks) writing(fn func() error) error {
 	l.writes.RLock()

@@ -228,14 +228,13 @@ func (s *Store) forget(ctx context.Context, topic string, items []forgetItem, ap
 	var blobs []blob
 	n := 0
 	for _, it := range items {
-		stripe := s.lk.stripe(it.txid)
-		stripe.Lock()
 		var f Forgotten
-		err := s.lk.writing(func() (err error) {
-			f, err = s.Index.Forget(ctx, topic, it.txid, it.vouts, appliedBefore, tip)
-			return err
+		err := s.lk.striped(it.txid, func() error {
+			return s.lk.writing(func() (err error) {
+				f, err = s.Index.Forget(ctx, topic, it.txid, it.vouts, appliedBefore, tip)
+				return err
+			})
 		})
-		stripe.Unlock()
 		if err != nil {
 			return n, err
 		}

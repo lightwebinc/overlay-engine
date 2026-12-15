@@ -368,7 +368,7 @@ func (i *Instance) Changed(get func(string) string, topicsChanged bool) (*Instan
 			reads[k] = get(k)
 		}
 	}
-	return &Instance{Name: i.Name, Module: next, BG: i.BG, Reads: reads, UsedTopics: i.UsedTopics, changes: i.changes, pending: ch}, nil
+	return &Instance{Name: i.Name, Module: next, BG: i.BG, Reads: reads, UsedTopics: i.UsedTopics, changes: i.changes, pending: ch, guard: i.guard}, nil
 }
 
 // Build builds one registered module with a background life of its own and

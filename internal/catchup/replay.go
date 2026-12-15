@@ -88,7 +88,9 @@ func (s *Syncer) Replay(ctx context.Context, topic, peer string) (tally Tally) {
 	gapsNow := 0
 	defer func() {
 		if v := recover(); v != nil {
-			// The walk's cursor did not move: the next round asks again.
+			// Outside an object's admission. The walk's cursor stays where
+			// its last answer left it (it moves with each answer), so the
+			// next round goes on from there.
 			_ = s.o.Guard.Report(safe.Host, "replay", v, "topic", topic, "peer", peer)
 			result = "error"
 		}
@@ -200,7 +202,14 @@ func (s *Syncer) submitReplay(ctx context.Context, topic, peer string, objects [
 }
 
 // admitReplay submits one object through the pipeline.
-func (s *Syncer) admitReplay(ctx context.Context, topic string, o bmodule.ReplayObject) (outcome, error) {
+// A panic on the way is the object's failure, recovered here so that
+// accountReplay counts the attempt (as admit does).
+func (s *Syncer) admitReplay(ctx context.Context, topic string, o bmodule.ReplayObject) (oc outcome, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			oc, err = failed, s.o.Guard.Report(safe.Host, "replay", v, "topic", topic, "txid", o.Txid.String())
+		}
+	}()
 	if err := s.o.Gate.Wait(ctx, "replay"); err != nil {
 		return retry, err
 	}

@@ -25,6 +25,12 @@ import (
 
 // TopicManager makes an engine.TopicManager of a contract manager. A manager
 // that is not an InputIdentifier needs no inputs fetched.
+//
+// Built here, outside a host, the adapter has no Guard of the host's: a
+// panic in the manager is still recovered into an error and logged (to the
+// default logger), but counted nowhere and named by no module. The host
+// mounts through Merge, which gives its adapters the host's Guard. The same
+// holds for LookupService.
 func TopicManager(tm bmodule.TopicManager) engine.TopicManager {
 	return &topicAdapter{tm: tm}
 }
