@@ -87,7 +87,7 @@ takes a `module.Host` in its factory and registers without `Adapt`:
 | `Env()` | the module's settings (environment, and `OVERLAY_ENV_FILE` at a reload). Read them in the factory: a reload keeps a module whose reads are unchanged |
 | `CarriedTopics()` | the host's topic list, for a module whose topics follow it |
 | `Storage` | the engine's storage |
-| `Go(fn)` | background work that ends with the host |
+| `Go(fn)` | background work that ends with the host. A panic in `fn` is recovered and counted, `fn` is not run again and the module is marked failed (`overlay_go_module_failed`); the host and the other modules go on ([metrics.md](metrics.md), "Panics") |
 | `TakeChanges(keys, changer)` | settings the module can change in place at a reload |
 | `Contract()` | the `bmodule.Host` (log, metrics) to hand an application's own factory |
 

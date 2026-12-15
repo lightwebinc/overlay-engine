@@ -34,6 +34,7 @@ import (
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
 	"github.com/lightwebinc/overlay-engine/internal/reconcile"
+	"github.com/lightwebinc/overlay-engine/internal/safe"
 	"github.com/lightwebinc/overlay-engine/internal/tracker"
 	"github.com/lightwebinc/overlay-engine/pkg/module"
 	"github.com/lightwebinc/overlay-engine/pkg/store"
@@ -79,6 +80,8 @@ type Host struct {
 	// pruned are the topics the anytx retention prunes (anytx's own that
 	// OVERLAY_ANYTX_KEEP_TOPICS names).
 	pruned []string
+	// guard recovers and reports panics (internal/safe).
+	guard *safe.Guard
 }
 
 // New builds a host whose modules read the process environment. It opens
@@ -124,7 +127,8 @@ func build(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, t
 // their background work. Only the other modules are built and restored. A
 // host that fails to build stops what it built, never what it was handed.
 func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, trk *tracker.Bridge, st *store.Store, log *slog.Logger, keep map[string]*module.Instance) (_ *Host, err error) {
-	mh := module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log, Getenv: getenv}
+	guard := &safe.Guard{Log: log, Panics: m.Panics, Failed: m.ModuleFailed}
+	mh := module.Host{Topics: cfg.Topics, Storage: st, Registerer: m.Reg, Log: log, Getenv: getenv, Guard: guard}
 	insts := make([]*module.Instance, 0, len(cfg.Modules))
 	defer func() {
 		if err != nil {
@@ -201,7 +205,7 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 	pipe := &pipeline.Pipeline{
 		Engine: eng, Tracker: trk, Network: cfg.Network, Finality: cfg.Finality,
 		VerifyTimeout: cfg.VerifyTimeout, MinFeeSatPerKB: cfg.MinFeeSatPerKB,
-		Metrics: m, Log: log, Modules: mounted.Owner, Prechecks: mounted.Prechecks,
+		Metrics: m, Log: log, Modules: mounted.Owner, Prechecks: mounted.Prechecks, Guard: guard,
 	}
 	eng.Verifier = pipe.EngineVerifier
 
@@ -219,7 +223,7 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 	case eng.Advertiser != nil || eng.Broadcaster != nil:
 		return nil, fmt.Errorf("%w: an advertiser or broadcaster is configured; this host never propagates", ErrAssert)
 	}
-	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, getenv: getenv, read: read, log: log, insts: insts}
+	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, getenv: getenv, read: read, log: log, insts: insts, guard: guard}
 	h.pruned = prunedTopics(cfg, mounted.Owner, log)
 	m.PresetPrune(h.pruned)
 	if len(cfg.StateDirs) > 0 {
@@ -279,7 +283,7 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 		Store: st, Held: st.Transaction, Submit: pipe, Client: catchup.NewClient(30 * time.Second),
 		Ready: h.ready.Load, Metrics: m, Log: log,
 		Replay: replayers, ReplayQuestions: cfg.ReplayQuestions, ReplayObjects: cfg.ReplayObjects, ReplayRoundQuestions: cfg.ReplayRoundQuestions,
-		Horizon: h.horizon, Gate: h.Gate,
+		Horizon: h.horizon, Gate: h.Gate, Guard: guard,
 	})
 	m.Reg.MustRegister(h.Syncer)
 	defer func() {
@@ -298,6 +302,8 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 	log.Info("bridge SPV marker", "trusted", trust.Enabled())
 	deps := httpapi.Deps{
 		Submit: pipe, Lookup: eng, Topics: cfg.Topics, Ready: h.ready.Load, Metrics: m, Log: log, Trust: trust,
+		Guard:         guard,
+		Budget:        httpapi.NewSubmitBudget(httpapi.SubmitBudgetConfig{PerSec: cfg.SubmitPerSec, BytesPerSec: cfg.SubmitBytesPerSec}),
 		TopicManagers: eng.ListTopicManagers,
 		Dynamic:       topicsHook{h},
 		Reload: func(ctx context.Context) (any, error) {
@@ -409,7 +415,7 @@ func (h *Host) Checkpoint(ctx context.Context, name string, blobs bool) (store.C
 func (h *Host) Start(ctx context.Context) {
 	ctx, h.stop = context.WithCancel(ctx)
 	h.Probe(ctx)
-	h.spawn(func() {
+	h.spawn(ctx, "probe", func() {
 		t := time.NewTicker(10 * time.Second)
 		defer t.Stop()
 		for {
@@ -421,21 +427,21 @@ func (h *Host) Start(ctx context.Context) {
 			}
 		}
 	})
-	h.spawn(func() { h.reconciler.Run(ctx) })
-	h.spawn(func() { h.Store.RunRetention(ctx, h.Tracker, h.cfg.RetentionBlocks, h.cfg.RetentionEvery, h.log) })
-	h.spawn(func() { h.Store.RunPrune(ctx, h.pruneOptions(false), h.cfg.AnytxPruneEvery, h.log) })
+	h.spawn(ctx, "reconcile", func() { h.reconciler.Run(ctx) })
+	h.spawn(ctx, "retention", func() { h.Store.RunRetention(ctx, h.Tracker, h.cfg.RetentionBlocks, h.cfg.RetentionEvery, h.log) })
+	h.spawn(ctx, "prune", func() { h.Store.RunPrune(ctx, h.pruneOptions(false), h.cfg.AnytxPruneEvery, h.log) })
 	if len(h.cfg.GASPPeers) > 0 {
 		// Not waited for by Retire: its submissions wait at the held door and
 		// end (unavailable) once the reload releases it, refused before the
 		// engine, so a module kept by the next host is never notified by this
 		// one's engine; nothing of it touches the storage outside that door.
-		go h.Syncer.Run(ctx)
+		go h.guard.Loop(ctx, safe.Host, "gasp", func() { h.Syncer.Run(ctx) })
 		if h.cfg.GASPShedURL != "" {
 			w := &catchup.ShedWatch{URL: h.cfg.GASPShedURL, Every: 10 * time.Second, Log: h.log}
-			h.spawn(func() { w.Run(ctx, h.Syncer.Trigger) })
+			h.spawn(ctx, "shed_watch", func() { w.Run(ctx, h.Syncer.Trigger) })
 		}
 		if h.Gate != nil {
-			h.spawn(func() { h.Gate.Run(ctx) })
+			h.spawn(ctx, "catchup_hold", func() { h.Gate.Run(ctx) })
 		}
 	}
 }
@@ -466,12 +472,15 @@ func (h *Host) Reconcile(ctx context.Context) error { return h.reconciler.Once(c
 // Ready reports the last readiness probe.
 func (h *Host) Ready() bool { return h.ready.Load() }
 
-// spawn runs fn as part of what Start started, which Retire waits for.
-func (h *Host) spawn(fn func()) {
+// spawn runs fn, a loop that returns when ctx ends, as part of what Start
+// started, which Retire waits for. A panic in fn is recovered, logged and
+// counted under where, and fn runs again after a growing wait (safe.Guard
+// Loop): the loop misses ticks, the host and its modules go on.
+func (h *Host) spawn(ctx context.Context, where string, fn func()) {
 	h.work.Add(1)
 	go func() {
 		defer h.work.Done()
-		fn()
+		h.guard.Loop(ctx, safe.Host, where, fn)
 	}()
 }
 

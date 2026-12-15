@@ -46,6 +46,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
+	"github.com/lightwebinc/overlay-engine/internal/safe"
 )
 
 // Defaults of Options.
@@ -113,6 +114,10 @@ type Options struct {
 	// Gate, when set, holds each admission while this host's bridge is
 	// under pressure (gate.go); nil never holds.
 	Gate *Gate
+	// Guard recovers a panic in a pull, a fetch or a replay walk
+	// (internal/safe): that one counts an error, and the round goes on with
+	// the next topic. Nil recovers and logs without counting.
+	Guard *safe.Guard
 }
 
 // microsFloor is the smallest score read as microseconds since the epoch
@@ -372,12 +377,17 @@ func (s *Syncer) ReplayRound(ctx context.Context) Tally {
 // with a score at or past this host's cursor for the pair, page by page;
 // each one this host lacks is replayed; the cursor moves to the last output
 // before the first object that got no verdict.
-func (s *Syncer) Pull(ctx context.Context, topic, peer string) Tally {
-	tally := newTally()
+func (s *Syncer) Pull(ctx context.Context, topic, peer string) (tally Tally) {
+	tally = newTally()
 	tally.Pulls = 1
 	start := time.Now()
 	result := "ok"
 	defer func() {
+		if v := recover(); v != nil {
+			// The cursor did not move: the next round pulls this again.
+			_ = s.o.Guard.Report(safe.Host, "gasp", v, "topic", topic, "peer", peer)
+			result = "error"
+		}
 		tally.Results[result]++
 		s.o.Metrics.GASPSyncs.WithLabelValues(peer, result).Inc()
 		s.o.Metrics.GASPSync.Observe(time.Since(start).Seconds())
@@ -562,6 +572,11 @@ func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, pro
 		wg.Add(1)
 		go func(m *missingTx) {
 			defer func() { <-sem; wg.Done() }()
+			defer func() {
+				if v := recover(); v != nil {
+					m.early, m.err = failed, s.o.Guard.Report(safe.Host, "gasp", v, "topic", topic, "peer", peer, "txid", m.txid.String())
+				}
+			}()
 			s.fetch(ctx, remote, proven, topic, peer, m)
 		}(m)
 	}

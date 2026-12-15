@@ -36,6 +36,7 @@ import (
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
+	"github.com/lightwebinc/overlay-engine/internal/safe"
 	"github.com/lightwebinc/overlay-engine/internal/tracker"
 	"github.com/lightwebinc/overlay-engine/pkg/module"
 	"github.com/lightwebinc/overlay-engine/pkg/store"
@@ -119,6 +120,9 @@ type Pipeline struct {
 	// Prechecks are the topics' managers that decide before the topic's
 	// lock (pkg/module Prechecker).
 	Prechecks map[string]module.Prechecker
+	// Guard recovers a panic in a manager's Precheck (internal/safe); the
+	// submission then answers an error.
+	Guard *safe.Guard
 
 	topicLocks sync.Map // topic -> *sync.Mutex
 	// gate is held shared by every admission from its topic locks to the
@@ -286,7 +290,9 @@ func (p *Pipeline) submit(ctx context.Context, st *metrics.Stages, raw []byte, t
 		t0 = time.Now()
 		for _, t := range topics {
 			if pc := p.Prechecks[t]; pc != nil {
-				ectx = pc.Precheck(ectx)
+				if err := p.Guard.Do(p.moduleOf([]string{t}), "precheck", func() { ectx = pc.Precheck(ectx) }); err != nil {
+					return nil, fail(KindError, err)
+				}
 			}
 		}
 		st.Add(metrics.StageAdmit, time.Since(t0))

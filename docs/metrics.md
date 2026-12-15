@@ -63,6 +63,7 @@ the counters):
 | `overlay_go_topic_failures_total` | `topic` | Topic manager errors (the text goes to the log); a manager's refusal (`pkg/module` `Refusal`) is not one: it counts as `refused` in `overlay_go_submits_total`, and a deferral (`Deferral`) as `pending` |
 | `overlay_go_verify_total` | `result`, `reason` | pkg/spv verdicts |
 | `overlay_go_bridge_marker_total` | `result` = accepted, disabled, not_loopback, bad_mac | The bridge's SPV marker on `/submit` ([bridge-trust.md](bridge-trust.md)): accepted = the object's scripts were skipped; any other result verified it in full |
+| `overlay_go_submit_limited_total` | `budget` = requests, bytes, clients | `/submit` requests answered 429 by the per-client budget ([configuration.md](configuration.md#submit-budget)): the request rate, the byte rate, or more clients at once than the host tracks. Not counted in `overlay_go_submits_total`: the request was refused before it was read |
 | `overlay_go_lookups_total` | `result` = ok, malformed, error | Every `/lookup` |
 | `overlay_go_reconcile_heights_total` | `result` = ok, unknown, error | `ReconcileMerkleRoot` calls (unknown: the header store lacks that height) |
 | `overlay_go_reconcile_tip_height` | | Highest tip reconciled |
@@ -70,6 +71,37 @@ the counters):
 | `overlay_go_reloads_total` | `result` | reloads of the topic settings ([configuration.md](configuration.md#reload)): `ok`, `unchanged`, `rolled_back` (the next layer did not build; the previous settings serve), `error` (the settings did not load) |
 | `overlay_go_reload_held_seconds` | | how long the last reload that changed something held admissions |
 | `overlay_go_build_info` | `version`, `engine`, `engine_version`, `go_sdk`, `bridge_spv`, `sig_verifier` | Always 1; `sig_verifier` is `OVERLAY_SIG_VERIFIER` (decred or sdk) |
+
+## Panics
+
+A Go panic ends the whole process, and with it every application the host
+mounts. The host recovers a panic where it calls a module and in its own
+loops, so one module's bug costs that call and nothing else. Every
+recovered panic is logged at error level (`PANIC recovered`, with the
+module, where, the value and the stack) and counted; none is silent. Any
+rise is a bug to fix: alert on `increase(overlay_go_panics_total[10m]) > 0`.
+
+| Family | Labels | Meaning |
+| --- | --- | --- |
+| `overlay_go_panics_total` | `module` (a mounted module, or `host`), `where` | Panics recovered. For a module: `build` (its factory), `restore`, `change` (a change of settings in place), `background`, `manager` (a topic manager), `precheck`, `lookup`, `notify` (a lookup service told of an output), `replay`. For `host`: `http` (a route), `probe`, `reconcile`, `retention`, `prune`, `gasp`, `replay`, `shed_watch`, `catchup_hold` |
+| `overlay_go_module_failed` | `module` | 1 for a module whose background work (its terms route, its retention tick) ended in a panic and no longer runs; 0 again once the module is built again |
+
+What happens to the unit that panicked:
+
+| Where | Then |
+| --- | --- |
+| A topic manager, a precheck, a lookup service | That request answers 500 (`/submit`, `/lookup`); a catch-up object counts `failed`. The topic's lock is released and the next request is served. |
+| A notification of a lookup service | An error to the engine, as any notification error: the submission that admitted the output answers 500. |
+| A module's factory, restore or change in place | The module did not build: at start the host stops with the error (exit status 2), as for any module that does not build; at a reload the previous settings serve again (`rolled_back`). |
+| A module's background work | It ends and is not run again (what it left half done is the module's to know): `overlay_go_module_failed` is 1 until a restart or a reload that rebuilds the module. Its topic managers and lookup services still serve, and so does every other module; `/readyz` is unchanged. |
+| A replayer; a GASP pull or a replay walk | That topic's pull or walk counts `error` with its cursor unmoved, the round goes on with the next topic, and the next round tries again. |
+| A route (`http`) | 500 `{"error":"internal error"}`. |
+| A host loop (probe, reconcile, retention, prune, catch-up, shed watch, hold) | The loop runs again after 1 s, then twice as long after each further panic, up to 5 minutes. |
+
+Not recovered, on purpose: the store's write-ahead log sync loop (a host
+that stopped syncing its log without saying so is worse than one that
+restarts) and the reload sequence outside the modules' code (a reload
+that failed halfway has no host to serve).
 
 ## Storage
 

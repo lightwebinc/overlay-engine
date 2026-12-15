@@ -19,6 +19,7 @@ import (
 	bmodule "github.com/lightwebinc/bcommon/module"
 
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
+	"github.com/lightwebinc/overlay-engine/internal/safe"
 )
 
 // Ordered replay. The chain applications' topics are never
@@ -75,8 +76,8 @@ func (s *Syncer) walk(topic, peer string) *walkState {
 // module's replayer called until its walk is done or the round's question
 // budget (ReplayRoundQuestions) is spent, each answer's objects submitted in
 // order.
-func (s *Syncer) Replay(ctx context.Context, topic, peer string) Tally {
-	tally := newTally()
+func (s *Syncer) Replay(ctx context.Context, topic, peer string) (tally Tally) {
+	tally = newTally()
 	tally.Pulls = 1
 	start := time.Now()
 	result := "ok"
@@ -86,6 +87,11 @@ func (s *Syncer) Replay(ctx context.Context, topic, peer string) Tally {
 	undecided := false
 	gapsNow := 0
 	defer func() {
+		if v := recover(); v != nil {
+			// The walk's cursor did not move: the next round asks again.
+			_ = s.o.Guard.Report(safe.Host, "replay", v, "topic", topic, "peer", peer)
+			result = "error"
+		}
 		tally.Results[result]++
 		s.o.Metrics.ReplayRounds.WithLabelValues(peer, result).Inc()
 		s.o.Metrics.ReplayRound.Observe(time.Since(start).Seconds())

@@ -157,7 +157,29 @@ type Metrics struct {
 	CatchupHoldMaxed        prometheus.Counter
 	CatchupHoldSignalErrors prometheus.Counter
 	CatchupBridgeFill       prometheus.Gauge
+
+	// Panics counts panics the host recovered (internal/safe), by the
+	// module they came from (host: the host's own code) and where;
+	// ModuleFailed is 1 for a module whose background work ended in one.
+	Panics       *prometheus.CounterVec
+	ModuleFailed *prometheus.GaugeVec
+	// SubmitLimited counts POST /submit requests refused by the per-client
+	// budget (internal/httpapi SubmitBudget), by the budget that refused.
+	SubmitLimited *prometheus.CounterVec
 }
+
+// PanicHostWheres are the where label values of overlay_go_panics_total
+// under module="host": the HTTP routes and the host's own loops.
+var PanicHostWheres = []string{"http", "probe", "reconcile", "retention", "prune", "gasp", "replay", "shed_watch", "catchup_hold"}
+
+// PanicModuleWheres are its where values under a module's name: the
+// module's factory, restore, change in place, background work, topic
+// managers, lookups, notifications and replayer.
+var PanicModuleWheres = []string{"build", "restore", "change", "background", "manager", "precheck", "lookup", "notify", "replay"}
+
+// SubmitBudgets are the budget label values of
+// overlay_go_submit_limited_total.
+var SubmitBudgets = []string{"requests", "bytes", "clients"}
 
 // GASP results: the result label values of overlay_go_gasp_syncs_total,
 // overlay_go_gasp_objects_total and overlay_go_gasp_served_total.
@@ -368,6 +390,19 @@ func New(topics []string) *Metrics {
 	m.ReloadHeld = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "reload_held_seconds",
 		Help: "How long the last reload that changed the topics held admissions: the old host stopping and the next one building and restoring."})
 	reg.MustRegister(m.Reloads, m.ReloadHeld)
+	m.Panics = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "panics_total",
+		Help: "Panics the host recovered instead of ending the process, by module (host: the host's own code) and where: build, restore, change, background, manager, precheck, lookup, notify, replay for a module; http, probe, reconcile, retention, prune, gasp, replay, shed_watch, catchup_hold for the host. Each is logged with its stack. Any rise is a bug to fix."}, []string{"module", "where"})
+	m.ModuleFailed = prometheus.NewGaugeVec(prometheus.GaugeOpts{Namespace: Namespace, Name: "module_failed",
+		Help: "1 for a mounted module whose background work (its terms route, its retention tick) ended in a panic and no longer runs; its topic managers and lookup services still serve, and so does every other module. 0 again once the module is built again (a restart, or a reload that rebuilds it)."}, []string{"module"})
+	m.SubmitLimited = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "submit_limited_total",
+		Help: "POST /submit requests answered 429 by the per-client budget, by the budget that refused: requests (OVERLAY_SUBMIT_PER_SEC), bytes (OVERLAY_SUBMIT_BYTES_PER_SEC), clients (more clients at once than the host tracks). Not counted in overlay_go_submits_total."}, []string{"budget"})
+	reg.MustRegister(m.Panics, m.ModuleFailed, m.SubmitLimited)
+	for _, w := range PanicHostWheres {
+		m.Panics.WithLabelValues("host", w)
+	}
+	for _, b := range SubmitBudgets {
+		m.SubmitLimited.WithLabelValues(b)
+	}
 	for _, r := range []string{"ok", "unchanged", "rolled_back", "error"} {
 		m.Reloads.WithLabelValues(r)
 	}
@@ -405,6 +440,12 @@ func (m *Metrics) PresetModules(modules []string) {
 	labels := append([]string(nil), modules...)
 	if len(modules) > 1 {
 		labels = append(labels, ModuleMulti)
+	}
+	for _, mod := range modules {
+		m.ModuleFailed.WithLabelValues(mod)
+		for _, w := range PanicModuleWheres {
+			m.Panics.WithLabelValues(mod, w)
+		}
 	}
 	for _, mod := range labels {
 		for s := Stage(0); s < nStages; s++ {

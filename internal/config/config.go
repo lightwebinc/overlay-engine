@@ -100,7 +100,13 @@ type Config struct {
 	// TrustBridgeVerify honors overlay-bridge's SPV marker on POST /submit
 	// (internal/bridgetrust): a loopback submission whose marker checks
 	// under the key in BridgeMarkerKeyFile skips the scripts only.
-	TrustBridgeVerify   bool
+	TrustBridgeVerify bool
+	// SubmitPerSec and SubmitBytesPerSec are each remote client's budget on
+	// POST /submit: requests a second and body bytes a second, bursts of
+	// twice that; 0 turns that budget off (OVERLAY_SUBMIT_PER_SEC,
+	// OVERLAY_SUBMIT_BYTES_PER_SEC). Loopback callers are never budgeted.
+	SubmitPerSec        uint64
+	SubmitBytesPerSec   uint64
 	BridgeMarkerKeyFile string
 	// SigVerifier is the secp256k1 ECDSA verifier behind go-sdk's hooks:
 	// decred (overlay-bridge pkg/secpverify, the default) or sdk (go-sdk's
@@ -295,6 +301,10 @@ func load(get func(string) string) (*Config, error) {
 	c.MinFeeSatPerKB, err = uintIn(opt("OVERLAY_MIN_FEE_SAT_PER_KB", "0"), "OVERLAY_MIN_FEE_SAT_PER_KB", 0, 1_000_000)
 	errs = append(errs, err)
 	c.TrustBridgeVerify, err = boolean(opt("OVERLAY_TRUST_BRIDGE_VERIFY", "false"), "OVERLAY_TRUST_BRIDGE_VERIFY")
+	errs = append(errs, err)
+	c.SubmitPerSec, err = uintIn(opt("OVERLAY_SUBMIT_PER_SEC", "10000"), "OVERLAY_SUBMIT_PER_SEC", 0, 10_000_000)
+	errs = append(errs, err)
+	c.SubmitBytesPerSec, err = uintIn(opt("OVERLAY_SUBMIT_BYTES_PER_SEC", "268435456"), "OVERLAY_SUBMIT_BYTES_PER_SEC", 0, 1<<40)
 	errs = append(errs, err)
 	c.BridgeMarkerKeyFile = opt("OVERLAY_BRIDGE_MARKER_KEY_FILE", "")
 	c.SigVerifier = strings.ToLower(opt("OVERLAY_SIG_VERIFIER", "decred"))

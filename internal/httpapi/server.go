@@ -2,7 +2,8 @@
 // shape with the TypeScript reference host (overlay-blueprints src/http.ts):
 //
 //	POST /submit   BRC-22: body = BEEF bytes, header x-topics (and the bridge's
-//	               SPV marker, internal/bridgetrust); answers the BARE STEAK map
+//	               SPV marker, internal/bridgetrust); answers the BARE STEAK map;
+//	               429 to a remote client over its budget (SubmitBudget)
 //	POST /lookup   BRC-24: {service, query}; answers {type, outputs:[{beef:[bytes], outputIndex}]}
 //	GET  /listTopicManagers
 //	               the topic managers this host carries, name to metadata, as
@@ -52,6 +53,7 @@ import (
 	"github.com/lightwebinc/overlay-engine/internal/bridgetrust"
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
+	"github.com/lightwebinc/overlay-engine/internal/safe"
 )
 
 // MaxBody matches the bridge's object ceiling; MaxQuestion is generous for a
@@ -119,6 +121,11 @@ type Deps struct {
 	// trust off (a marker counts as disabled and the object is verified in
 	// full).
 	Trust *bridgetrust.Trust
+	// Budget is each remote client's budget on POST /submit; nil is none.
+	Budget *SubmitBudget
+	// Guard reports a panic in a route (internal/safe): the request answers
+	// 500 and the host goes on. Nil recovers and logs without counting.
+	Guard *safe.Guard
 }
 
 // Handler builds the mux.
@@ -214,13 +221,47 @@ func Handler(d Deps) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	})
-	return mux
+	return recovered(d, mux)
+}
+
+// recovered answers 500 to a request whose route panics, and reports the
+// panic (overlay_go_panics_total{module="host",where="http"}; a panic inside
+// a module's manager or service is recovered nearer, under the module's
+// name). net/http would only close the connection and log.
+func recovered(d Deps, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			v := recover()
+			if v == nil {
+				return
+			}
+			if v == http.ErrAbortHandler { //nolint:errorlint // net/http's sentinel, compared as it compares it
+				panic(v)
+			}
+			_ = d.Guard.Report(safe.Host, "http", v, "method", r.Method, "path", r.URL.Path)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 func submit(d Deps, carried map[string]bool, w http.ResponseWriter, r *http.Request) {
 	malformed := func(code int, msg string) {
 		d.Metrics.Submits.WithLabelValues(metrics.ResultMalformed).Inc()
 		writeJSON(w, code, map[string]string{"error": msg})
+	}
+	// Refused by its declared length before a byte of the body is read.
+	if r.ContentLength > MaxBody {
+		malformed(http.StatusRequestEntityTooLarge, fmt.Sprintf("body exceeds %d bytes", MaxBody))
+		return
+	}
+	// The client's budget, also before the body: a request over it costs
+	// the host nothing but this answer.
+	if which, wait := d.Budget.Take(r.RemoteAddr, r.ContentLength); which != "" {
+		d.Metrics.SubmitLimited.WithLabelValues(which).Inc()
+		w.Header().Set("Retry-After", strconv.Itoa(retrySeconds(wait)))
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "over this client's submit budget (" + which + "); send again after Retry-After"})
+		return
 	}
 	topics, err := ParseTopics(r.Header.Values("X-Topics"))
 	if err != nil {
@@ -238,6 +279,11 @@ func submit(d Deps, carried map[string]bool, w http.ResponseWriter, r *http.Requ
 		return
 	}
 	body, err := readBody(w, r, MaxBody)
+	if r.ContentLength < 0 {
+		// A body of undeclared length is charged once read: the client's
+		// next request waits for what this one overdrew.
+		d.Budget.Charge(r.RemoteAddr, int64(len(body)))
+	}
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
@@ -341,7 +387,14 @@ func lookupRoute(d Deps, w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, engine.ErrUnknownTopic) {
 			msg = "unknown lookup service: " + q.Service
 		}
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
+		code := http.StatusBadRequest
+		var pe *safe.PanicError
+		if errors.As(err, &pe) {
+			// The service panicked (recovered and reported under its
+			// module): the host's failure, not the question's.
+			code, msg = http.StatusInternalServerError, "internal error"
+		}
+		writeJSON(w, code, map[string]string{"error": msg})
 		return
 	}
 	d.Metrics.Lookups.WithLabelValues(metrics.ResultOK).Inc()
