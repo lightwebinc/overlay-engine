@@ -6,22 +6,22 @@ go 1.27.4
 // hook this host sets to its own verifier (internal/host); v1.3.11 also uses
 // it for GASP graph validation and completes a synced graph from storage when
 // an unproven output spends an output this host already stores. It requires
-// go-sdk v1.7.8 or later; this binary builds on v1.7.11.
+// go-sdk v1.7.8 or later; this binary builds on v1.7.12.
 
 require (
 	github.com/bsv-blockchain/go-overlay-services v1.3.11
-	github.com/bsv-blockchain/go-sdk v1.7.11
+	github.com/bsv-blockchain/go-sdk v1.7.12
 	github.com/cockroachdb/pebble/v2 v2.1.7
-	github.com/lightwebinc/bbox v0.9.1
-	github.com/lightwebinc/bcommon v0.50.0
-	github.com/lightwebinc/bdns v0.11.0
-	github.com/lightwebinc/bfinger v0.11.0
-	github.com/lightwebinc/blogs v0.8.0
-	github.com/lightwebinc/borg v0.12.1
-	github.com/lightwebinc/bsecret v0.9.1
-	github.com/lightwebinc/bstore v0.47.0
-	github.com/lightwebinc/bweb v0.16.1
-	github.com/lightwebinc/overlay-bridge v0.19.0
+	github.com/lightwebinc/bbox v0.9.2
+	github.com/lightwebinc/bcommon v0.51.0
+	github.com/lightwebinc/bdns v0.11.2
+	github.com/lightwebinc/bfinger v0.12.0
+	github.com/lightwebinc/blogs v0.8.1
+	github.com/lightwebinc/borg v0.12.2
+	github.com/lightwebinc/bsecret v0.9.2
+	github.com/lightwebinc/bstore v0.47.2
+	github.com/lightwebinc/bweb v0.17.0
+	github.com/lightwebinc/overlay-bridge v0.19.2
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.64.0
 )
@@ -61,10 +61,10 @@ require (
 	github.com/rogpeppe/go-internal v1.9.0 // indirect
 	github.com/stretchr/testify v1.12.1 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp v0.0.0-20230626212559-97b1e661b5df // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	modernc.org/libc v1.80.1 // indirect
