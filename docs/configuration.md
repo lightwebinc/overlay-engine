@@ -54,9 +54,9 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_GASP_PEERS` | unset (no pull) | Peer hosts to pull missing objects from ([catch-up.md](catch-up.md)), comma list of origins (`http://host:port`, no path). Every carried topic but the replay-only ones is pulled from every peer. |
 | `OVERLAY_GASP_INTERVAL_SECONDS` | `60` | Pull interval (5 to 86400). A round also runs once at start, when the host is ready. |
 | `OVERLAY_GASP_CONCURRENCY` | `4` | Missing objects fetched at once per pull (1 to 64); they are admitted one at a time, in the peer's order. |
-| `OVERLAY_GASP_ROUND_PER_PEER` | `8` | Pulls or replay walks of one peer a round runs at once, and the requests to that peer in flight, whatever asks them: lists, the nodes a pull fetches, replay questions (1 to 64). Peers are worked independently, and one topic is never pulled or walked from two peers at once. `1` is one at a time for each peer ([catch-up.md](catch-up.md), "A round"). |
+| `OVERLAY_GASP_ROUND_PER_PEER` | `8` | Pulls or replay walks of one peer a round runs at once, and the requests to that peer in flight (until the answer is read), whatever asks them: lists, the nodes a pull fetches, replay questions (1 to 64). Peers are worked independently, and one topic is never pulled or walked from two peers at once. `1` is one at a time for each peer ([catch-up.md](catch-up.md), "A round"). |
 | `OVERLAY_GASP_ROUND_BUDGET` | `32` | Catch-up requests in flight to all peers together, and the pulls or walks running at once (1 to 1024). With `1`, a round asks one request at a time. |
-| `OVERLAY_GASP_PEER_FAILURES` | `2` | Requests to one peer in a row with no answer (refused, reset, timed out after 30 s, or a 5xx) after which the peer is set aside for the rest of the round: its remaining topics wait for the next round, which asks it again (1 to 1000). |
+| `OVERLAY_GASP_PEER_FAILURES` | `2` | Requests to one peer in a row with no answer (refused, reset, timed out after 30 s, an answer whose body stalls or breaks) after which the peer is set aside for the rest of the round: its requests in flight are ended, its remaining topics wait for the next round, which asks it again (1 to 1000). A 5xx is an answer: it fails its own pull only, unless as many topics met one and the peer answered nothing well in the round. |
 | `OVERLAY_GASP_ALLOW` | loopback and the peers' addresses | Who may call the GASP peer routes: comma list of addresses or prefixes (`192.0.2.22`, `192.0.2.0/24`). A list given replaces the default, loopback included. |
 | `OVERLAY_GASP_SERVE_PER_SEC` | `2000` | Requests a second each allowed caller may make of the peer routes, bursts of twice that; all callers together get twice the rate. Past it: 429 with `Retry-After`. |
 | `OVERLAY_REPLAY` | `true` | Ordered replay of the topics GASP never carries ([catch-up.md](catch-up.md), "Ordered replay"): with peers, each such topic whose module is a replayer is walked from every peer in every round. `false` leaves them to the applications' own fill. |
@@ -113,8 +113,10 @@ A reload that finds nothing changed builds nothing
 on. The topics are compared as a set, so their order is no change, and a
 module's settings are compared as they are for keeping the module. When the
 topics do change, catch-up goes on from where it was: a round in progress
-does what it had left plus the topics added, and the replay walks keep their
-cursors on the topics whose module was kept.
+does what it had left plus the topics added. On the topics whose module was
+kept, the replay walks keep their cursors and the objects their attempts and
+skips; a module built again starts those afresh, so a reload that corrects a
+module's settings has its objects tried again.
 
 A line removed from the file is a setting removed, even though the unit's
 environment still holds the value it started with. Without
@@ -187,7 +189,10 @@ seconds until it would pass) and is counted in
   use when the request ends: bodies in flight can never hold more memory
   than the client's byte budget. A client that sends without a length
   therefore gets few uploads at once (eight at the default); a bridge
-  declares its lengths.
+  declares its lengths. The byte burst is never less than one 64 MiB body,
+  so one such upload at a time always passes, whatever the rate. One that
+  cannot reserve answers 429 with `Retry-After: 1`: what is short is held
+  by the client's uploads in flight and comes back as they end.
 - **Bounded, and a full table refuses nobody.** At most 65,536 clients are
   tracked. Once a second every client whose buckets have refilled (idle
   for two seconds at the defaults) is forgotten, which loses nothing: it
@@ -196,7 +201,9 @@ seconds until it would pass) and is counted in
   filling (four fifths for IPv6, nine tenths for IPv4) a client not yet
   tracked is tracked by its range, an IPv6 /48 or an IPv4 /24, so a range
   that sprays source addresses shares one budget and cannot push out the
-  clients in use, which keep their own.
+  clients in use, which keep their own. A range tracked this way stays one
+  client until its record is forgotten, so it gets no fresh burst when the
+  table has room again.
 
 The defaults sit above what one bridge sends: a bridge submits with a few
 workers, and the engine admits a few thousand

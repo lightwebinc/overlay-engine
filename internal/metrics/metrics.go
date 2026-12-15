@@ -334,11 +334,11 @@ func New(topics []string) *Metrics {
 	m.CatchupRoundRequests = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: Namespace, Name: "catchup_round_requests",
 		Help: "Requests one catch-up round's part asked its peers, by kind (gasp: lists and nodes; replay: lookup questions). Observed with catchup_round_seconds.", Buckets: prometheus.ExponentialBuckets(1, 4, 12)}, []string{"kind"})
 	m.CatchupRequests = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_requests_total",
-		Help: "Requests a catch-up round asked a peer, by peer and result: ok (the peer answered, whatever it answered below 500), failed (no answer: refused, reset, timed out, or a 5xx) and set-aside (not sent: the peer was set aside for the rest of the round)."}, []string{"peer", "result"})
+		Help: "Requests a catch-up round asked a peer, by peer and result: ok (the peer answered below 500 and the answer was read), failed (no answer: refused, reset, timed out, an answer that stalled or broke; or a 5xx) and set-aside (not sent, or ended while in flight: the peer was set aside for the rest of the round)."}, []string{"peer", "result"})
 	m.CatchupInFlight = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "catchup_requests_in_flight",
-		Help: "Catch-up requests waiting for a peer's answer now: at most OVERLAY_GASP_ROUND_PER_PEER to one peer and OVERLAY_GASP_ROUND_BUDGET in all."})
+		Help: "Catch-up requests whose answer is awaited or being read now: at most OVERLAY_GASP_ROUND_PER_PEER to one peer and OVERLAY_GASP_ROUND_BUDGET in all."})
 	m.CatchupSetAside = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_peers_set_aside_total",
-		Help: "Times a peer was set aside for the rest of a catch-up round after OVERLAY_GASP_PEER_FAILURES requests to it in a row got no answer: its remaining topics wait for the next round, which asks it again."}, []string{"peer"})
+		Help: "Times a peer was set aside for the rest of a catch-up round after OVERLAY_GASP_PEER_FAILURES requests to it in a row got no answer (or as many topics a 5xx, with no good answer in the round): its requests in flight are ended, its remaining topics wait for the next round, which asks it again."}, []string{"peer"})
 	m.CatchupHoldState = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "catchup_hold_state",
 		Help: "The catch-up hold: 0 open, 1 holding (this host's bridge shed since its last read or its engine queue is at least OVERLAY_CATCHUP_HOLD_FILL full: GASP and replay admissions wait so they do not compete with live ones for the topic lock), 2 open under pressure (a hold reached OVERLAY_CATCHUP_HOLD_MAX_SECONDS; open until the pressure ends). 0 when the hold is off or the bridge is unreadable."})
 	m.CatchupHeld = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_held_total",

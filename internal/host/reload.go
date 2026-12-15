@@ -70,6 +70,10 @@ type Reloader struct {
 	soon   *pendingReload
 }
 
+// syncerStopWait is how long a reload waits for the old host's catch-up
+// round to end before the next host's takes over.
+const syncerStopWait = 5 * time.Second
+
 // CoalesceDynamic is how long a reload an application's ask calls for waits
 // for others to share it.
 var CoalesceDynamic = time.Second
@@ -317,9 +321,22 @@ func (r *Reloader) Reload(_ context.Context) (ReloadResult, error) {
 	// Ready as the old host was until the next host's first probe (Start),
 	// so a reload does not flap /readyz.
 	h.ready.Store(wasReady)
+	r.serve(h)
+	old.Pipeline.Retire()
+	release()
+	res.HeldMS = time.Since(t0).Milliseconds()
 	// Catch-up goes on from where the old host's was: its round's place and
-	// what it remembers of the topics both carry, and the replay cursors of
-	// the topics whose module was kept (a cursor is the module's own).
+	// what it remembers of the topics both carry, and for the topics whose
+	// module was kept the objects' attempts and the replay cursors. The old
+	// round was stopped with the old host and its admissions at the door
+	// were just refused, so it ends now; it is waited for (briefly: nothing
+	// is held meanwhile) so that the next syncer never pulls a topic the old
+	// one still has in hand. Past the wait, those are handed over as nothing.
+	select {
+	case <-old.Syncer.Done():
+	case <-time.After(syncerStopWait):
+		r.log.Warn("reload: the old host's catch-up round did not end in time; what it has in hand is done again", "waited", syncerStopWait)
+	}
 	kept := map[string]bool{}
 	for _, inst := range h.insts {
 		if !inst.Fresh {
@@ -329,10 +346,6 @@ func (r *Reloader) Reload(_ context.Context) (ReloadResult, error) {
 		}
 	}
 	h.Syncer.Inherit(old.Syncer, func(topic string) bool { return kept[topic] })
-	r.serve(h)
-	old.Pipeline.Retire()
-	release()
-	res.HeldMS = time.Since(t0).Milliseconds()
 	res.Changed = !res.RolledBack
 	h.Start(r.base)
 	if res.RolledBack {

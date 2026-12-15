@@ -169,6 +169,10 @@ type Syncer struct {
 	resume  map[doneKey]bool
 	inRound bool
 	rounds  int
+	// inHand are the pulls and walks running now; idle is closed when the
+	// round running ends (nil between rounds).
+	inHand map[pair]bool
+	idle   chan struct{}
 }
 
 // NewSyncer builds a syncer.
@@ -214,6 +218,7 @@ func NewSyncer(o Options) *Syncer {
 		started: time.Now(), lastOK: map[pair]time.Time{}, attempts: map[attemptKey]int{},
 		settled: map[pair]map[transaction.Outpoint]float64{},
 		walks:   map[pair]*walkState{}, skipUntil: map[attemptKey]time.Time{},
+		inHand: map[pair]bool{},
 	}
 }
 
@@ -350,10 +355,13 @@ func newTally() Tally { return Tally{Results: map[string]int{}, Objects: map[str
 // topic a module repairs by replay from every peer (replay.go), each part
 // on the round's schedule (round.go). It answers the GASP pulls' tally.
 func (s *Syncer) Round(ctx context.Context) Tally {
+	if ctx.Err() != nil {
+		return newTally() // stopped before it began: the round's place stays
+	}
 	r := s.newRound(ctx)
 	defer r.end()
 	start := time.Now()
-	total := r.run("gasp", s.o.Topics, func(topic string, p *peerRound) Tally { return s.pull(ctx, topic, p.peer, p) })
+	total := r.run("gasp", s.o.Topics, func(topic string, p *peerRound) Tally { return s.pull(ctx, topic, p.peer, topicClient{p, topic}) })
 	if len(s.o.Topics) > 0 {
 		level := slog.LevelDebug
 		if total.Missing > 0 || total.Pulls != total.Results["ok"] {
@@ -369,6 +377,9 @@ func (s *Syncer) Round(ctx context.Context) Tally {
 // ReplayRound replays every topic a module repairs by replay from every
 // peer, and answers the tally.
 func (s *Syncer) ReplayRound(ctx context.Context) Tally {
+	if ctx.Err() != nil {
+		return newTally()
+	}
 	r := s.newRound(ctx)
 	defer r.end()
 	return s.replayRound(ctx, r)
@@ -376,7 +387,7 @@ func (s *Syncer) ReplayRound(ctx context.Context) Tally {
 
 func (s *Syncer) replayRound(ctx context.Context, r *round) Tally {
 	start := time.Now()
-	total := r.run("replay", s.replayTopics(), func(topic string, p *peerRound) Tally { return s.replay(ctx, topic, p.peer, p) })
+	total := r.run("replay", s.replayTopics(), func(topic string, p *peerRound) Tally { return s.replay(ctx, topic, p.peer, topicClient{p, topic}) })
 	if total.Pulls > 0 {
 		level := slog.LevelDebug
 		if total.Missing > 0 || total.Pulls != total.Results["ok"] {

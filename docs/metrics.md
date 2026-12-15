@@ -167,9 +167,9 @@ zero from start.
 | --- | --- | --- |
 | `overlay_go_catchup_round_seconds` | `kind` = gasp, replay | Histogram: one round's part, every pull (gasp) or every walk (replay) of every topic from every peer. Against `OVERLAY_GASP_INTERVAL_SECONDS` it says whether rounds keep up; a round that was stopped, or that went on from where a reload left the one before, is not observed |
 | `overlay_go_catchup_round_requests` | `kind` = gasp, replay | Histogram: the requests that part asked its peers (lists and nodes; replay questions) |
-| `overlay_go_catchup_requests_total` | `peer`, `result` = ok, failed, set-aside | Requests a round asked a peer: `ok` the peer answered (whatever it answered below 500), `failed` no answer (refused, reset, timed out, or a 5xx), `set-aside` not sent because the peer was set aside for the rest of the round |
-| `overlay_go_catchup_requests_in_flight` | | Requests waiting for a peer's answer now: at most `OVERLAY_GASP_ROUND_PER_PEER` to one peer and `OVERLAY_GASP_ROUND_BUDGET` in all |
-| `overlay_go_catchup_peers_set_aside_total` | `peer` | Times the peer was set aside for the rest of a round after `OVERLAY_GASP_PEER_FAILURES` requests in a row got no answer. Rising steadily: the peer is down or unreachable from this host |
+| `overlay_go_catchup_requests_total` | `peer`, `result` = ok, failed, set-aside | Requests a round asked a peer: `ok` the peer answered and the answer was read (whatever it answered below 500), `failed` no answer (refused, reset, timed out, an answer that stalled or broke) or a 5xx, `set-aside` not sent, or ended while in flight, because the peer was set aside for the rest of the round |
+| `overlay_go_catchup_requests_in_flight` | | Requests whose answer is awaited or being read now: at most `OVERLAY_GASP_ROUND_PER_PEER` to one peer and `OVERLAY_GASP_ROUND_BUDGET` in all |
+| `overlay_go_catchup_peers_set_aside_total` | `peer` | Times the peer was set aside for the rest of a round after `OVERLAY_GASP_PEER_FAILURES` requests in a row got no answer (or as many topics a 5xx, with no good answer in the round). Rising steadily: the peer is down or unreachable from this host |
 
 ### Catch-up hold
 

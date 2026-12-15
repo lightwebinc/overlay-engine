@@ -73,10 +73,11 @@ round trips. They run concurrently, within a budget:
 
 | Rule | Setting | Why |
 | --- | --- | --- |
-| Each peer is worked on its own: so many pulls or walks of one peer at once, and never more requests to it in flight (a list, a node a pull fetches, a replay question) | `OVERLAY_GASP_ROUND_PER_PEER`, 8 | The time of a round is the slowest peer's, not the sum over peers, and one peer is never asked more at once than this |
+| Each peer is worked on its own: so many pulls or walks of one peer at once, and never more requests to it in flight, counted until the answer is read (a list, a node a pull fetches, a replay question) | `OVERLAY_GASP_ROUND_PER_PEER`, 8 | The time of a round is the slowest peer's, not the sum over peers, and one peer is never asked more at once than this |
 | So many requests in flight to all peers, and so many pulls or walks running | `OVERLAY_GASP_ROUND_BUDGET`, 32 | Bounds what catch-up costs this host whatever the number of peers |
 | One pull or walk of a topic at a time, whatever the peer | | A pull reads what the topic holds before it fetches, and a walk follows one topic's chain: two at once on one topic would fetch and submit the same objects twice. Admissions to one topic are ordered by the pipeline's topic lock in any case |
-| A peer whose requests get no answer so many times in a row (refused, reset, timed out, or a 5xx) is set aside for the rest of the round | `OVERLAY_GASP_PEER_FAILURES`, 2 | A peer that takes requests and never answers costs a round that many deadlines (30 s each), not one for every topic. The next round asks it again |
+| A peer whose requests get no answer so many times in a row (refused, reset, timed out, an answer whose body stalls or breaks) is set aside for the rest of the round: its requests in flight are ended and those waiting are refused | `OVERLAY_GASP_PEER_FAILURES`, 2 | A peer that takes requests and never answers costs a round that many deadlines (30 s each), not one for every topic. The next round asks it again |
+| A 5xx fails its own pull only | | It may be one topic's trouble on the peer, and it costs no wait. Only a peer that answered so many topics with one, and nothing well in the round, is set aside for it |
 
 Nothing changes inside a pull or a walk: pages in order, objects admitted
 one at a time in the peer's order, the cursor written as above. Across

@@ -150,6 +150,59 @@ func TestSubmitBudgetUndeclaredLength(t *testing.T) {
 	}
 }
 
+// An upload of undeclared length that cannot reserve is told to ask again in
+// a second, not after the time the whole reservation would take to refill:
+// the one in flight gives back what it did not use when it ends.
+func TestSubmitBudgetUndeclaredRetryIsShort(t *testing.T) {
+	b, _ := budget(SubmitBudgetConfig{BytesPerSec: 1 << 20}) // burst: one largest body, 64 s to refill
+	r, which, _ := b.Take("192.0.2.1:1", -1)
+	if which != "" || r == nil {
+		t.Fatalf("first: %q %v", which, r)
+	}
+	if _, which, wait := b.Take("192.0.2.1:1", -1); which != BudgetBytes || wait != time.Second {
+		t.Fatalf("second while the first is read: %q %v", which, wait)
+	}
+	r.Used(4096)
+	if _, which, wait := b.Take("192.0.2.1:1", -1); which != BudgetBytes || wait != time.Second {
+		t.Fatalf("4 KiB short: %q %v", which, wait)
+	}
+	// A declared length is still told the time its bytes take.
+	if _, which, wait := b.Take("192.0.2.1:1", MaxBody); which != BudgetBytes || wait > 10*time.Millisecond || wait <= 0 {
+		t.Fatalf("declared, 4 KiB short: %q %v", which, wait)
+	}
+}
+
+// A client tracked by its range while the map was filling stays on the
+// range's record once the map has room again: a new source address of the
+// range does not get a fresh burst.
+func TestSubmitBudgetRangeKeptAfterTheMapEmpties(t *testing.T) {
+	b, ck := budget(SubmitBudgetConfig{PerSec: 1, MaxClients: 100}) // burst 2; IPv4 ranges from 90 clients
+	for i := range 90 {
+		if which := take(b, fmt.Sprintf("192.0.%d.1:1", i), 1); which != "" {
+			t.Fatal(which)
+		}
+	}
+	for range 2 {
+		if which := take(b, "198.51.100.1:1", 1); which != "" {
+			t.Fatal(which)
+		}
+	}
+	if which := take(b, "198.51.100.2:1", 1); which != BudgetRequests {
+		t.Fatalf("the range's burst is 2: %q", which)
+	}
+	// 1.5 s on, the 90 have refilled and are forgotten; the range has not.
+	ck.add(1500 * time.Millisecond)
+	if which := take(b, "198.51.100.3:1", 1); which != "" {
+		t.Fatalf("the range at its rate: %q", which)
+	}
+	if n := b.Clients(); n != 1 {
+		t.Fatalf("clients tracked: %d, want the range alone", n)
+	}
+	if which := take(b, "198.51.100.4:1", 1); which != BudgetRequests {
+		t.Fatalf("a new address of the range got a fresh burst: %q", which)
+	}
+}
+
 // A byte rate below the largest body still lets one largest body through.
 func TestSubmitBudgetSmallByteRate(t *testing.T) {
 	b, _ := budget(SubmitBudgetConfig{BytesPerSec: 1024})
