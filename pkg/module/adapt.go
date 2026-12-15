@@ -20,21 +20,38 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
+	"github.com/lightwebinc/overlay-engine/internal/safe"
 )
 
 // TopicManager makes an engine.TopicManager of a contract manager. A manager
 // that is not an InputIdentifier needs no inputs fetched.
+//
+// Built here, outside a host, the adapter has no Guard of the host's: a
+// panic in the manager is still recovered into an error and logged (to the
+// default logger), but counted nowhere and named by no module. The host
+// mounts through Merge, which gives its adapters the host's Guard. The same
+// holds for LookupService.
 func TopicManager(tm bmodule.TopicManager) engine.TopicManager {
 	return &topicAdapter{tm: tm}
 }
 
-type topicAdapter struct{ tm bmodule.TopicManager }
+// topicAdapter recovers a panic in the manager (internal/safe): the engine
+// is handed an error, as for any manager failure, so the submission fails
+// and the host and its other topics go on. mod and topic name the panic;
+// Merge sets them and the guard.
+type topicAdapter struct {
+	tm         bmodule.TopicManager
+	mod, topic string
+	guard      *safe.Guard
+}
 
-func (a *topicAdapter) IdentifyAdmissibleOutputs(ctx context.Context, beef *transaction.Beef, txid *chainhash.Hash, previousCoins []uint32) (overlay.AdmittanceInstructions, error) {
+func (a *topicAdapter) IdentifyAdmissibleOutputs(ctx context.Context, beef *transaction.Beef, txid *chainhash.Hash, previousCoins []uint32) (_ overlay.AdmittanceInstructions, err error) {
+	defer a.guard.Catch(a.mod, "manager", &err, "topic", a.topic)
 	return a.tm.IdentifyAdmissibleOutputs(ctx, beef, txid, previousCoins)
 }
 
-func (a *topicAdapter) IdentifyNeededInputs(ctx context.Context, beef *transaction.Beef, txid *chainhash.Hash) ([]*transaction.Outpoint, error) {
+func (a *topicAdapter) IdentifyNeededInputs(ctx context.Context, beef *transaction.Beef, txid *chainhash.Hash) (_ []*transaction.Outpoint, err error) {
+	defer a.guard.Catch(a.mod, "manager", &err, "topic", a.topic)
 	if ii, ok := a.tm.(bmodule.InputIdentifier); ok {
 		return ii.IdentifyNeededInputs(ctx, beef, txid)
 	}
@@ -58,7 +75,26 @@ func LookupService(svc bmodule.LookupService) engine.LookupService {
 	return &lookupAdapter{svc: svc}
 }
 
-type lookupAdapter struct{ svc bmodule.LookupService }
+// lookupAdapter recovers a panic in the service as topicAdapter does in a
+// manager: a notification or a lookup that panics answers an error.
+type lookupAdapter struct {
+	svc       bmodule.LookupService
+	mod, name string
+	guard     *safe.Guard
+}
+
+// guardedReplayer recovers a panic in a module's replayer: the topic's
+// replay round counts an error and the next round asks again.
+type guardedReplayer struct {
+	r     bmodule.Replayer
+	mod   string
+	guard *safe.Guard
+}
+
+func (g *guardedReplayer) Replay(ctx context.Context, r *bmodule.ReplayRequest) (_ *bmodule.ReplayAnswer, err error) {
+	defer g.guard.Catch(g.mod, "replay", &err, "topic", r.Topic)
+	return g.r.Replay(ctx, r)
+}
 
 // notified adds the time since start to the submission's notify stage, if
 // ctx carries one (a notification outside a submission records nothing).
@@ -66,8 +102,9 @@ func notified(ctx context.Context, start time.Time) {
 	metrics.StagesFrom(ctx).Add(metrics.StageNotify, time.Since(start))
 }
 
-func (a *lookupAdapter) OutputAdmittedByTopic(ctx context.Context, p *engine.OutputAdmittedByTopic) error {
+func (a *lookupAdapter) OutputAdmittedByTopic(ctx context.Context, p *engine.OutputAdmittedByTopic) (err error) {
 	defer notified(ctx, time.Now())
+	defer a.guard.Catch(a.mod, "notify", &err, "lookup", a.name)
 	if p == nil {
 		return errors.New("module: nil admission payload")
 	}
@@ -119,8 +156,9 @@ func atomicSubject(b []byte) (chainhash.Hash, error) {
 	return h, nil
 }
 
-func (a *lookupAdapter) OutputSpent(ctx context.Context, p *engine.OutputSpent) error {
+func (a *lookupAdapter) OutputSpent(ctx context.Context, p *engine.OutputSpent) (err error) {
 	defer notified(ctx, time.Now())
+	defer a.guard.Catch(a.mod, "notify", &err, "lookup", a.name)
 	sl, ok := a.svc.(bmodule.SpendListener)
 	mode := a.svc.SpendNotificationMode()
 	if !ok || mode == bmodule.SpendNone || mode == "" || p == nil || p.Outpoint == nil {
@@ -136,16 +174,18 @@ func (a *lookupAdapter) OutputSpent(ctx context.Context, p *engine.OutputSpent) 
 	return sl.OutputSpent(ctx, out)
 }
 
-func (a *lookupAdapter) OutputNoLongerRetainedInHistory(ctx context.Context, outpoint *transaction.Outpoint, topic string) error {
+func (a *lookupAdapter) OutputNoLongerRetainedInHistory(ctx context.Context, outpoint *transaction.Outpoint, topic string) (err error) {
 	defer notified(ctx, time.Now())
+	defer a.guard.Catch(a.mod, "notify", &err, "lookup", a.name)
 	if rl, ok := a.svc.(bmodule.RetentionListener); ok {
 		return rl.OutputNoLongerRetainedInHistory(ctx, outpoint, topic)
 	}
 	return nil
 }
 
-func (a *lookupAdapter) OutputEvicted(ctx context.Context, outpoint *transaction.Outpoint) error {
+func (a *lookupAdapter) OutputEvicted(ctx context.Context, outpoint *transaction.Outpoint) (err error) {
 	defer notified(ctx, time.Now())
+	defer a.guard.Catch(a.mod, "notify", &err, "lookup", a.name)
 	return a.svc.OutputEvicted(ctx, outpoint)
 }
 
@@ -155,7 +195,8 @@ func (a *lookupAdapter) OutputBlockHeightUpdated(context.Context, *chainhash.Has
 	return nil
 }
 
-func (a *lookupAdapter) Lookup(ctx context.Context, q *lookup.LookupQuestion) (*lookup.LookupAnswer, error) {
+func (a *lookupAdapter) Lookup(ctx context.Context, q *lookup.LookupQuestion) (_ *lookup.LookupAnswer, err error) {
+	defer a.guard.Catch(a.mod, "lookup", &err, "lookup", a.name)
 	return a.svc.Lookup(ctx, q)
 }
 

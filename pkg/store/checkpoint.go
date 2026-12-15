@@ -155,20 +155,23 @@ func (s *Store) checkpoint(ctx context.Context, dir string, o CheckpointOptions)
 	}
 
 	held := time.Now()
-	var release func()
-	if o.Hold != nil {
-		release = o.Hold()
-	}
-	s.lk.writes.Lock()
-	err = s.Index.Checkpoint(ctx, filepath.Join(stage, "index"))
 	var caps []captured
-	if err == nil {
+	// The pause, in a function of its own so both releases are deferred: a
+	// panic in it that the host recovers (a route's, internal/safe) must
+	// not leave admissions held and every index write waiting for ever.
+	err = func() error {
+		if o.Hold != nil {
+			defer o.Hold()()
+		}
+		s.lk.writes.Lock()
+		defer s.lk.writes.Unlock()
+		if err := s.Index.Checkpoint(ctx, filepath.Join(stage, "index")); err != nil {
+			return err
+		}
+		var err error
 		caps, err = captureStates(o.States, filepath.Join(stage, "states"), filepath.Join(dir, StatesDir))
-	}
-	s.lk.writes.Unlock()
-	if release != nil {
-		release()
-	}
+		return err
+	}()
 	res.PauseMS = ms(time.Since(held))
 	if err != nil {
 		return res, err

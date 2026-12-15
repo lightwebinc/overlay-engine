@@ -312,3 +312,25 @@ func TestAnytxRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestSubmitBudget(t *testing.T) {
+	c, err := load(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SubmitPerSec != 10000 || c.SubmitBytesPerSec != 256<<20 {
+		t.Fatalf("defaults: %d %d", c.SubmitPerSec, c.SubmitBytesPerSec)
+	}
+	m := base()
+	m["OVERLAY_SUBMIT_PER_SEC"], m["OVERLAY_SUBMIT_BYTES_PER_SEC"] = "0", "0"
+	if c, err = load(env(m)); err != nil || c.SubmitPerSec != 0 || c.SubmitBytesPerSec != 0 {
+		t.Fatalf("0 is off: %v %+v", err, c)
+	}
+	for _, k := range []string{"OVERLAY_SUBMIT_PER_SEC", "OVERLAY_SUBMIT_BYTES_PER_SEC"} {
+		m := base()
+		m[k] = "-1"
+		if _, err := load(env(m)); err == nil {
+			t.Errorf("%s=-1 accepted", k)
+		}
+	}
+}

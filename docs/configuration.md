@@ -45,6 +45,8 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_MIN_FEE_SAT_PER_KB` | `0` | Fee floor on the subject. 0 measures the fee stage and refuses nothing (the TypeScript engine checks no fee). |
 | `OVERLAY_TRUST_BRIDGE_VERIFY` | `false` | Honor the bridge's SPV marker on `POST /submit` ([bridge-trust.md](bridge-trust.md)): a loopback submission whose marker checks under the key skips its scripts; everything else runs. Requires `OVERLAY_BRIDGE_MARKER_KEY_FILE`. |
 | `OVERLAY_BRIDGE_MARKER_KEY_FILE` | unset | Absolute path of the marker key the bridge's `-verify-marker-key` names (at least 32 bytes, mode 0600, readable by this host's user). A key that cannot be read stops the host (exit status 2). |
+| `OVERLAY_SUBMIT_PER_SEC` | `10000` | Requests a second each remote client may make of `POST /submit`, bursts of twice that; 0 turns the request budget off ([Submit budget](#submit-budget)). Read at start. |
+| `OVERLAY_SUBMIT_BYTES_PER_SEC` | `268435456` | Body bytes a second each remote client may send to `POST /submit` (256 MiB), bursts of twice that and never less than one 64 MiB body; 0 turns the byte budget off. Read at start. |
 | `OVERLAY_SIG_VERIFIER` | `decred` | The secp256k1 ECDSA verifier behind go-sdk's hooks, for every signature the host checks (scripts and modules' field signatures): `decred` (overlay-bridge `pkg/secpverify`, decred's secp256k1, the same verdicts; about 23% less per signature, 29% per P2PKH input) or `sdk` (go-sdk's built-in path). Shown as `sig_verifier` on `overlay_go_build_info`. |
 | `OVERLAY_RECONCILE_DEPTH` | `10` | Heights below the tip whose roots are re-read into `ReconcileMerkleRoot` on each new tip; 0 disables. |
 | `OVERLAY_RECONCILE_POLL_SECONDS` | `30` | Tip poll interval. |
@@ -145,6 +147,51 @@ the same second shares that reload and is dropped too: it asks again. A caller
 that stops waiting does not change the outcome. Asks the host's bounds no
 longer allow when it starts are left out and logged.
 
+## Submit budget
+
+`POST /submit` takes bodies up to 64 MiB, so each remote client has a
+budget: a token bucket of requests (`OVERLAY_SUBMIT_PER_SEC`) and one of
+body bytes (`OVERLAY_SUBMIT_BYTES_PER_SEC`), each holding a burst of twice
+its rate. A request over either answers 429 with `Retry-After` (whole
+seconds until it would pass) and is counted in
+`overlay_go_submit_limited_total`; it is charged nothing.
+
+- **A client** is the connection's remote address: one IPv4 address, or one
+  IPv6 /64. Bridges that reach the host from one IPv4 address (behind one
+  NAT) or from one IPv6 /64 are one client and share one budget: size it
+  for them together.
+- **No proxy awareness.** The host has no trusted proxy setting and reads
+  no forwarding header. Behind a reverse proxy on the same host every
+  caller is loopback, so the budget is off: budget at the proxy. Behind a
+  proxy on another host every caller is the proxy's address and all of
+  them share one bucket: size it for the proxy as a whole, or set 0 and
+  budget at the proxy.
+- **Loopback callers are never budgeted.** They are the host's own bridge
+  and applications, which the operator sizes (the bridge's
+  `-engine-workers` and `-engine-queue`).
+- **Before the body.** A request that declares its length
+  (`Content-Length`) is judged by it and refused unread when the bytes left
+  do not cover it. A body of undeclared length (chunked) is charged the
+  largest body, 64 MiB, before it is read, and given back what it did not
+  use when the request ends: bodies in flight can never hold more memory
+  than the client's byte budget. A client that sends without a length
+  therefore gets few uploads at once (eight at the default); a bridge
+  declares its lengths.
+- **Bounded, and a full table refuses nobody.** At most 65,536 clients are
+  tracked. Once a second every client whose buckets have refilled (idle
+  for two seconds at the defaults) is forgotten, which loses nothing: it
+  is then the same as a new one. A new client arriving at a full table
+  takes the place of one of the least recently seen. While the table is
+  filling (four fifths for IPv6, nine tenths for IPv4) a client not yet
+  tracked is tracked by its range, an IPv6 /48 or an IPv4 /24, so a range
+  that sprays source addresses shares one budget and cannot push out the
+  clients in use, which keep their own.
+
+The defaults sit above what one bridge sends: a bridge submits with a few
+workers, and the engine admits a few thousand
+small objects a second per host. A host fed by a remote bridge at a higher
+rate, or a benchmark, raises them or sets 0.
+
 ## Responses
 
 | Route | Status | When |
@@ -152,11 +199,14 @@ longer allow when it starts are left out and logged.
 | `POST /submit` | 200 | The bare STEAK map, `{topic: {outputsToAdmit, coinsToRetain, coinsRemoved?}}`; a duplicate answers empty arrays for the topic, as the TypeScript host does |
 | | 400 | Bad `x-topics`, a topic not carried, empty body, unparsable BEEF, SPV or fee refusal, or a topic manager's refusal (an error that implements `pkg/module` `Refusal`) |
 | | 500 | Any other failure of the engine or a topic manager: a fault of this host, not a verdict on the object |
-| | 413 | Body over 64 MiB |
+| | 413 | Body over 64 MiB; one that declares it (`Content-Length`) is refused unread |
+| | 429 + `Retry-After` | The client is over its [submit budget](#submit-budget); refused before the body is read. Send it again after `Retry-After` seconds. |
 | | 503 + `Retry-After` | SPV reached no verdict (tracker down, header not yet received, deadline), storage did not settle in time, or a topic manager cannot take the object yet (an error that implements `pkg/module` `Deferral`). Not a verdict on the object: send it again. |
 | | 500 | Anything else from the engine or storage |
 | `POST /lookup` | 200 | `{type: "output-list", outputs: [{beef: [bytes], outputIndex}]}` (BEEF as a JSON byte array, as the TypeScript engine sends it) or `{type: "freeform", result}` |
 | | 400 / 413 | Malformed question, unknown service, lookup error / question over 64 KiB |
+| | 500 | The lookup service panicked (recovered; [metrics.md](metrics.md), "Panics") |
+| any route | 500 | `{"error":"internal error"}`: the route panicked. The host recovered it, logged it with its stack and counted it; the next request is served. |
 | `GET /listTopicManagers` | 200 | The carried topic managers, `{topic: {name, shortDescription, iconURL, version, informationURL}}`, as overlay-express answers; with an `ETag`, and 304 to a matching `If-None-Match` |
 | `GET /admin/topics` | 200 | From loopback: `{entries, file}`, the asks [on demand](#topics-on-demand) |
 | `POST /admin/topics` | 200 | From loopback: `{id, settings, ttl_seconds}`; answers `{entry, reload}` once the reload is done; 400 for a setting an ask may not set |

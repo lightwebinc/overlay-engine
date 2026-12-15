@@ -37,6 +37,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
+	"github.com/lightwebinc/overlay-engine/internal/safe"
 )
 
 // Host is what a module is handed when it is built: the runtime this engine
@@ -72,6 +73,12 @@ type Host struct {
 	// in a test that builds a Host by hand; Go then runs fn under a context
 	// that never ends.
 	Background *Background
+	// Guard recovers and reports a panic in the module's code (its factory,
+	// its background work, its managers and services), so it ends that call
+	// and not the host. Nil recovers and logs without counting.
+	Guard *safe.Guard
+	// name is the module being built, set by Build.
+	name string
 }
 
 // Background is the life of the modules' background work on one host.
@@ -157,18 +164,33 @@ func (h Host) Env() func(string) string {
 	return os.Getenv
 }
 
-// Go runs fn in a goroutine under the host's background context.
+// Go runs fn in a goroutine under the host's background context. A panic in
+// fn ends fn alone: it is recovered, logged and counted (Guard), and the
+// module is marked failed (overlay_go_module_failed) while the host, the
+// module's managers and services, and every other module go on. fn is not
+// run again: what it left half done is the module's to know, so the module
+// is started afresh by a restart or by a reload that rebuilds it.
 func (h Host) Go(fn func(ctx context.Context)) {
 	b := h.Background
 	if b == nil {
-		go fn(context.Background())
+		go h.background(context.Background(), fn)
 		return
 	}
 	b.wg.Add(1)
 	go func() {
 		defer b.wg.Done()
-		fn(b.ctx)
+		h.background(b.ctx, fn)
 	}()
+}
+
+func (h Host) background(ctx context.Context, fn func(ctx context.Context)) {
+	name := h.name
+	if name == "" {
+		name = "unnamed"
+	}
+	if h.Guard.Do(name, "background", func() { fn(ctx) }) != nil {
+		h.Guard.SetFailed(name, true)
+	}
 }
 
 // Stop ends the background context and waits, at most wait, for every
@@ -291,6 +313,8 @@ type Instance struct {
 	Fresh bool
 	// changes: what the module said it takes in place (TakeChanges).
 	changes changes
+	// guard is the Guard the instance was built under.
+	guard *safe.Guard
 	// pending is the change a reload applies to this instance, and applied
 	// says it ran (ApplyChanges).
 	pending Change
@@ -325,7 +349,11 @@ func (i *Instance) Changed(get func(string) string, topicsChanged bool) (*Instan
 		mu.Unlock()
 		return v
 	}
-	ch, err := i.changes.fn(rec)
+	var ch Change
+	var err error
+	if perr := i.guard.Do(i.Name, "change", func() { ch, err = i.changes.fn(rec) }); perr != nil {
+		err = perr
+	}
 	if err != nil || ch == nil {
 		return nil, err
 	}
@@ -340,7 +368,7 @@ func (i *Instance) Changed(get func(string) string, topicsChanged bool) (*Instan
 			reads[k] = get(k)
 		}
 	}
-	return &Instance{Name: i.Name, Module: next, BG: i.BG, Reads: reads, UsedTopics: i.UsedTopics, changes: i.changes, pending: ch}, nil
+	return &Instance{Name: i.Name, Module: next, BG: i.BG, Reads: reads, UsedTopics: i.UsedTopics, changes: i.changes, pending: ch, guard: i.guard}, nil
 }
 
 // Build builds one registered module with a background life of its own and
@@ -352,7 +380,7 @@ func Build(name string, h Host) (*Instance, error) {
 	if !ok {
 		return nil, fmt.Errorf("module %q is not compiled into this binary (have: %v)", name, Registered())
 	}
-	inst := &Instance{Name: name, BG: NewBackground(), Reads: map[string]string{}, Fresh: true}
+	inst := &Instance{Name: name, BG: NewBackground(), Reads: map[string]string{}, Fresh: true, guard: h.Guard}
 	var readMu sync.Mutex
 	building := true
 	get := h.Env()
@@ -368,7 +396,14 @@ func Build(name string, h Host) (*Instance, error) {
 	h.Background = inst.BG
 	h.usedTopics = &inst.UsedTopics
 	h.changes = &inst.changes
-	mod, err := f(h)
+	h.name = name
+	// A factory that panics is a module that failed to build: at start the
+	// host stops as for any build error, and a reload rolls back.
+	var mod Module
+	var err error
+	if perr := h.Guard.Do(name, "build", func() { mod, err = f(h) }); perr != nil {
+		err = perr
+	}
 	readMu.Lock()
 	building = false
 	readMu.Unlock()
@@ -377,6 +412,7 @@ func Build(name string, h Host) (*Instance, error) {
 		return nil, fmt.Errorf("module %q: %w", name, err)
 	}
 	inst.Module = mod
+	h.Guard.SetFailed(name, false)
 	return inst, nil
 }
 
@@ -524,7 +560,7 @@ func Merge(insts []*Instance, h Host, m *metrics.Metrics) (*Mounted, error) {
 			if tm == nil {
 				return nil, fmt.Errorf("module %q claims topic %q with no manager", name, topic)
 			}
-			out.TopicManagers[topic] = instrument(topic, TopicManager(tm), m, h.Log)
+			out.TopicManagers[topic] = instrument(topic, &topicAdapter{tm: tm, mod: name, topic: topic, guard: h.Guard}, m, h.Log)
 			out.Owner[topic] = name
 			if pc, ok := tm.(Prechecker); ok {
 				out.Prechecks[topic] = pc
@@ -543,7 +579,7 @@ func Merge(insts []*Instance, h Host, m *metrics.Metrics) (*Mounted, error) {
 		}
 		if replayer != nil {
 			for topic := range mod.Topics {
-				out.Replayers[topic] = replayer
+				out.Replayers[topic] = &guardedReplayer{r: replayer, mod: name, guard: h.Guard}
 			}
 		}
 		for ls, svc := range mod.Lookups {
@@ -553,7 +589,7 @@ func Merge(insts []*Instance, h Host, m *metrics.Metrics) (*Mounted, error) {
 			if svc == nil {
 				return nil, fmt.Errorf("module %q claims lookup service %q with no service", name, ls)
 			}
-			out.LookupServices[ls] = LookupService(svc)
+			out.LookupServices[ls] = &lookupAdapter{svc: svc, mod: name, name: ls, guard: h.Guard}
 			out.Owner[ls] = name
 			// Only a fresh instance restores: a kept one's index is live.
 			if r, ok := svc.(bmodule.Restorer); ok && inst.Fresh {
@@ -621,7 +657,11 @@ func (mt *Mounted) Restore(ctx context.Context, h Host) (map[string]int, error) 
 				rows = append(rows, byTopic[topic]...)
 			}
 		}
-		n, err := r.Restore(ctx, rows, seam)
+		var n int
+		var err error
+		if perr := h.Guard.Do(mt.Owner[name], "restore", func() { n, err = r.Restore(ctx, rows, seam) }); perr != nil {
+			err = perr
+		}
 		if err != nil {
 			return nil, fmt.Errorf("restore %s: %w", name, err)
 		}
@@ -674,7 +714,11 @@ func (mt *Mounted) ApplyChanges(ctx context.Context, h Host) (map[string]int, er
 			rows = append(rows, r...)
 		}
 		inst.applied = true
-		n, err := inst.pending.Apply(ctx, rows, &restoreStorage{st: h.Storage})
+		var n int
+		var err error
+		if perr := h.Guard.Do(inst.Name, "change", func() { n, err = inst.pending.Apply(ctx, rows, &restoreStorage{st: h.Storage}) }); perr != nil {
+			err = perr
+		}
 		if err != nil {
 			return nil, fmt.Errorf("module %q: change in place: %w", inst.Name, err)
 		}

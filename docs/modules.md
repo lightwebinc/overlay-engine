@@ -87,7 +87,7 @@ takes a `module.Host` in its factory and registers without `Adapt`:
 | `Env()` | the module's settings (environment, and `OVERLAY_ENV_FILE` at a reload). Read them in the factory: a reload keeps a module whose reads are unchanged |
 | `CarriedTopics()` | the host's topic list, for a module whose topics follow it |
 | `Storage` | the engine's storage |
-| `Go(fn)` | background work that ends with the host |
+| `Go(fn)` | background work that ends with the host. A panic in `fn` is recovered and counted, `fn` is not run again and the module is marked failed (`overlay_go_module_failed`); the host and the other modules go on ([metrics.md](metrics.md), "Panics") |
 | `TakeChanges(keys, changer)` | settings the module can change in place at a reload |
 | `Contract()` | the `bmodule.Host` (log, metrics) to hand an application's own factory |
 
@@ -181,6 +181,14 @@ yours come from your application.
   and counts it `pending`, and catch-up asks again. bcommon's
   `module.Refused` is both, by its `NotYet` field.
 - Any other error a manager returns is answered 500, a fault of the host.
+- A panic in a manager or a lookup service is recovered and handled as an
+  error it returned ([metrics.md](metrics.md), "Panics"). Neither is
+  transactional. The engine inserts a topic's admitted outputs and marks
+  its inputs spent, then notifies the lookup services, then records the
+  transaction as applied: a notification that fails or panics leaves the
+  outputs inserted and the inputs spent with no applied record, and the
+  services notified before it stay notified. A lookup service should fail
+  a notification only when it must.
 - Metrics use the module's own prefix (through `Host.Metrics()` or
   `Host.Registerer`), never `overlay_go_`.
 - Background work (a route of its own, a retention tick) starts with

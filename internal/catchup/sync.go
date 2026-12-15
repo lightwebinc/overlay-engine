@@ -46,6 +46,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
+	"github.com/lightwebinc/overlay-engine/internal/safe"
 )
 
 // Defaults of Options.
@@ -113,6 +114,10 @@ type Options struct {
 	// Gate, when set, holds each admission while this host's bridge is
 	// under pressure (gate.go); nil never holds.
 	Gate *Gate
+	// Guard recovers a panic in a pull, a fetch or a replay walk
+	// (internal/safe): that one counts an error, and the round goes on with
+	// the next topic. Nil recovers and logs without counting.
+	Guard *safe.Guard
 }
 
 // microsFloor is the smallest score read as microseconds since the epoch
@@ -372,12 +377,19 @@ func (s *Syncer) ReplayRound(ctx context.Context) Tally {
 // with a score at or past this host's cursor for the pair, page by page;
 // each one this host lacks is replayed; the cursor moves to the last output
 // before the first object that got no verdict.
-func (s *Syncer) Pull(ctx context.Context, topic, peer string) Tally {
-	tally := newTally()
+func (s *Syncer) Pull(ctx context.Context, topic, peer string) (tally Tally) {
+	tally = newTally()
 	tally.Pulls = 1
 	start := time.Now()
 	result := "ok"
 	defer func() {
+		if v := recover(); v != nil {
+			// Outside an object's admission (those are recovered in admit
+			// and counted as attempts). The cursor did not move: the next
+			// round pulls this again.
+			_ = s.o.Guard.Report(safe.Host, "gasp", v, "topic", topic, "peer", peer)
+			result = "error"
+		}
 		tally.Results[result]++
 		s.o.Metrics.GASPSyncs.WithLabelValues(peer, result).Inc()
 		s.o.Metrics.GASPSync.Observe(time.Since(start).Seconds())
@@ -562,7 +574,7 @@ func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, pro
 		wg.Add(1)
 		go func(m *missingTx) {
 			defer func() { <-sem; wg.Done() }()
-			s.fetch(ctx, remote, proven, topic, peer, m)
+			s.fetchRecovered(ctx, remote, proven, topic, peer, m)
 		}(m)
 	}
 	wg.Wait()
@@ -606,6 +618,17 @@ func (s *Syncer) page(ctx context.Context, remote *engine.OverlayGASPRemote, pro
 	return next, complete, nil
 }
 
+// fetchRecovered is fetch with a panic in it made the object's failure
+// (counted as an attempt by account, like any other).
+func (s *Syncer) fetchRecovered(ctx context.Context, remote *engine.OverlayGASPRemote, proven *provenCache, topic, peer string, m *missingTx) {
+	defer func() {
+		if v := recover(); v != nil {
+			m.early, m.err = failed, s.o.Guard.Report(safe.Host, "gasp", v, "topic", topic, "peer", peer, "txid", m.txid.String())
+		}
+	}()
+	s.fetch(ctx, remote, proven, topic, peer, m)
+}
+
 // fetch assembles one missing transaction with the ancestry SPV needs, unless
 // the topic holds it already.
 func (s *Syncer) fetch(ctx context.Context, remote *engine.OverlayGASPRemote, proven *provenCache, topic, peer string, m *missingTx) {
@@ -644,7 +667,17 @@ func (s *Syncer) fetch(ctx context.Context, remote *engine.OverlayGASPRemote, pr
 
 // admit submits one fetched transaction through the pipeline, the admission
 // path every object off the lane takes.
-func (s *Syncer) admit(ctx context.Context, topic string, m *missingTx, undecided map[chainhash.Hash]bool) (outcome, error) {
+//
+// A panic on the way (the pipeline's, the engine's) is this object's
+// failure, recovered here so that account counts the attempt: an object
+// that panics every round is skipped like any other that keeps failing,
+// instead of holding the topic's cursor for ever.
+func (s *Syncer) admit(ctx context.Context, topic string, m *missingTx, undecided map[chainhash.Hash]bool) (o outcome, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			o, err = failed, s.o.Guard.Report(safe.Host, "gasp", v, "topic", topic, "txid", m.txid.String())
+		}
+	}()
 	if m.early != "" {
 		return m.early, m.err
 	}

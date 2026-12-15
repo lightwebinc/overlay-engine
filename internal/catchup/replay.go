@@ -19,6 +19,7 @@ import (
 	bmodule "github.com/lightwebinc/bcommon/module"
 
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
+	"github.com/lightwebinc/overlay-engine/internal/safe"
 )
 
 // Ordered replay. The chain applications' topics are never
@@ -75,8 +76,8 @@ func (s *Syncer) walk(topic, peer string) *walkState {
 // module's replayer called until its walk is done or the round's question
 // budget (ReplayRoundQuestions) is spent, each answer's objects submitted in
 // order.
-func (s *Syncer) Replay(ctx context.Context, topic, peer string) Tally {
-	tally := newTally()
+func (s *Syncer) Replay(ctx context.Context, topic, peer string) (tally Tally) {
+	tally = newTally()
 	tally.Pulls = 1
 	start := time.Now()
 	result := "ok"
@@ -86,6 +87,13 @@ func (s *Syncer) Replay(ctx context.Context, topic, peer string) Tally {
 	undecided := false
 	gapsNow := 0
 	defer func() {
+		if v := recover(); v != nil {
+			// Outside an object's admission. The walk's cursor stays where
+			// its last answer left it (it moves with each answer), so the
+			// next round goes on from there.
+			_ = s.o.Guard.Report(safe.Host, "replay", v, "topic", topic, "peer", peer)
+			result = "error"
+		}
 		tally.Results[result]++
 		s.o.Metrics.ReplayRounds.WithLabelValues(peer, result).Inc()
 		s.o.Metrics.ReplayRound.Observe(time.Since(start).Seconds())
@@ -194,7 +202,14 @@ func (s *Syncer) submitReplay(ctx context.Context, topic, peer string, objects [
 }
 
 // admitReplay submits one object through the pipeline.
-func (s *Syncer) admitReplay(ctx context.Context, topic string, o bmodule.ReplayObject) (outcome, error) {
+// A panic on the way is the object's failure, recovered here so that
+// accountReplay counts the attempt (as admit does).
+func (s *Syncer) admitReplay(ctx context.Context, topic string, o bmodule.ReplayObject) (oc outcome, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			oc, err = failed, s.o.Guard.Report(safe.Host, "replay", v, "topic", topic, "txid", o.Txid.String())
+		}
+	}()
 	if err := s.o.Gate.Wait(ctx, "replay"); err != nil {
 		return retry, err
 	}

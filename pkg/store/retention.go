@@ -82,26 +82,26 @@ func (s *Store) unlinkRetained(ctx context.Context, txids []chainhash.Hash, maxH
 	defer s.lk.fence.RUnlock()
 	var out []uint64
 	for _, txid := range txids {
-		stripe := s.lk.stripe(txid)
-		stripe.Lock()
-		n, ok, err := func() (uint64, bool, error) {
+		var n uint64
+		ok := false
+		err := s.lk.striped(txid, func() error {
 			meta, err := s.Index.Tx(ctx, txid)
 			if err != nil || meta == nil {
-				return 0, false, err
+				return err
 			}
 			recs, err := s.Index.ByTxid(ctx, txid)
 			if err != nil || !eligible(meta, recs, maxHeight) {
-				return 0, false, err
+				return err
 			}
 			if err := s.Blobs.Delete(ctx, txid); err != nil {
-				return 0, false, err
+				return err
 			}
 			// Marking the row AFTER the unlink: a crash between the two
 			// leaves a candidate whose blob is already gone, which the
 			// next pass unlinks again (a no-op) and marks.
-			return meta.BlobBytes, true, s.lk.writing(func() error { return s.Index.SetTxBlob(ctx, txid, false, 0) })
-		}()
-		stripe.Unlock()
+			n, ok = meta.BlobBytes, true
+			return s.lk.writing(func() error { return s.Index.SetTxBlob(ctx, txid, false, 0) })
+		})
 		if err != nil {
 			return out, err
 		}

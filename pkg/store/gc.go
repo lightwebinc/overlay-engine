@@ -257,14 +257,13 @@ func (s *Store) gcMetas(ctx context.Context, drop, rowless []gcItem) error {
 	defer s.lk.fence.RUnlock()
 	var files []gcItem
 	for _, it := range drop {
-		stripe := s.lk.stripe(it.txid)
-		stripe.Lock()
 		var m *TxMeta
-		err := s.lk.writing(func() (err error) {
-			m, err = s.Index.DeleteTx(ctx, it.txid)
-			return err
+		err := s.lk.striped(it.txid, func() error {
+			return s.lk.writing(func() (err error) {
+				m, err = s.Index.DeleteTx(ctx, it.txid)
+				return err
+			})
 		})
-		stripe.Unlock()
 		if err != nil {
 			return err
 		}
@@ -277,22 +276,21 @@ func (s *Store) gcMetas(ctx context.Context, drop, rowless []gcItem) error {
 		}
 	}
 	for _, it := range rowless {
-		stripe := s.lk.stripe(it.txid)
-		stripe.Lock()
 		marked := false
-		err := s.lk.writing(func() error {
-			rows, _, err := s.Index.Refs(ctx, it.txid)
-			if err != nil || rows {
-				return err
-			}
-			m, err := s.Index.Tx(ctx, it.txid)
-			if err != nil || m == nil || !m.Blob {
-				return err
-			}
-			marked = true
-			return s.Index.SetTxBlob(ctx, it.txid, false, 0)
+		err := s.lk.striped(it.txid, func() error {
+			return s.lk.writing(func() error {
+				rows, _, err := s.Index.Refs(ctx, it.txid)
+				if err != nil || rows {
+					return err
+				}
+				m, err := s.Index.Tx(ctx, it.txid)
+				if err != nil || m == nil || !m.Blob {
+					return err
+				}
+				marked = true
+				return s.Index.SetTxBlob(ctx, it.txid, false, 0)
+			})
 		})
-		stripe.Unlock()
 		if err != nil {
 			return err
 		}
