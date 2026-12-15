@@ -126,6 +126,12 @@ type Config struct {
 	GASPPeers       []string
 	GASPInterval    time.Duration
 	GASPConcurrency int
+	// GASPRoundPerPeer and GASPRoundBudget bound a catch-up round's requests
+	// in flight, to one peer and in all; after GASPPeerFailures requests to a
+	// peer in a row with no answer, the peer is set aside for the round.
+	GASPRoundPerPeer int
+	GASPRoundBudget  int
+	GASPPeerFailures int
 	// GASPAllow is who may call the peer routes: OVERLAY_GASP_ALLOW, or
 	// loopback and the peers' addresses when it is unset.
 	GASPAllow []netip.Prefix
@@ -454,6 +460,15 @@ func (c *Config) loadGASP(opt func(name, def string) string) error {
 	n, err := uintIn(opt("OVERLAY_GASP_CONCURRENCY", "4"), "OVERLAY_GASP_CONCURRENCY", 1, 64)
 	errs = append(errs, err)
 	c.GASPConcurrency = int(n) //nolint:gosec // bounded above
+	n, err = uintIn(opt("OVERLAY_GASP_ROUND_PER_PEER", "8"), "OVERLAY_GASP_ROUND_PER_PEER", 1, 64)
+	errs = append(errs, err)
+	c.GASPRoundPerPeer = int(n) //nolint:gosec // bounded above
+	n, err = uintIn(opt("OVERLAY_GASP_ROUND_BUDGET", "32"), "OVERLAY_GASP_ROUND_BUDGET", 1, 1024)
+	errs = append(errs, err)
+	c.GASPRoundBudget = int(n) //nolint:gosec // bounded above
+	n, err = uintIn(opt("OVERLAY_GASP_PEER_FAILURES", "2"), "OVERLAY_GASP_PEER_FAILURES", 1, 1000)
+	errs = append(errs, err)
+	c.GASPPeerFailures = int(n) //nolint:gosec // bounded above
 	n, err = uintIn(opt("OVERLAY_GASP_SERVE_PER_SEC", "2000"), "OVERLAY_GASP_SERVE_PER_SEC", 1, 1_000_000)
 	errs = append(errs, err)
 	c.GASPServePerSec = int(n) //nolint:gosec // bounded above

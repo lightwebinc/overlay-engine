@@ -54,6 +54,9 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_GASP_PEERS` | unset (no pull) | Peer hosts to pull missing objects from ([catch-up.md](catch-up.md)), comma list of origins (`http://host:port`, no path). Every carried topic but the replay-only ones is pulled from every peer. |
 | `OVERLAY_GASP_INTERVAL_SECONDS` | `60` | Pull interval (5 to 86400). A round also runs once at start, when the host is ready. |
 | `OVERLAY_GASP_CONCURRENCY` | `4` | Missing objects fetched at once per pull (1 to 64); they are admitted one at a time, in the peer's order. |
+| `OVERLAY_GASP_ROUND_PER_PEER` | `8` | Pulls or replay walks of one peer a round runs at once, and the requests to that peer in flight, whatever asks them: lists, the nodes a pull fetches, replay questions (1 to 64). Peers are worked independently, and one topic is never pulled or walked from two peers at once. `1` is one at a time for each peer ([catch-up.md](catch-up.md), "A round"). |
+| `OVERLAY_GASP_ROUND_BUDGET` | `32` | Catch-up requests in flight to all peers together, and the pulls or walks running at once (1 to 1024). With `1`, a round asks one request at a time. |
+| `OVERLAY_GASP_PEER_FAILURES` | `2` | Requests to one peer in a row with no answer (refused, reset, timed out after 30 s, or a 5xx) after which the peer is set aside for the rest of the round: its remaining topics wait for the next round, which asks it again (1 to 1000). |
 | `OVERLAY_GASP_ALLOW` | loopback and the peers' addresses | Who may call the GASP peer routes: comma list of addresses or prefixes (`192.0.2.22`, `192.0.2.0/24`). A list given replaces the default, loopback included. |
 | `OVERLAY_GASP_SERVE_PER_SEC` | `2000` | Requests a second each allowed caller may make of the peer routes, bursts of twice that; all callers together get twice the rate. Past it: 429 with `Retry-After`. |
 | `OVERLAY_REPLAY` | `true` | Ordered replay of the topics GASP never carries ([catch-up.md](catch-up.md), "Ordered replay"): with peers, each such topic whose module is a replayer is walked from every peer in every round. `false` leaves them to the applications' own fill. |
@@ -104,6 +107,14 @@ and serve, and the reload answers the error (`overlay_go_reloads_total`
 modules' own settings, `OVERLAY_ANYTX_KEEP_TOPICS` and the state directories
 apply at a restart only; a reload names the ones that changed and leaves them
 as they run.
+
+A reload that finds nothing changed builds nothing
+(`overlay_go_reloads_total` `unchanged`): the host and its catch-up round run
+on. The topics are compared as a set, so their order is no change, and a
+module's settings are compared as they are for keeping the module. When the
+topics do change, catch-up goes on from where it was: a round in progress
+does what it had left plus the topics added, and the replay walks keep their
+cursors on the topics whose module was kept.
 
 A line removed from the file is a setting removed, even though the unit's
 environment still holds the value it started with. Without

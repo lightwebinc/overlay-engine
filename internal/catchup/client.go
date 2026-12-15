@@ -27,7 +27,7 @@ var ErrAnswerTooLarge = errors.New("catchup: peer answer exceeds the bound")
 // Retry-After it names (at most 10 s each).
 func NewClient(timeout time.Duration) util.HTTPClient {
 	return &client{hc: &http.Client{Timeout: timeout, Transport: &http.Transport{
-		Proxy: nil, MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second,
+		Proxy: nil, MaxIdleConnsPerHost: 64, IdleConnTimeout: 90 * time.Second,
 		ResponseHeaderTimeout: timeout, ExpectContinueTimeout: time.Second,
 	}}, max: MaxAnswer}
 }

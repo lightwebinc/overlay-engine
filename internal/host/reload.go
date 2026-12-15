@@ -248,7 +248,7 @@ func (r *Reloader) Reload(_ context.Context) (ReloadResult, error) {
 	// instance sharing the running one's background work.
 	keep := map[string]*module.Instance{}
 	nextInsts := map[string]*module.Instance{}
-	topicsChanged := !slices.Equal(old.cfg.Topics, apply.Topics)
+	topicsChanged := !sameItems(old.cfg.Topics, apply.Topics)
 	for _, inst := range old.insts {
 		if !slices.Contains(apply.Modules, inst.Name) {
 			continue
@@ -317,6 +317,18 @@ func (r *Reloader) Reload(_ context.Context) (ReloadResult, error) {
 	// Ready as the old host was until the next host's first probe (Start),
 	// so a reload does not flap /readyz.
 	h.ready.Store(wasReady)
+	// Catch-up goes on from where the old host's was: its round's place and
+	// what it remembers of the topics both carry, and the replay cursors of
+	// the topics whose module was kept (a cursor is the module's own).
+	kept := map[string]bool{}
+	for _, inst := range h.insts {
+		if !inst.Fresh {
+			for t := range inst.Module.Topics {
+				kept[t] = true
+			}
+		}
+	}
+	h.Syncer.Inherit(old.Syncer, func(topic string) bool { return kept[topic] })
 	r.serve(h)
 	old.Pipeline.Retire()
 	release()
@@ -340,17 +352,37 @@ func (r *Reloader) count(result string) {
 
 // settingsDiffer reports whether next, or a setting a module read, differs
 // from what this host was built on.
+//
+// The topics and the anytx keep globs are compared as sets: their order
+// means nothing to the host. A module's settings are compared as a reload
+// compares them to keep the module (Instance.Reusable): a module kept
+// across an earlier reload still holds the OVERLAY_TOPICS it read when it
+// was built, which is compared over its own family, so a topic added since
+// for another module is no difference. Compared exactly, every reload after
+// such a one would find a difference, change nothing and build the host
+// again, its catch-up round with it.
 func (h *Host) settingsDiffer(next *config.Config, get func(string) string) bool {
-	if !slices.Equal(h.cfg.Topics, next.Topics) || !slices.Equal(h.cfg.Modules, next.Modules) ||
-		!reflect.DeepEqual(h.cfg.StateDirs, next.StateDirs) || !slices.Equal(h.cfg.AnytxKeepTopics, next.AnytxKeepTopics) {
+	if !sameItems(h.cfg.Topics, next.Topics) || !slices.Equal(h.cfg.Modules, next.Modules) ||
+		!reflect.DeepEqual(h.cfg.StateDirs, next.StateDirs) || !sameItems(h.cfg.AnytxKeepTopics, next.AnytxKeepTopics) {
 		return true
 	}
-	for k, v := range h.read {
-		if get(k) != v {
+	for _, inst := range h.insts {
+		if !inst.Reusable(get, false) {
 			return true
 		}
 	}
 	return false
+}
+
+// sameItems is whether a and b hold the same items, in any order.
+func sameItems(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	x, y := slices.Clone(a), slices.Clone(b)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(x, y)
 }
 
 // reloadable are the configuration fields a reload applies.

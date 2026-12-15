@@ -23,8 +23,8 @@ Metrics: [metrics.md](metrics.md), "Catch-up (GASP)".
 
 ## A pull
 
-One pull is one topic from one peer; a round is every topic from every peer,
-one pull at a time.
+One pull is one topic from one peer; a round is every topic from every peer
+([A round](#a-round)).
 
 1. **List.** `POST <peer>/requestSyncResponse` with `x-bsv-topic` and
    `{version: 1, since: <cursor>, limit: 1000}`: the peer's unspent outputs
@@ -63,6 +63,40 @@ one pull at a time.
 
 One object cannot hold a topic's cursor for ever, and an outage of the chain
 tracker does not skip anything for an hour.
+
+## A round
+
+A round is every GASP topic pulled from every peer, then every replayed
+topic walked from every peer ([Ordered replay](#ordered-replay)). Each pull
+and walk waits for its peer's answers, so a round's time is its requests'
+round trips. They run concurrently, within a budget:
+
+| Rule | Setting | Why |
+| --- | --- | --- |
+| Each peer is worked on its own: so many pulls or walks of one peer at once, and never more requests to it in flight (a list, a node a pull fetches, a replay question) | `OVERLAY_GASP_ROUND_PER_PEER`, 8 | The time of a round is the slowest peer's, not the sum over peers, and one peer is never asked more at once than this |
+| So many requests in flight to all peers, and so many pulls or walks running | `OVERLAY_GASP_ROUND_BUDGET`, 32 | Bounds what catch-up costs this host whatever the number of peers |
+| One pull or walk of a topic at a time, whatever the peer | | A pull reads what the topic holds before it fetches, and a walk follows one topic's chain: two at once on one topic would fetch and submit the same objects twice. Admissions to one topic are ordered by the pipeline's topic lock in any case |
+| A peer whose requests get no answer so many times in a row (refused, reset, timed out, or a 5xx) is set aside for the rest of the round | `OVERLAY_GASP_PEER_FAILURES`, 2 | A peer that takes requests and never answers costs a round that many deadlines (30 s each), not one for every topic. The next round asks it again |
+
+Nothing changes inside a pull or a walk: pages in order, objects admitted
+one at a time in the peer's order, the cursor written as above. Across
+topics the order of admissions is no longer the configured order of the
+topics: a transaction two topics carry may be fetched once for each when
+both are pulled at once, where a later pull would have read it from this
+host's own blobs. It is admitted to each topic once either way. A peer's own request budget still applies: past it the peer answers
+429 with `Retry-After`, which is waited out (up to three times a request)
+and is not a failure.
+
+A reload of the topic settings does not start a round over: one that changes
+nothing leaves the round running, and one that changes the topics goes on
+with what the round had left and the topics added
+([configuration.md](configuration.md#reload)).
+
+`overlay_go_catchup_round_seconds` is a round's time and
+`overlay_go_catchup_peers_set_aside_total` the peers set aside
+([metrics.md](metrics.md), "Catch-up rounds"). With 160 topics and a peer
+50 ms away, a round one request at a time takes 8.1 s and at eight 1.0 s;
+three such peers take 1.1 s together (measured against stand-in peers).
 
 ## What GASP never carries
 
@@ -220,6 +254,10 @@ somewhere other than catch-up.
 
 ## Limits
 
+- **Every topic is asked every round.** A round asks every peer about every
+  topic, changed or not, so its requests grow with topics times peers; the
+  budget divides the wait, not the count. Asking a peer which topics changed
+  since the cursors needs a new request between hosts and is not built.
 - **Unspent outputs only.** An output spent on the peer is not listed, so
   what a module keeps of spent outputs (history, a retained coin) comes back
   only with a later object that needs it. blogs states the case: an anchor

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -60,9 +59,6 @@ type Host struct {
 
 	cfg    *config.Config
 	getenv func(string) string
-	// read is every setting the modules read while this host was built,
-	// with the value read: a reload rebuilds when one of them changed.
-	read map[string]string
 	// onReload serves POST /admin/reload once a Reloader serves this host;
 	// onTopics serves /admin/topics.
 	onReload atomic.Pointer[func(context.Context) (any, error)]
@@ -158,11 +154,6 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 	for _, inst := range insts {
 		log.Info("mounted", "module", inst.Name, "topics", len(inst.Module.Topics), "kept", !inst.Fresh)
 	}
-	// Every setting a module read, with its value: a reload compares them.
-	read := map[string]string{}
-	for _, inst := range insts {
-		maps.Copy(read, inst.Reads)
-	}
 	m.PresetModules(cfg.Modules)
 	// A lookup service that keeps its own index rebuilds it from the
 	// unspent rows before the engine serves (the TypeScript host's restore).
@@ -223,7 +214,7 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 	case eng.Advertiser != nil || eng.Broadcaster != nil:
 		return nil, fmt.Errorf("%w: an advertiser or broadcaster is configured; this host never propagates", ErrAssert)
 	}
-	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, getenv: getenv, read: read, log: log, insts: insts, guard: guard}
+	h := &Host{Engine: eng, Store: st, Pipeline: pipe, Metrics: m, Tracker: trk, cfg: cfg, getenv: getenv, log: log, insts: insts, guard: guard}
 	h.pruned = prunedTopics(cfg, mounted.Owner, log)
 	m.PresetPrune(h.pruned)
 	if len(cfg.StateDirs) > 0 {
@@ -280,6 +271,7 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 	}
 	h.Syncer = catchup.NewSyncer(catchup.Options{
 		Peers: cfg.GASPPeers, Topics: gaspTopics, Interval: cfg.GASPInterval, Concurrency: cfg.GASPConcurrency,
+		RoundPerPeer: cfg.GASPRoundPerPeer, RoundBudget: cfg.GASPRoundBudget, PeerFailures: cfg.GASPPeerFailures,
 		Store: st, Held: st.Transaction, Submit: pipe, Client: catchup.NewClient(30 * time.Second),
 		Ready: h.ready.Load, Metrics: m, Log: log,
 		Replay: replayers, ReplayQuestions: cfg.ReplayQuestions, ReplayObjects: cfg.ReplayObjects, ReplayRoundQuestions: cfg.ReplayRoundQuestions,

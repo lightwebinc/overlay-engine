@@ -84,7 +84,14 @@ type Options struct {
 	Topics      []string // the topics GASP carries (Topics)
 	Interval    time.Duration
 	Concurrency int // objects fetched and replayed at once per pull
-	Store       Store
+	// The round's budget (round.go): RoundPerPeer pulls or walks of one peer
+	// at once and as many requests to it in flight, RoundBudget in all, and a
+	// peer set aside for the rest of a round after PeerFailures requests to
+	// it in a row got no answer. The defaults when zero.
+	RoundPerPeer int
+	RoundBudget  int
+	PeerFailures int
+	Store        Store
 	// Held returns a transaction this host already holds, with its ancestry
 	// (pkg/store Store.Transaction), or nil.
 	Held    func(ctx context.Context, txid chainhash.Hash) (*transaction.Transaction, error)
@@ -155,6 +162,13 @@ type Syncer struct {
 	walks      map[pair]*walkState
 	skipUntil  map[attemptKey]time.Time
 	replayDesc *prometheus.Desc
+	// The round's place (round.go): done are the topics and peers done in
+	// the round running (inRound), rounds the rounds finished, and resume
+	// what a reload handed over as done already (Inherit).
+	done    map[doneKey]bool
+	resume  map[doneKey]bool
+	inRound bool
+	rounds  int
 }
 
 // NewSyncer builds a syncer.
@@ -167,6 +181,15 @@ func NewSyncer(o Options) *Syncer {
 	}
 	if o.Concurrency <= 0 {
 		o.Concurrency = 1
+	}
+	if o.RoundPerPeer <= 0 {
+		o.RoundPerPeer = DefaultRoundPerPeer
+	}
+	if o.RoundBudget <= 0 {
+		o.RoundBudget = DefaultRoundBudget
+	}
+	if o.PeerFailures <= 0 {
+		o.PeerFailures = DefaultPeerFailures
 	}
 	if o.Log == nil {
 		o.Log = slog.Default()
@@ -323,20 +346,14 @@ func (t *Tally) add(o Tally) {
 
 func newTally() Tally { return Tally{Results: map[string]int{}, Objects: map[string]int{}} }
 
-// Round pulls every topic GASP carries from every peer, one pull at a time,
-// then replays every topic a module repairs by replay from every peer
-// (replay.go). It answers the GASP pulls' tally.
+// Round pulls every topic GASP carries from every peer, then replays every
+// topic a module repairs by replay from every peer (replay.go), each part
+// on the round's schedule (round.go). It answers the GASP pulls' tally.
 func (s *Syncer) Round(ctx context.Context) Tally {
+	r := s.newRound(ctx)
+	defer r.end()
 	start := time.Now()
-	total := newTally()
-	for _, topic := range s.o.Topics {
-		for _, peer := range s.o.Peers {
-			if ctx.Err() != nil {
-				return total
-			}
-			total.add(s.Pull(ctx, topic, peer))
-		}
-	}
+	total := r.run("gasp", s.o.Topics, func(topic string, p *peerRound) Tally { return s.pull(ctx, topic, p.peer, p) })
 	if len(s.o.Topics) > 0 {
 		level := slog.LevelDebug
 		if total.Missing > 0 || total.Pulls != total.Results["ok"] {
@@ -345,23 +362,21 @@ func (s *Syncer) Round(ctx context.Context) Tally {
 		s.o.Log.Log(ctx, level, "GASP round", "pulls", total.Pulls, "results", total.Results, "missing", total.Missing,
 			"objects", total.Objects, "nodes", total.Nodes, "took", time.Since(start).Round(time.Millisecond))
 	}
-	s.ReplayRound(ctx)
+	s.replayRound(ctx, r)
 	return total
 }
 
 // ReplayRound replays every topic a module repairs by replay from every
-// peer, one walk at a time, and answers the tally.
+// peer, and answers the tally.
 func (s *Syncer) ReplayRound(ctx context.Context) Tally {
+	r := s.newRound(ctx)
+	defer r.end()
+	return s.replayRound(ctx, r)
+}
+
+func (s *Syncer) replayRound(ctx context.Context, r *round) Tally {
 	start := time.Now()
-	total := newTally()
-	for _, topic := range s.replayTopics() {
-		for _, peer := range s.o.Peers {
-			if ctx.Err() != nil {
-				return total
-			}
-			total.add(s.Replay(ctx, topic, peer))
-		}
-	}
+	total := r.run("replay", s.replayTopics(), func(topic string, p *peerRound) Tally { return s.replay(ctx, topic, p.peer, p) })
 	if total.Pulls > 0 {
 		level := slog.LevelDebug
 		if total.Missing > 0 || total.Pulls != total.Results["ok"] {
@@ -377,7 +392,13 @@ func (s *Syncer) ReplayRound(ctx context.Context) Tally {
 // with a score at or past this host's cursor for the pair, page by page;
 // each one this host lacks is replayed; the cursor moves to the last output
 // before the first object that got no verdict.
-func (s *Syncer) Pull(ctx context.Context, topic, peer string) (tally Tally) {
+func (s *Syncer) Pull(ctx context.Context, topic, peer string) Tally {
+	return s.pull(ctx, topic, peer, s.o.Client)
+}
+
+// pull is Pull asking the peer through client (a round's, which keeps its
+// budget).
+func (s *Syncer) pull(ctx context.Context, topic, peer string, client util.HTTPClient) (tally Tally) {
 	tally = newTally()
 	tally.Pulls = 1
 	start := time.Now()
@@ -405,7 +426,7 @@ func (s *Syncer) Pull(ctx context.Context, topic, peer string) (tally Tally) {
 		s.o.Log.Warn("GASP: cursor unreadable", "topic", topic, "peer", peer, "err", err)
 		return tally
 	}
-	remote := engine.NewOverlayGASPRemote(peer, topic, s.o.Client, s.o.Concurrency)
+	remote := engine.NewOverlayGASPRemote(peer, topic, client, s.o.Concurrency)
 	proven := newProvenCache()
 	for {
 		resp, err := remote.GetInitialResponse(ctx, &gasp.InitialRequest{Version: 1, Since: cursor, Limit: s.o.PageLimit})

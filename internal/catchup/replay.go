@@ -16,6 +16,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 	"github.com/bsv-blockchain/go-sdk/overlay"
 	"github.com/bsv-blockchain/go-sdk/overlay/lookup"
+	"github.com/bsv-blockchain/go-sdk/util"
 	bmodule "github.com/lightwebinc/bcommon/module"
 
 	"github.com/lightwebinc/overlay-engine/internal/pipeline"
@@ -76,14 +77,20 @@ func (s *Syncer) walk(topic, peer string) *walkState {
 // module's replayer called until its walk is done or the round's question
 // budget (ReplayRoundQuestions) is spent, each answer's objects submitted in
 // order.
-func (s *Syncer) Replay(ctx context.Context, topic, peer string) (tally Tally) {
+func (s *Syncer) Replay(ctx context.Context, topic, peer string) Tally {
+	return s.replay(ctx, topic, peer, s.o.Client)
+}
+
+// replay is Replay asking the peer through client (a round's, which keeps
+// its budget).
+func (s *Syncer) replay(ctx context.Context, topic, peer string, client util.HTTPClient) (tally Tally) {
 	tally = newTally()
 	tally.Pulls = 1
 	start := time.Now()
 	result := "ok"
 	st := s.walk(topic, peer)
 	r := s.o.Replay[topic]
-	ask, peerFailed := s.asker(peer)
+	ask, peerFailed := s.asker(peer, client)
 	undecided := false
 	gapsNow := 0
 	defer func() {
@@ -284,7 +291,7 @@ func (s *Syncer) accountReplay(key attemptKey, o bmodule.ReplayObject, oc outcom
 // asker asks the peer's lookup service (POST /lookup, the TypeScript
 // host's route and shape) one question; failed reports whether a call did
 // not reach an answer from the peer.
-func (s *Syncer) asker(peer string) (bmodule.Ask, *bool) {
+func (s *Syncer) asker(peer string, client util.HTTPClient) (bmodule.Ask, *bool) {
 	failed := false
 	ask := func(ctx context.Context, q *lookup.LookupQuestion) (*lookup.LookupAnswer, error) {
 		body, err := json.Marshal(struct {
@@ -300,7 +307,7 @@ func (s *Syncer) asker(peer string) (bmodule.Ask, *bool) {
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
-		resp, err := s.o.Client.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			failed = true
 			return nil, err

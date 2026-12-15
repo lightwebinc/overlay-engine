@@ -139,6 +139,27 @@ func TestReloadKeepsUnchangedModules(t *testing.T) {
 		t.Fatalf("the kept probe topic after the reload: %d %s", code, body)
 	}
 
+	// A reload that changes nothing after that one is unchanged: the kept
+	// probe read OVERLAY_TOPICS before tm_b was listed, and what it read is
+	// compared over its own family, as for keeping it. The host, and with it
+	// the syncer and its round, stay as they run.
+	sy := rl.Host().Syncer
+	if res, err := rl.Reload(t.Context()); err != nil || res.Changed {
+		t.Fatalf("a reload with nothing changed after a kept module: %+v %v", res, err)
+	}
+	// The same topics in another order are the same topics (a module's own
+	// setting is the module's to compare, so that one keeps its order).
+	write("OVERLAY_TOPICS=tm_b,tm_p_1,tm_a\nOVERLAY_MODULES=anytx,probe\nOVERLAY_ANYTX_TOPICS=tm_a,tm_b\n")
+	if res, err := rl.Reload(t.Context()); err != nil || res.Changed {
+		t.Fatalf("a reload with the topics in another order: %+v %v", res, err)
+	}
+	if rl.Host().Syncer != sy {
+		t.Fatal("a reload that changed nothing built a new syncer")
+	}
+	if _, mt := r.Get("/metrics"); !strings.Contains(mt, `overlay_go_reloads_total{result="unchanged"} 2`) {
+		t.Fatalf("reloads:\n%s", grep(mt, "overlay_go_reloads_total"))
+	}
+
 	// A topic of the probe's family: exactly the probe is rebuilt, its old
 	// background stopped and its index restored again.
 	write("OVERLAY_TOPICS=tm_a,tm_b,tm_p_1,tm_p_2\nOVERLAY_MODULES=anytx,probe\nOVERLAY_ANYTX_TOPICS=tm_a,tm_b\n")

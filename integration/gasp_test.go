@@ -153,10 +153,12 @@ func TestGASPCatchUp(t *testing.T) {
 	// s1, c and k (tm_a) and the chain with its two unproven ancestors
 	// (tm_b), plus the source, proven, which s1, c and the chain spend: once
 	// per pull from the cache, twice when s1's and c's graphs ask for it at
-	// the same moment. 8 or 9 nodes. k's parent s0 and, on tm_b, c itself
-	// are b's own by then, read from its blobs.
-	if tally.Nodes < 8 || tally.Nodes > 9 {
-		t.Fatalf("nodes fetched: %d, want 8 or 9 (held ancestors are not fetched)", tally.Nodes)
+	// the same moment. 8 or 9 nodes. k's parent s0 is b's own, read from its
+	// blobs; so is c on tm_b when tm_a's pull admitted it first. The two
+	// topics are pulled at once, so tm_b's pull may fetch c before then: one
+	// node more, 10 at most.
+	if tally.Nodes < 8 || tally.Nodes > 10 {
+		t.Fatalf("nodes fetched: %d, want 8 to 10 (held ancestors are not fetched)", tally.Nodes)
 	}
 	nodes := fmt.Sprint(tally.Nodes)
 	for _, topic := range topics {
