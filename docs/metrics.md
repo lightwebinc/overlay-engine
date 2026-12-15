@@ -61,7 +61,7 @@ the counters):
 | `overlay_go_admissions_total` | `topic` | Outputs admitted (duplicates excluded) |
 | `overlay_go_duplicates_total` | `topic` | Submissions of a transaction the topic already held (answered with empty arrays) |
 | `overlay_go_topic_failures_total` | `topic` | Topic manager errors (the text goes to the log); a manager's refusal (`pkg/module` `Refusal`) is not one: it counts as `refused` in `overlay_go_submits_total`, and a deferral (`Deferral`) as `pending` |
-| `overlay_go_verify_total` | `result`, `reason` | pkg/spv verdicts |
+| `overlay_go_verify_total` | `result`, `reason` | pkg/spv verdicts. `error`/`not_yet`: a proof names a block the header source does not hold for certain yet ([configuration](configuration.md#the-header-source)) |
 | `overlay_go_bridge_marker_total` | `result` = accepted, disabled, not_loopback, bad_mac | The bridge's SPV marker on `/submit` ([bridge-trust.md](bridge-trust.md)): accepted = the object's scripts were skipped; any other result verified it in full |
 | `overlay_go_submit_limited_total` | `budget` = requests, bytes | `/submit` requests answered 429 by the per-client budget ([configuration.md](configuration.md#submit-budget)): the request rate or the byte rate. Not counted in `overlay_go_submits_total`: the request was refused before it was read |
 | `overlay_go_lookups_total` | `result` = ok, malformed, error | Every `/lookup` |

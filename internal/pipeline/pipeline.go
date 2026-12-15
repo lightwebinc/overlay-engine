@@ -69,7 +69,11 @@ func fail(k Kind, err error) error { return &Error{Kind: k, Err: err} }
 func engineFailure(err error) error {
 	var rf module.Refusal
 	var df module.Deferral
+	var own *Error
 	switch {
+	case errors.As(err, &own):
+		// Classified here already (EngineVerifier): keep it.
+		return err
 	case errors.Is(err, engine.ErrUnknownTopic):
 		return fail(KindMalformed, err)
 	case errors.Is(err, context.DeadlineExceeded):
@@ -382,13 +386,21 @@ func (p *Pipeline) EngineVerifier(ctx context.Context, tx *transaction.Transacti
 	}
 	raw, err := tx.BEEF()
 	if err != nil {
-		return fmt.Errorf("verify: rebuild BEEF: %w", err)
+		return fail(KindMalformed, fmt.Errorf("verify: rebuild BEEF: %w", err))
 	}
+	// The error carries its Kind through the engine (go-overlay-services
+	// returns the Verifier's error as it is, engineFailure keeps the Kind),
+	// so "no verdict now" (the tracker, a block the header source has not
+	// taken yet, the deadline) is answered 503 and retried by the sender and
+	// by catch-up, never counted as a refusal of the object.
 	vd := p.verify(ctx, raw, false)
-	if vd.Result != spv.ResultOK {
-		return fmt.Errorf("verify: %s (%s): %w", vd.Result, vd.Reason, vd.Err)
+	switch vd.Result {
+	case spv.ResultOK:
+		return nil
+	case spv.ResultRefused:
+		return fail(KindRefused, fmt.Errorf("verify: %s (%s): %w", vd.Result, vd.Reason, vd.Err))
 	}
-	return nil
+	return fail(KindUnavailable, fmt.Errorf("verify: %s (%s): %w", vd.Result, vd.Reason, vd.Err))
 }
 
 func (p *Pipeline) checkFee(tx *transaction.Transaction) error {

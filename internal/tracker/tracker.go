@@ -1,7 +1,7 @@
-// Package tracker is the host's chain tracker: overlay-bridge's header store,
-// read over the bridge's header API (default :9178) through the bridge's own
-// Go client, with the two questions every admission asks answered from memory
-// for a moment.
+// Package tracker is the host's chain tracker: a native header source (the
+// host's header daemon, bheaderd, on :8090, or overlay-bridge's header API on
+// :9178), read through the bridge's own Go client, with the two questions
+// every admission asks answered from memory for a moment.
 //
 // The engine, the SPV verifier and the root reconciler all read this one
 // tracker: it is injected everywhere and asserted non-nil at startup.
@@ -25,6 +25,30 @@ import (
 // ErrUnknownHeight means the header store does not hold that height yet.
 var ErrUnknownHeight = errors.New("tracker: height not in the header store")
 
+// NearTip is how close to the source's tip a root that does not match is
+// "not yet" and not "no": at the tip and the block below it the source may
+// hold a header a competing branch is about to replace. The bridge's own
+// chain uses the same bound (overlay-bridge headers.NearTip).
+const NearTip = 2
+
+// ErrNotYet is the answer to a root the source cannot refuse yet: its height
+// is above the source's tip, or within NearTip of it and the root is not the
+// one held. It is an error, never false, so a header another component on
+// the host took first (the bridge's lane) is not read as a forged proof; the
+// verifier turns it into "no verdict now" and the submitter sends again.
+// errors.As finds its NotYet method (overlay-bridge pkg/spv).
+var ErrNotYet error = notYet{}
+
+type notYet struct{}
+
+func (notYet) Error() string {
+	return "tracker: the header source does not hold that height for certain yet"
+}
+
+// NotYet marks the error for a verifier that keeps "not yet" apart from a
+// tracker that failed.
+func (notYet) NotYet() bool { return true }
+
 // Bridge is a chain tracker backed by an overlay-bridge header API.
 type Bridge struct {
 	client *chainclient.Client
@@ -47,10 +71,11 @@ type rootEntry struct {
 
 var _ chaintracker.ChainTracker = (*Bridge)(nil)
 
-// NewBridge reads the header API at base (an origin such as
-// http://127.0.0.1:9178). A tip is reused for a second and a root that
-// verified for thirty seconds, as on the TypeScript host; a root the store
-// did not know is never cached, because it may be known a moment later.
+// NewBridge reads the header source at base (an origin such as
+// http://127.0.0.1:8090). A tip is reused for a second and a root that
+// verified for thirty seconds when it is at least NearTip below the last tip
+// read; a root the source did not know is never cached, because it may be
+// known a moment later.
 func NewBridge(base string) *Bridge {
 	h := &http.Client{Timeout: 10 * time.Second}
 	return &Bridge{
@@ -65,6 +90,14 @@ func NewBridge(base string) *Bridge {
 }
 
 // IsValidRootForHeight implements chaintracker.ChainTracker.
+//
+// A root the source does not confirm (it does not hold the height, or holds
+// another root there) is answered in two steps, so the order in which the
+// headers reach this source and another one on the host (the bridge, which
+// also takes them off its lane) cannot turn "not yet" into "no": the tip is
+// read fresh, and a height above it or within NearTip of it is ErrNotYet;
+// below that the root is asked again, the tip having been read first, and
+// that answer stands. A root that matches costs one request, as before.
 func (b *Bridge) IsValidRootForHeight(ctx context.Context, root *chainhash.Hash, height uint32) (bool, error) {
 	if root == nil {
 		return false, nil
@@ -76,14 +109,30 @@ func (b *Bridge) IsValidRootForHeight(ctx context.Context, root *chainhash.Hash,
 		return true, nil
 	}
 	valid, err := b.client.IsValidRootForHeight(ctx, root, height)
-	if err != nil || !valid {
-		return valid, err
+	if err != nil {
+		return false, err
 	}
+	if !valid {
+		tip, terr := b.FreshHeight(ctx)
+		if terr != nil {
+			return false, terr
+		}
+		if uint64(height)+NearTip > uint64(tip) {
+			return false, ErrNotYet
+		}
+		if valid, err = b.client.IsValidRootForHeight(ctx, root, height); err != nil || !valid {
+			return false, err
+		}
+	}
+	// A root within NearTip of the last tip read (or before any) is not kept:
+	// a competing block may replace it, and a kept answer would outlive that.
 	b.mu.Lock()
-	if len(b.roots) >= b.maxRoots {
-		b.roots = map[uint32]rootEntry{}
+	if b.tip != 0 && uint64(height)+NearTip <= uint64(b.tip) {
+		if len(b.roots) >= b.maxRoots {
+			b.roots = map[uint32]rootEntry{}
+		}
+		b.roots[height] = rootEntry{root: *root, at: time.Now()}
 	}
-	b.roots[height] = rootEntry{root: *root, at: time.Now()}
 	b.mu.Unlock()
 	return true, nil
 }
