@@ -270,6 +270,44 @@ func TestRoundConcurrency(t *testing.T) {
 		delay, serial.Round(time.Millisecond), eight.Round(time.Millisecond), float64(serial)/float64(eight), all.Round(time.Millisecond))
 }
 
+// TestRoundCountsBeforeItFreesThePlace: a request that fails is counted
+// before its place is free, so the failure that sets the peer aside lands
+// before a request waiting for that place can be sent.
+func TestRoundCountsBeforeItFreesThePlace(t *testing.T) {
+	const peer = "http://192.0.2.2:8280"
+	for i := range 200 {
+		f := &fakePeers{hung: map[string]bool{peer: true}, hang: time.Millisecond}
+		s, _ := roundSyncer(Options{Peers: []string{peer}, Topics: []string{"tm_a"}, Client: f, RoundPerPeer: 1, PeerFailures: 1})
+		r := s.newRound(t.Context())
+		c := topicClient{r.peers[0], "tm_a"}
+		ask := func() error {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, peer+"/requestSyncResponse", strings.NewReader("{}"))
+			if err != nil {
+				return err
+			}
+			resp, err := c.Do(req)
+			if err == nil {
+				_ = resp.Body.Close()
+			}
+			return err
+		}
+		first := make(chan error, 1)
+		go func() { first <- ask() }()
+		// The second asks while the first holds the one place.
+		for f.count(peer) == 0 {
+			time.Sleep(50 * time.Microsecond)
+		}
+		second := ask()
+		if err := <-first; err == nil {
+			t.Fatalf("run %d: the first request: %v", i, err)
+		}
+		if !errors.Is(second, errSetAside) || f.count(peer) != 1 {
+			t.Fatalf("run %d: the waiting request: %v, %d requests sent", i, second, f.count(peer))
+		}
+		r.end()
+	}
+}
+
 // TestRoundSetsAFailedPeerAside: a peer that takes requests and does not
 // answer is asked its failures in a row, not once a topic; the healthy peer
 // is pulled in full; and the next round asks the peer again.
@@ -287,14 +325,18 @@ func TestRoundSetsAFailedPeerAside(t *testing.T) {
 			t.Fatalf("at %d: the healthy peer's pulls: %+v", perPeer, tally)
 		}
 		// Not 40 deadlines: two in a row one at a time; eight at a time,
-		// the eight in flight when the second failed.
-		if n := f.count(hung); n < 2 || n > max(2, perPeer) {
+		// the eight in flight and the one that took the first failure's
+		// place before the second was counted (PeerFailures is 2).
+		if n := f.count(hung); n < 2 || n > max(2, perPeer+1) {
 			t.Fatalf("at %d: %d requests to the hung peer", perPeer, n)
 		}
 		if got := promtest.ToFloat64(m.CatchupSetAside.WithLabelValues(hung)); got != 1 {
 			t.Fatalf("at %d: set aside %v times", perPeer, got)
 		}
-		if tally.Results["peer-error"] != f.count(hung) || tally.Pulls != len(topics)+f.count(hung) {
+		// A pull that began after the first failure may be cut before its
+		// request is sent, when the second failure lands first: a pull that
+		// failed, and no request.
+		if pe := tally.Results["peer-error"]; pe < f.count(hung) || pe > max(2, perPeer+1) || tally.Pulls != len(topics)+pe {
 			t.Fatalf("at %d: tally %+v, %d requests to the hung peer", perPeer, tally, f.count(hung))
 		}
 		t.Logf("at %d a peer: 40 topics, one peer hung for %v a request: round %v, %d requests to it (%v one a topic)",
@@ -412,7 +454,7 @@ func TestRoundHoldsItsPlaceForTheBody(t *testing.T) {
 	if got := promtest.ToFloat64(m.CatchupSetAside.WithLabelValues(stalls)); got != 1 {
 		t.Fatalf("a peer whose bodies never come: set aside %v times", got)
 	}
-	if n := f.count(stalls); n < 2 || n > 4 {
+	if n := f.count(stalls); n < 2 || n > 5 { // four at a time, and the one that took the first failure's place
 		t.Fatalf("%d requests to the stalling peer", n)
 	}
 	if got := promtest.ToFloat64(m.CatchupInFlight); got != 0 {
