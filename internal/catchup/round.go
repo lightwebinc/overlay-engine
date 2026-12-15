@@ -223,7 +223,10 @@ func (c topicClient) Do(req *http.Request) (*http.Response, error) {
 			stop()
 			cancel()
 			m.CatchupInFlight.Dec()
-			release()
+			// The outcome is counted before the place is given back: a
+			// failure that sets the peer aside must do so before a waiting
+			// request can take the place and be sent.
+			defer release()
 			if outcome == silent && p.ctx.Err() != nil {
 				_ = p.cut(req, true) // ended with the peer or the round, not its failure
 				return

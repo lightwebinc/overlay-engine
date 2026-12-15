@@ -287,14 +287,18 @@ func TestRoundSetsAFailedPeerAside(t *testing.T) {
 			t.Fatalf("at %d: the healthy peer's pulls: %+v", perPeer, tally)
 		}
 		// Not 40 deadlines: two in a row one at a time; eight at a time,
-		// the eight in flight when the second failed.
-		if n := f.count(hung); n < 2 || n > max(2, perPeer) {
+		// the eight in flight and the one that took the first failure's
+		// place before the second was counted (PeerFailures is 2).
+		if n := f.count(hung); n < 2 || n > max(2, perPeer+1) {
 			t.Fatalf("at %d: %d requests to the hung peer", perPeer, n)
 		}
 		if got := promtest.ToFloat64(m.CatchupSetAside.WithLabelValues(hung)); got != 1 {
 			t.Fatalf("at %d: set aside %v times", perPeer, got)
 		}
-		if tally.Results["peer-error"] != f.count(hung) || tally.Pulls != len(topics)+f.count(hung) {
+		// A pull that began after the first failure may be cut before its
+		// request is sent, when the second failure lands first: a pull that
+		// failed, and no request.
+		if pe := tally.Results["peer-error"]; pe < f.count(hung) || pe > max(2, perPeer+1) || tally.Pulls != len(topics)+pe {
 			t.Fatalf("at %d: tally %+v, %d requests to the hung peer", perPeer, tally, f.count(hung))
 		}
 		t.Logf("at %d a peer: 40 topics, one peer hung for %v a request: round %v, %d requests to it (%v one a topic)",
