@@ -87,7 +87,15 @@ blocks of it with another root held there, is "not yet", never "invalid":
 `POST /submit` answers 503, `overlay_go_verify_total{result="error",reason="not_yet"}`
 counts it, and the submitter sends again (overlay-bridge retries a 5xx).
 Below that the root is asked once more and its answer stands. A root that
-matches costs one request.
+matches costs one request, and is kept for 30 s only when it is at least
+two blocks below the tip. The same "not yet" reaches catch-up and any other
+caller of the engine's verifier as a retry, never as a refusal.
+
+"Not yet" is bounded: a proof whose root is wrong near the tip is refused
+once the source holds two more blocks. Until then overlay-bridge (v0.19.2)
+sends it at most five times over about 20 s (`-engine-retries`, default 4,
+waits of 2, 4, 6 and 8 s) and then drops it, counted; catch-up asks again
+each round.
 
 A source that cannot answer (down, or 503 before it has caught up) is a
 tracker error: `POST /submit` answers 503, and `/readyz` 503 from the next

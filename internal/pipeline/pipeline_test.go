@@ -13,6 +13,7 @@ import (
 
 	"github.com/bsv-blockchain/go-overlay-services/pkg/core/engine"
 	"github.com/bsv-blockchain/go-sdk/chainhash"
+	"github.com/bsv-blockchain/go-sdk/overlay"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	bmodule "github.com/lightwebinc/bcommon/module"
 	"github.com/lightwebinc/overlay-bridge/pkg/spv"
@@ -373,6 +374,64 @@ func TestEngineFailureKinds(t *testing.T) {
 	} {
 		if got := KindOf(engineFailure(c.err)); got != c.want {
 			t.Fatalf("%v: %s, want %s", c.err, got, c.want)
+		}
+	}
+}
+
+// noManager is a topic manager the engine never reaches in these tests: its
+// Verifier answers first.
+type noManager struct{}
+
+func (noManager) IdentifyAdmissibleOutputs(context.Context, *transaction.Beef, *chainhash.Hash, []uint32) (overlay.AdmittanceInstructions, error) {
+	return overlay.AdmittanceInstructions{}, errors.New("the verifier should have answered first")
+}
+func (noManager) IdentifyNeededInputs(context.Context, *transaction.Beef, *chainhash.Hash) ([]*transaction.Outpoint, error) {
+	return nil, nil
+}
+func (noManager) GetDocumentation() string       { return "" }
+func (noManager) GetMetaData() *overlay.MetaData { return &overlay.MetaData{} }
+
+// The engine's Verifier (a caller that did not come through Submit: GASP,
+// an in-process caller) gives "no verdict now" a Kind the sender and
+// catch-up retry, and keeps a refusal a refusal, through go-overlay-services
+// and engineFailure.
+func TestEngineVerifierKinds(t *testing.T) {
+	f := testutil.NewFixture(t, 9)
+	p, _ := newPipeline(t, f)
+	p.Engine = engine.NewEngine(&engine.Config{ChainTracker: p.Tracker, Managers: map[string]engine.TopicManager{"tm_a": noManager{}}})
+	p.Engine.Verifier = p.EngineVerifier
+	bad := f.Spend(t, 1)
+	bad.Inputs[0].UnlockingScript = f.Spend(t, 2).Inputs[0].UnlockingScript
+	behind := testutil.NewHeaders(testutil.SourceHeight-1, nil)
+	t.Cleanup(behind.Close)
+	for _, c := range []struct {
+		name    string
+		tracker string
+		tx      *transaction.Transaction
+		want    Kind
+	}{
+		{"a bad script", "", bad, KindRefused},
+		{"a block the source has not taken", behind.URL, f.Spend(t, 0), KindUnavailable},
+		{"the source down", "http://127.0.0.1:1", f.Spend(t, 0), KindUnavailable},
+	} {
+		if c.tracker != "" {
+			p.Tracker = tracker.NewBridge(c.tracker)
+		}
+		err := p.EngineVerifier(t.Context(), c.tx, c.tx.TxID())
+		if KindOf(err) != c.want {
+			t.Fatalf("%s: verifier %v, want %s", c.name, err, c.want)
+		}
+		beef, err := c.tx.BEEF()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _, txid, err := transaction.ParseBeef(beef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = p.Engine.SubmitParsedBeef(t.Context(), b, txid, []string{"tm_a"}, beef, nil, engine.SubmitModeCurrent, nil)
+		if got := KindOf(engineFailure(err)); got != c.want {
+			t.Fatalf("%s: through the engine %v (%s), want %s", c.name, err, got, c.want)
 		}
 	}
 }

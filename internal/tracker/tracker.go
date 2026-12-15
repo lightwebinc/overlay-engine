@@ -71,10 +71,11 @@ type rootEntry struct {
 
 var _ chaintracker.ChainTracker = (*Bridge)(nil)
 
-// NewBridge reads the header API at base (an origin such as
-// http://127.0.0.1:9178). A tip is reused for a second and a root that
-// verified for thirty seconds, as on the TypeScript host; a root the store
-// did not know is never cached, because it may be known a moment later.
+// NewBridge reads the header source at base (an origin such as
+// http://127.0.0.1:8090). A tip is reused for a second and a root that
+// verified for thirty seconds when it is at least NearTip below the last tip
+// read; a root the source did not know is never cached, because it may be
+// known a moment later.
 func NewBridge(base string) *Bridge {
 	h := &http.Client{Timeout: 10 * time.Second}
 	return &Bridge{
@@ -123,11 +124,15 @@ func (b *Bridge) IsValidRootForHeight(ctx context.Context, root *chainhash.Hash,
 			return false, err
 		}
 	}
+	// A root within NearTip of the last tip read (or before any) is not kept:
+	// a competing block may replace it, and a kept answer would outlive that.
 	b.mu.Lock()
-	if len(b.roots) >= b.maxRoots {
-		b.roots = map[uint32]rootEntry{}
+	if b.tip != 0 && uint64(height)+NearTip <= uint64(b.tip) {
+		if len(b.roots) >= b.maxRoots {
+			b.roots = map[uint32]rootEntry{}
+		}
+		b.roots[height] = rootEntry{root: *root, at: time.Now()}
 	}
-	b.roots[height] = rootEntry{root: *root, at: time.Now()}
 	b.mu.Unlock()
 	return true, nil
 }
