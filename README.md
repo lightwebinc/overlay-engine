@@ -75,7 +75,7 @@ OVERLAY_CHAIN_TRACKER_URL=http://127.0.0.1:9178 \
 
 | Part | What |
 | --- | --- |
-| a header source | `OVERLAY_CHAIN_TRACKER_URL`: an origin that answers `GET /v1/tip` (`{"height"}`) and `GET /v1/root/<height>` (`{"merkleRoot"}`, 404 for a height it does not hold). overlay-bridge's header API serves both from headers it received and checked itself |
+| a header source | `OVERLAY_CHAIN_TRACKER_URL`: an origin that answers `GET /v1/tip` (`{"height"}`) and `GET /v1/root/<height>` (`{"merkleRoot"}`, 404 for a height it does not hold). The host's header daemon ([bheaderd](https://github.com/lightwebinc/bheader), `http://127.0.0.1:8090`) and overlay-bridge's header API serve both from headers they checked themselves ([configuration](docs/configuration.md#the-header-source)) |
 | a delivery path | overlay-bridge in front: it hands each delivered object to `POST /submit`, and publishes client submissions once for every host. Without one, the engine holds only what clients submit to it directly |
 | modules | `OVERLAY_MODULES` (default `anytx`, the reference module, which admits every output). Every carried topic is managed by exactly one mounted module |
 | peers | `OVERLAY_GASP_PEERS`, optional: other hosts carrying the same topics, to repair from |

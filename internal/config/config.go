@@ -88,7 +88,8 @@ type Config struct {
 	AnytxKeep       time.Duration
 	AnytxPruneEvery time.Duration
 
-	// ChainTrackerURL is the overlay-bridge header API origin.
+	// ChainTrackerURL is the native header source's origin: the host's
+	// header daemon (bheaderd) or overlay-bridge's header API.
 	ChainTrackerURL string
 	// Network selects pkg/spv's activation heights and names the storage scope.
 	Network     spv.Network
@@ -274,7 +275,7 @@ func load(get func(string) string) (*Config, error) {
 	if err == nil {
 		u, perr := url.Parse(c.ChainTrackerURL)
 		if perr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			err = errf("OVERLAY_CHAIN_TRACKER_URL %q is not an http(s) origin of an overlay-bridge header API", c.ChainTrackerURL)
+			err = errf("OVERLAY_CHAIN_TRACKER_URL %q is not an http(s) origin of a native header source (bheaderd, or an overlay-bridge header API)", c.ChainTrackerURL)
 		}
 	}
 	errs = append(errs, err)

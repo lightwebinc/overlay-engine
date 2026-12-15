@@ -37,7 +37,7 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_ANYTX_KEEP_TOPICS` | `tm_lab_*` | Globs naming the topics the anytx retention prunes; only topics anytx manages ([storage.md](storage.md), "Retention of anytx topics"). |
 | `OVERLAY_ANYTX_KEEP_HOURS` | `24` | How long such a topic keeps a row after its admission (0 to 87600); 0 turns the retention off. Catch-up never pulls a peer's output older than that on those topics. |
 | `OVERLAY_ANYTX_PRUNE_INTERVAL_SECONDS` | `3600` | Retention pass interval (60 to 86400), the first pass one interval after start. |
-| `OVERLAY_CHAIN_TRACKER_URL` | required | The header source: an origin that answers `GET /v1/tip` (`{"height"}`) and `GET /v1/root/<height>` (`{"merkleRoot"}`, 404 for a height it does not hold). overlay-bridge's header API serves both, for example `http://127.0.0.1:9178`. |
+| `OVERLAY_CHAIN_TRACKER_URL` | required | The header source: an origin that answers `GET /v1/tip` (`{"height"}`) and `GET /v1/root/<height>` (`{"merkleRoot"}`, 404 for a height it does not hold). The host's header daemon ([bheaderd](https://github.com/lightwebinc/bheader), for example `http://127.0.0.1:8090`) and overlay-bridge's header API (for example `http://127.0.0.1:9178`) serve both. Every module that has no header source of its own (`<MODULE>_HEADERS_URL`) checks proofs against the same one. See [the header source](#the-header-source). |
 | `OVERLAY_CHAIN_NETWORK` | `main` | `main`, `test` or `all` (every script rule active from block 0: a regtest-style chain). |
 | `OVERLAY_GENESIS_HASH` | main/test genesis | Required for `all`. Scopes the store: an index created for another genesis refuses to open. |
 | `OVERLAY_SPV_FINALITY` | `ignore` | `ignore` (committed-record carriers are non-final by design) or `require`. |
@@ -68,6 +68,32 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_CATCHUP_HOLD_FILL_PERCENT` | `50` | Engine queue fill that holds (1 to 100): `overlay_bridge_engine_queue_depth` over `_capacity`, or `_bytes` over `_bytes_capacity` when the bridge has a byte bound, whichever is higher. A shed since the last read holds too. The hold ends after three reads in a row with no shed and the fill under half of this. |
 | `OVERLAY_CATCHUP_HOLD_MAX_SECONDS` | `300` | Longest hold (1 to 86400). Past it catch-up runs under pressure until the pressure ends, so it never starves; keep it under the threshold of your alert on catch-up lag (15 minutes, say). |
 | `OVERLAY_CATCHUP_HOLD_POLL_MS` | `1000` | How often the hold reads the bridge (100 to 60000). An unreadable bridge holds nothing. |
+
+## The header source
+
+`OVERLAY_CHAIN_TRACKER_URL` names one native header source, and the
+engine's SPV verifier, GASP graph validation, the root reconciler and
+retention all read it. On a host that runs a header daemon, name it
+(`http://127.0.0.1:8090`) and leave the modules' `<MODULE>_HEADERS_URL`
+unset (or set them to the same origin): the engine and its modules then
+check against one chain, and a module never sees a block the engine's
+verifier has not.
+
+Another component on the host may take a new block before the header
+source does: overlay-bridge takes headers off its lane as well as from the
+daemon. A proof the source cannot confirm is therefore answered in two
+steps. The source's tip is read fresh; a height above it, or within two
+blocks of it with another root held there, is "not yet", never "invalid":
+`POST /submit` answers 503, `overlay_go_verify_total{result="error",reason="not_yet"}`
+counts it, and the submitter sends again (overlay-bridge retries a 5xx).
+Below that the root is asked once more and its answer stands. A root that
+matches costs one request.
+
+A source that cannot answer (down, or 503 before it has caught up) is a
+tracker error: `POST /submit` answers 503, and `/readyz` 503 from the next
+probe (every ten seconds) until it answers
+again. There is no second source to fall back to: the verdict comes from one
+chain.
 
 ## Reload
 

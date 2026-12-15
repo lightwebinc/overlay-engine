@@ -107,6 +107,27 @@ func TestTrackerDownIsUnavailable(t *testing.T) {
 	}
 }
 
+// A proof for a block the header source has not taken yet (the bridge's lane
+// brought it first) is no verdict now, answered 503 so the submitter sends
+// again, and passes once the source holds the block.
+func TestProofAboveTheSourceTipIsNotYet(t *testing.T) {
+	f := testutil.NewFixture(t, 7)
+	hdr := testutil.NewHeaders(testutil.SourceHeight-1, nil)
+	t.Cleanup(hdr.Close)
+	p, m := newPipeline(t, f)
+	p.Tracker = tracker.NewBridge(hdr.URL)
+	if _, err := p.Submit(t.Context(), testutil.BEEF(t, f.Spend(t, 0)), []string{"tm_a"}); KindOf(err) != KindUnavailable {
+		t.Fatalf("a block the source has not taken must not read as invalid: %v", err)
+	}
+	if got := promtest.ToFloat64(m.Verify.WithLabelValues("error", "not_yet")); got != 1 {
+		t.Fatalf("error/not_yet %v", got)
+	}
+	hdr.Set(testutil.SourceHeight, f.Root(), testutil.SourceHeight)
+	if _, err := p.Submit(t.Context(), testutil.BEEF(t, f.Spend(t, 0)), []string{"tm_a"}); KindOf(err) != KindMalformed { // unknown-topic: SPV passed
+		t.Fatalf("once the source holds the block: %v", err)
+	}
+}
+
 func TestFeeFloor(t *testing.T) {
 	f := testutil.NewFixture(t, 6)
 	p, _ := newPipeline(t, f)
