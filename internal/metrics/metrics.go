@@ -148,6 +148,14 @@ type Metrics struct {
 	ReplayGaps      *prometheus.GaugeVec
 	ReplayRound     prometheus.Histogram
 	ReplayTopics    prometheus.Gauge
+	// A catch-up round as a whole (internal/catchup round.go): its GASP
+	// part and its replay part, the requests it asked its peers, those in
+	// flight now, and the peers it set aside.
+	CatchupRound         *prometheus.HistogramVec
+	CatchupRoundRequests *prometheus.HistogramVec
+	CatchupRequests      *prometheus.CounterVec
+	CatchupInFlight      prometheus.Gauge
+	CatchupSetAside      *prometheus.CounterVec
 
 	// Catch-up hold (internal/catchup gate.go): catch-up's admissions wait
 	// while this host's bridge sheds or its engine queue fills.
@@ -189,6 +197,10 @@ var (
 	GASPRoutes        = []string{"sync", "node"}
 	GASPServedResults = []string{"ok", "malformed", "unknown-topic", "replay-only", "not-found", "forbidden", "limited", "error"}
 )
+
+// CatchupRequestResults are the result label values of
+// overlay_go_catchup_requests_total.
+var CatchupRequestResults = []string{"ok", "failed", "set-aside"}
 
 // Replay results: the result label values of overlay_go_replay_rounds_total,
 // overlay_go_replay_objects_total and overlay_go_replay_questions_total.
@@ -317,12 +329,22 @@ func New(topics []string) *Metrics {
 		Help: "Time of one topic's replay from one peer in a round, every question and submission included.", Buckets: prometheus.ExponentialBuckets(0.001, 4, 12)})
 	m.ReplayTopics = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "replay_topics",
 		Help: "Carried topics GASP never carries whose module repairs them by ordered replay; 0 with replay off (OVERLAY_REPLAY) or no peers."})
+	m.CatchupRound = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: Namespace, Name: "catchup_round_seconds",
+		Help: "Time of one catch-up round's part, by kind: gasp (every GASP pull of every topic from every peer) and replay (every replay walk). A round that was stopped, or that went on from where a reload left the one before, is not observed.", Buckets: prometheus.ExponentialBuckets(0.001, 4, 12)}, []string{"kind"})
+	m.CatchupRoundRequests = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: Namespace, Name: "catchup_round_requests",
+		Help: "Requests one catch-up round's part asked its peers, by kind (gasp: lists and nodes; replay: lookup questions). Observed with catchup_round_seconds.", Buckets: prometheus.ExponentialBuckets(1, 4, 12)}, []string{"kind"})
+	m.CatchupRequests = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_requests_total",
+		Help: "Requests a catch-up round asked a peer, by peer and result: ok (the peer answered below 500 and the answer was read), failed (no answer: refused, reset, timed out, an answer that stalled or broke; or a 5xx) and set-aside (not sent, or ended while in flight: the peer was set aside for the rest of the round)."}, []string{"peer", "result"})
+	m.CatchupInFlight = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "catchup_requests_in_flight",
+		Help: "Catch-up requests whose answer is awaited or being read now: at most OVERLAY_GASP_ROUND_PER_PEER to one peer and OVERLAY_GASP_ROUND_BUDGET in all."})
+	m.CatchupSetAside = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_peers_set_aside_total",
+		Help: "Times a peer was set aside for the rest of a catch-up round after OVERLAY_GASP_PEER_FAILURES requests to it in a row got no answer (or as many topics a 5xx, with no good answer in the round): its requests in flight are ended, its remaining topics wait for the next round, which asks it again."}, []string{"peer"})
 	m.CatchupHoldState = prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Name: "catchup_hold_state",
 		Help: "The catch-up hold: 0 open, 1 holding (this host's bridge shed since its last read or its engine queue is at least OVERLAY_CATCHUP_HOLD_FILL full: GASP and replay admissions wait so they do not compete with live ones for the topic lock), 2 open under pressure (a hold reached OVERLAY_CATCHUP_HOLD_MAX_SECONDS; open until the pressure ends). 0 when the hold is off or the bridge is unreadable."})
 	m.CatchupHeld = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_held_total",
 		Help: "Catch-up admissions that waited for the hold before going to the pipeline, by kind (gasp, replay)."}, []string{"kind"})
 	m.CatchupHeldSeconds = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_held_seconds_total",
-		Help: "Seconds catch-up admissions waited for the hold, by kind (gasp, replay). One admission waits at a time, so its rate is the share of time catch-up stood aside."}, []string{"kind"})
+		Help: "Seconds catch-up admissions waited for the hold, by kind (gasp, replay). One admission for each topic being caught up may wait at once, so its rate can pass 1."}, []string{"kind"})
 	m.CatchupHoldMaxed = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_hold_maxed_total",
 		Help: "Holds that reached OVERLAY_CATCHUP_HOLD_MAX_SECONDS: catch-up then ran under pressure, so it never starves. Rising means the bridge is overloaded for longer than the bound."})
 	m.CatchupHoldSignalErrors = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "catchup_hold_signal_errors_total",
@@ -339,6 +361,7 @@ func New(topics []string) *Metrics {
 		m.GCRuns, m.GCRemoved, m.GCBytes,
 		m.GASPSyncs, m.GASPObjects, m.GASPNodes, m.GASPServed, m.GASPSync, m.GASPPeers,
 		m.ReplayRounds, m.ReplayObjects, m.ReplayQuestions, m.ReplayGaps, m.ReplayRound, m.ReplayTopics,
+		m.CatchupRound, m.CatchupRoundRequests, m.CatchupRequests, m.CatchupInFlight, m.CatchupSetAside,
 		m.CatchupHoldState, m.CatchupHeld, m.CatchupHeldSeconds, m.CatchupHoldMaxed, m.CatchupHoldSignalErrors, m.CatchupBridgeFill} {
 		f(c)
 	}
@@ -462,6 +485,10 @@ func (m *Metrics) PresetModules(modules []string) {
 func (m *Metrics) PresetGASP(peers, topics []string) {
 	m.GASPPeers.Set(float64(len(peers)))
 	for _, p := range peers {
+		m.CatchupSetAside.WithLabelValues(p)
+		for _, r := range CatchupRequestResults {
+			m.CatchupRequests.WithLabelValues(p, r)
+		}
 		m.GASPNodes.WithLabelValues(p)
 		for _, r := range GASPSyncResults {
 			m.GASPSyncs.WithLabelValues(p, r)

@@ -68,7 +68,7 @@ the counters):
 | `overlay_go_reconcile_heights_total` | `result` = ok, unknown, error | `ReconcileMerkleRoot` calls (unknown: the header store lacks that height) |
 | `overlay_go_reconcile_tip_height` | | Highest tip reconciled |
 | `overlay_go_ready` | | 1 while storage and the chain tracker answer |
-| `overlay_go_reloads_total` | `result` | reloads of the topic settings ([configuration.md](configuration.md#reload)): `ok`, `unchanged`, `rolled_back` (the next layer did not build; the previous settings serve), `error` (the settings did not load) |
+| `overlay_go_reloads_total` | `result` | reloads of the topic settings ([configuration.md](configuration.md#reload)): `ok`, `unchanged` (nothing to do: the host and its catch-up round run on), `rolled_back` (the next layer did not build; the previous settings serve), `error` (the settings did not load) |
 | `overlay_go_reload_held_seconds` | | how long the last reload that changed something held admissions |
 | `overlay_go_build_info` | `version`, `engine`, `engine_version`, `go_sdk`, `bridge_spv`, `sig_verifier` | Always 1; `sig_verifier` is `OVERLAY_SIG_VERIFIER` (decred or sdk) |
 
@@ -157,6 +157,20 @@ at zero from start.
 | `overlay_go_gasp_served_total` | `route` = sync, node; `result` = ok, malformed, unknown-topic, replay-only, not-found, forbidden, limited, error | The peer routes answered: `forbidden` a caller outside `OVERLAY_GASP_ALLOW`, `limited` its request budget spent |
 | `overlay_go_gasp_peers` | | Peers configured; 0 is no catch-up |
 
+### Catch-up rounds
+
+[catch-up.md](catch-up.md), "A round". A round is every topic from every
+peer: its GASP pulls, then its replay walks. The per-peer series exist at
+zero from start.
+
+| Series | Labels | Meaning |
+| --- | --- | --- |
+| `overlay_go_catchup_round_seconds` | `kind` = gasp, replay | Histogram: one round's part, every pull (gasp) or every walk (replay) of every topic from every peer. Against `OVERLAY_GASP_INTERVAL_SECONDS` it says whether rounds keep up; a round that was stopped, or that went on from where a reload left the one before, is not observed |
+| `overlay_go_catchup_round_requests` | `kind` = gasp, replay | Histogram: the requests that part asked its peers (lists and nodes; replay questions) |
+| `overlay_go_catchup_requests_total` | `peer`, `result` = ok, failed, set-aside | Requests a round asked a peer: `ok` the peer answered and the answer was read (whatever it answered below 500), `failed` no answer (refused, reset, timed out, an answer that stalled or broke) or a 5xx, `set-aside` not sent, or ended while in flight, because the peer was set aside for the rest of the round |
+| `overlay_go_catchup_requests_in_flight` | | Requests whose answer is awaited or being read now: at most `OVERLAY_GASP_ROUND_PER_PEER` to one peer and `OVERLAY_GASP_ROUND_BUDGET` in all |
+| `overlay_go_catchup_peers_set_aside_total` | `peer` | Times the peer was set aside for the rest of a round after `OVERLAY_GASP_PEER_FAILURES` requests in a row got no answer (or as many topics a 5xx, with no good answer in the round). Rising steadily: the peer is down or unreachable from this host |
+
 ### Catch-up hold
 
 [catch-up.md](catch-up.md), "The hold". Present from start; they stay 0
@@ -166,7 +180,7 @@ with no `OVERLAY_GASP_SHED_URL` or with `OVERLAY_CATCHUP_HOLD=false`.
 | --- | --- | --- |
 | `overlay_go_catchup_hold_state` | | 0 open; 1 holding (the bridge shed since its last read, or its engine queue is at least `OVERLAY_CATCHUP_HOLD_FILL_PERCENT` full); 2 open under pressure (a hold reached `OVERLAY_CATCHUP_HOLD_MAX_SECONDS`) |
 | `overlay_go_catchup_held_total` | `kind` = gasp, replay | Catch-up admissions that waited for the hold |
-| `overlay_go_catchup_held_seconds_total` | `kind` = gasp, replay | Seconds they waited; one waits at a time, so its rate is the share of time catch-up stood aside |
+| `overlay_go_catchup_held_seconds_total` | `kind` = gasp, replay | Seconds they waited. One admission for each topic being caught up may wait at once, so its rate can pass 1; above 0 it says catch-up stood aside |
 | `overlay_go_catchup_hold_maxed_total` | | Holds that reached the maximum: the bridge stayed overloaded past the bound and catch-up ran anyway |
 | `overlay_go_catchup_hold_signal_errors_total` | | Failed reads of the bridge's `/metrics`; the hold fails open |
 | `overlay_go_catchup_bridge_queue_fill` | | The bridge's engine queue fill at the last read, 0 to 1 |

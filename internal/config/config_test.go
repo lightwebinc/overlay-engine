@@ -152,6 +152,9 @@ func TestGASP(t *testing.T) {
 	if len(c.GASPPeers) != 0 || c.GASPInterval != time.Minute || c.GASPConcurrency != 4 || c.GASPServePerSec != 2000 || c.GASPShedURL != "" {
 		t.Fatalf("defaults: %+v", c)
 	}
+	if c.GASPRoundPerPeer != 8 || c.GASPRoundBudget != 32 || c.GASPPeerFailures != 2 {
+		t.Fatalf("round defaults: %+v", c)
+	}
 	if !c.Replay || c.ReplayQuestions != 256 || c.ReplayObjects != 256 || c.ReplayRoundQuestions != 1024 {
 		t.Fatalf("replay defaults: %+v", c)
 	}
@@ -220,6 +223,10 @@ func TestGASP(t *testing.T) {
 		"peer unresolvable":  {"OVERLAY_GASP_PEERS": "http://nowhere.example:8280"},
 		"interval too short": {"OVERLAY_GASP_INTERVAL_SECONDS": "1"},
 		"no concurrency":     {"OVERLAY_GASP_CONCURRENCY": "0"},
+		"nothing per peer":   {"OVERLAY_GASP_ROUND_PER_PEER": "0"},
+		"too many per peer":  {"OVERLAY_GASP_ROUND_PER_PEER": "65"},
+		"no round budget":    {"OVERLAY_GASP_ROUND_BUDGET": "0"},
+		"no peer failures":   {"OVERLAY_GASP_PEER_FAILURES": "0"},
 		"bad allow":          {"OVERLAY_GASP_ALLOW": "host-3"},
 		"bad shed url":       {"OVERLAY_GASP_SHED_URL": "127.0.0.1:9179"},
 		"no serve rate":      {"OVERLAY_GASP_SERVE_PER_SEC": "0"},

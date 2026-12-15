@@ -150,13 +150,22 @@ func TestGASPCatchUp(t *testing.T) {
 	if tally.Pulls != 2 || tally.Results["ok"] != 2 || tally.Objects["admitted"] != 5 || tally.Missing != 6 {
 		t.Fatalf("round: %+v", tally)
 	}
-	// s1, c and k (tm_a) and the chain with its two unproven ancestors
-	// (tm_b), plus the source, proven, which s1, c and the chain spend: once
-	// per pull from the cache, twice when s1's and c's graphs ask for it at
-	// the same moment. 8 or 9 nodes. k's parent s0 and, on tm_b, c itself
-	// are b's own by then, read from its blobs.
-	if tally.Nodes < 8 || tally.Nodes > 9 {
-		t.Fatalf("nodes fetched: %d, want 8 or 9 (held ancestors are not fetched)", tally.Nodes)
+	// Nodes, by pull. A pull keeps the proven nodes it fetched (the source,
+	// which s1, c and the chain all spend), but graphs fetched at the same
+	// moment each ask for one before either has kept it.
+	//   tm_a: s1, c and k, and the source once, or twice when s1's and c's
+	//         graphs ask together: 4 or 5. k's parent s0 is b's own, read
+	//         from its blobs.
+	//   tm_b: the chain with its two unproven ancestors and the source: 4,
+	//         when tm_a's pull admitted c first, so that c is b's own.
+	// The two topics are pulled at once, so tm_b's pull may reach c before
+	// tm_a's has admitted it. It then fetches c (one node more), and c's
+	// graph and the chain's may ask for the source together (one more): 4 to
+	// 6. Every one of them is a transaction b did not hold when it was
+	// asked for: 8 to 11 nodes in all (8 or 9 when the pulls ran one after
+	// the other).
+	if tally.Nodes < 8 || tally.Nodes > 11 {
+		t.Fatalf("nodes fetched: %d, want 8 to 11 (held ancestors are not fetched)", tally.Nodes)
 	}
 	nodes := fmt.Sprint(tally.Nodes)
 	for _, topic := range topics {

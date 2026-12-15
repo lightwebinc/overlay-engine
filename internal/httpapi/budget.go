@@ -162,11 +162,16 @@ func (b *SubmitBudget) evict(now time.Time) {
 
 // client is the caller's tracked state, created (full) when new. A client
 // already tracked by its own key keeps it; a new one is tracked by its
-// range once the map is filling.
+// range once the map is filling, and for as long as the range's record is
+// kept: were it given a record of its own as soon as the map had room
+// again, a range would get a fresh burst each time the map's fill crossed
+// the mark.
 func (b *SubmitBudget) client(own, wide netip.Prefix, now time.Time) *submitClient {
-	if e := b.clients[own]; e != nil {
-		b.seen.MoveToFront(e)
-		return e.Value.(*submitClient)
+	for _, k := range []netip.Prefix{own, wide} {
+		if e := b.clients[k]; e != nil {
+			b.seen.MoveToFront(e)
+			return e.Value.(*submitClient)
+		}
 	}
 	key := own
 	fill := b.max * 8 / 10
@@ -175,10 +180,6 @@ func (b *SubmitBudget) client(own, wide netip.Prefix, now time.Time) *submitClie
 	}
 	if len(b.clients) >= fill {
 		key = wide
-		if e := b.clients[key]; e != nil {
-			b.seen.MoveToFront(e)
-			return e.Value.(*submitClient)
-		}
 	}
 	if len(b.clients) >= b.max {
 		b.evict(now)
@@ -216,7 +217,9 @@ func (r *Reserved) Used(n int64) {
 // A body of undeclared length (contentLength below zero) is charged the
 // largest body there is, MaxBody, before it is read, so requests in flight
 // can never hold more unread bytes than the client's budget; the caller
-// gives back the rest through the Reserved once the body is read.
+// gives back the rest through the Reserved once the body is read. The byte
+// burst is at least MaxBody, so one such upload at a time always passes.
+// One that cannot reserve is told to wait a second, whatever is short.
 func (b *SubmitBudget) Take(remoteAddr string, contentLength int64) (*Reserved, string, time.Duration) {
 	if b == nil {
 		return nil, "", 0
@@ -242,6 +245,13 @@ func (b *SubmitBudget) Take(remoteAddr string, contentLength int64) (*Reserved, 
 		need = MaxBody
 	}
 	if b.byteRate > 0 && c.bytes < need {
+		if contentLength < 0 {
+			// The largest body could not be reserved. What is short is
+			// mostly held by the client's uploads in flight, which give
+			// back what they do not use when they end, so the time to
+			// refill it all is far too long an answer: ask again shortly.
+			return nil, BudgetBytes, time.Second
+		}
 		return nil, BudgetBytes, seconds((need - c.bytes) / b.byteRate)
 	}
 	if b.reqRate > 0 {

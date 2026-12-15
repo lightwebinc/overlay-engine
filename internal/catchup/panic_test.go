@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,10 +22,10 @@ import (
 )
 
 // panicStore panics on the first read of every pull.
-type panicStore struct{ calls int }
+type panicStore struct{ calls atomic.Int32 } // two topics are pulled at once
 
 func (p *panicStore) GetLastInteraction(context.Context, string, string) (float64, error) {
-	p.calls++
+	p.calls.Add(1)
 	panic("boom")
 }
 func (*panicStore) UpdateLastInteraction(context.Context, string, string, float64) error { return nil }
@@ -46,8 +47,8 @@ func TestPullPanicDoesNotEndTheRound(t *testing.T) {
 		Store: st, Client: NewClient(time.Second), Metrics: m, Log: log,
 		Guard: &safe.Guard{Log: log, Panics: m.Panics}})
 	tally := s.Round(context.Background())
-	if st.calls != 2 || tally.Pulls != 2 || tally.Results["error"] != 2 {
-		t.Fatalf("calls %d, tally %+v", st.calls, tally)
+	if st.calls.Load() != 2 || tally.Pulls != 2 || tally.Results["error"] != 2 {
+		t.Fatalf("calls %d, tally %+v", st.calls.Load(), tally)
 	}
 	if got := testutil.ToFloat64(m.Panics.WithLabelValues(safe.Host, "gasp")); got != 2 {
 		t.Fatalf("counted %v", got)

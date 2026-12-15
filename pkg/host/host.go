@@ -171,7 +171,8 @@ func run(version string, log *slog.Logger) error {
 	log.Info("root reconciliation from the header lane", "depth", cfg.ReconcileDepth, "every", cfg.ReconcileEvery)
 	if len(cfg.GASPPeers) > 0 {
 		log.Info("GASP catch-up: pulling from peers", "peers", cfg.GASPPeers, "every", cfg.GASPInterval,
-			"concurrency", cfg.GASPConcurrency, "shed_watch", cfg.GASPShedURL)
+			"concurrency", cfg.GASPConcurrency, "per_peer", cfg.GASPRoundPerPeer, "budget", cfg.GASPRoundBudget,
+			"peer_failures", cfg.GASPPeerFailures, "shed_watch", cfg.GASPShedURL)
 	} else {
 		log.Info("GASP catch-up off: no OVERLAY_GASP_PEERS (the peer routes are still served to OVERLAY_GASP_ALLOW)")
 	}
