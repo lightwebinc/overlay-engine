@@ -73,10 +73,10 @@ github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/lightwebinc/bbox v0.10.1 h1:1d3X6pOeawT8U6zALuTTwa0Kgq+aaHqFHNEKrTA+rAU=
 github.com/lightwebinc/bbox v0.10.1/go.mod h1:sFEO0yTi+QAVe4mSxfPs7msKYntx/2J3SWENykzMru4=
-github.com/lightwebinc/bcommon v0.51.1 h1:cz7Ug537DH5Bwi8s5wN2t8c2CMNQC+iVpejiKyAOcwM=
-github.com/lightwebinc/bcommon v0.51.1/go.mod h1:6FgGYih3aJpxOu5liHtDfz2hdJ4SgsQAiYHU4dZM4aU=
-github.com/lightwebinc/bdns v0.15.1 h1:hHSjYcJ00HG1U7rgelT2AgiVsQE+uNJpxOQk+cGfatg=
-github.com/lightwebinc/bdns v0.15.1/go.mod h1:vWUYTDB7ju1OMEDbiM5dYACqYqw0dzjNuE39okfCMxg=
+github.com/lightwebinc/bcommon v0.52.2 h1:oGt85DeEXLdLTWpvArZHMHhoCeR+bsOM6quEp1mpoZw=
+github.com/lightwebinc/bcommon v0.52.2/go.mod h1:6FgGYih3aJpxOu5liHtDfz2hdJ4SgsQAiYHU4dZM4aU=
+github.com/lightwebinc/bdns v0.16.3 h1:TC+MepxueCdPT6qBJALdmNd5fBAMExPKUUN2zSp8fGc=
+github.com/lightwebinc/bdns v0.16.3/go.mod h1:5MYFr5iEZpvjDFUMjhylm6FQul+HBYnLZ20MttaqaA0=
 github.com/lightwebinc/bfinger v0.13.1 h1:LlwlX+j4Bb0Ut1Y3HspNhvi6pRsazrKqmD7+Ylr5lpk=
 github.com/lightwebinc/bfinger v0.13.1/go.mod h1:XCQyGronYT2cXeoufzWFe2FQCnPYApIWfkvgYMAAfCs=
 github.com/lightwebinc/blogs v0.9.1 h1:VecGH8OI6ipSURlbNWCVJopuO8L1iZYPK0/FNDXqyNU=
