@@ -13,8 +13,8 @@ require (
 	github.com/bsv-blockchain/go-sdk v1.7.12
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.10.1
-	github.com/lightwebinc/bcommon v0.51.1
-	github.com/lightwebinc/bdns v0.15.1
+	github.com/lightwebinc/bcommon v0.52.2
+	github.com/lightwebinc/bdns v0.16.3
 	github.com/lightwebinc/bfinger v0.13.1
 	github.com/lightwebinc/blogs v0.9.1
 	github.com/lightwebinc/borg v0.13.0
