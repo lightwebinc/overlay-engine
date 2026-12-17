@@ -9,14 +9,14 @@
 #   ENGINE      the overlay-engine binary (default ./overlay-engine)
 #   TOOLS       where bdns and devchain are, or are installed to when
 #               missing (default: $QS_DIR/bin)
-#   BDNS_VERSION  the bdns release the tools come from (default v0.13.1)
+#   BDNS_VERSION  the bdns release the tools come from (default v0.15.1)
 #   QS_DIR      the working directory (default: a new temporary one, removed
 #               at exit; a directory you name is kept)
 #   CHAIN_PORT, ENGINE_PORT   default 8480, 8280
 set -euo pipefail
 
 ENGINE=${ENGINE:-$PWD/overlay-engine}
-BDNS_VERSION=${BDNS_VERSION:-v0.13.1}
+BDNS_VERSION=${BDNS_VERSION:-v0.15.1}
 CHAIN_PORT=${CHAIN_PORT:-8480}
 ENGINE_PORT=${ENGINE_PORT:-8280}
 keep=1
@@ -87,6 +87,7 @@ OVERLAY_CHAIN_NETWORK=all
 OVERLAY_GENESIS_HASH=0000000000000000000000000000000000000000000000000000000000000000
 OVERLAY_TOPICS_DYNAMIC_FILE=$QS_DIR/store/topics.json
 OVERLAY_TOPICS_DYNAMIC_KEYS=OVERLAY_TOPICS,BDNS_ZONES
+BDNS_NETWORK=regtest
 ENV
 mkdir -p store
 env $(cat engine.env) "$ENGINE" >engine.log 2>&1 &

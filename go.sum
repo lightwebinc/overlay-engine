@@ -73,10 +73,10 @@ github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/lightwebinc/bbox v0.10.1 h1:1d3X6pOeawT8U6zALuTTwa0Kgq+aaHqFHNEKrTA+rAU=
 github.com/lightwebinc/bbox v0.10.1/go.mod h1:sFEO0yTi+QAVe4mSxfPs7msKYntx/2J3SWENykzMru4=
-github.com/lightwebinc/bcommon v0.51.0 h1:yphwF4LXykfN+EcLG+T4gCWANRbKlEmI3WcG4Inq5b0=
-github.com/lightwebinc/bcommon v0.51.0/go.mod h1:6FgGYih3aJpxOu5liHtDfz2hdJ4SgsQAiYHU4dZM4aU=
-github.com/lightwebinc/bdns v0.13.1 h1:Y47mEhDEBLBeVOgKRETQLTZdhBUMvR01XDQbcn1AB58=
-github.com/lightwebinc/bdns v0.13.1/go.mod h1:9LIhYeTKJOwZNTRKUWdSBXu/f3yFzA56Rsz7ext/VKY=
+github.com/lightwebinc/bcommon v0.51.1 h1:cz7Ug537DH5Bwi8s5wN2t8c2CMNQC+iVpejiKyAOcwM=
+github.com/lightwebinc/bcommon v0.51.1/go.mod h1:6FgGYih3aJpxOu5liHtDfz2hdJ4SgsQAiYHU4dZM4aU=
+github.com/lightwebinc/bdns v0.15.1 h1:hHSjYcJ00HG1U7rgelT2AgiVsQE+uNJpxOQk+cGfatg=
+github.com/lightwebinc/bdns v0.15.1/go.mod h1:vWUYTDB7ju1OMEDbiM5dYACqYqw0dzjNuE39okfCMxg=
 github.com/lightwebinc/bfinger v0.13.1 h1:LlwlX+j4Bb0Ut1Y3HspNhvi6pRsazrKqmD7+Ylr5lpk=
 github.com/lightwebinc/bfinger v0.13.1/go.mod h1:XCQyGronYT2cXeoufzWFe2FQCnPYApIWfkvgYMAAfCs=
 github.com/lightwebinc/blogs v0.9.1 h1:VecGH8OI6ipSURlbNWCVJopuO8L1iZYPK0/FNDXqyNU=
@@ -93,6 +93,8 @@ github.com/lightwebinc/overlay-bridge v0.19.2 h1:OTpOPB1e4E8G3SkJTSmcqra0HEPIpJR
 github.com/lightwebinc/overlay-bridge v0.19.2/go.mod h1:tsxyAbO/kgbbO7RtQw4cEN/sxyMohHaRNLS6+IRvum4=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
+github.com/miekg/dns v1.1.74 h1:L8cDl5Wp6b/17P0GWzWj1kikjJZ1iGhoqSwcxpM1Vok=
+github.com/miekg/dns v1.1.74/go.mod h1:ZUqmJcMPWPy+rZbk6jrZnjjQKlVG6rWqurbnm1tD50w=
 github.com/minio/minlz v1.0.1-0.20250507153514-87eb42fe8882 h1:0lgqHvJWHLGW5TuObJrfyEi6+ASTKDBWikGvPqy9Yiw=
 github.com/minio/minlz v1.0.1-0.20250507153514-87eb42fe8882/go.mod h1:qT0aEB35q79LLornSzeDH75LBf3aH1MV+jB5w9Wasec=
 github.com/mrz1836/go-whatsonchain v1.4.0 h1:dUIQB8F8gwim8fUjdjdq6eSJ/ii0XAFVG32KEEyIUMc=

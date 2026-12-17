@@ -38,7 +38,7 @@ store, and objects arrive through the bridge from the delivery fabric
 ```sh
 make build                                   # ./overlay-engine
 mkdir -p /tmp/engine-quickstart/bin && export GOBIN=/tmp/engine-quickstart/bin
-go install github.com/lightwebinc/bdns/cmd/bdns@v0.13.1 github.com/lightwebinc/bdns/cmd/devchain@v0.13.1
+go install github.com/lightwebinc/bdns/cmd/bdns@v0.15.1 github.com/lightwebinc/bdns/cmd/devchain@v0.15.1
 export PATH=$PWD:$GOBIN:$PATH
 cd /tmp/engine-quickstart
 ```
@@ -61,6 +61,7 @@ OVERLAY_CHAIN_NETWORK=all
 OVERLAY_GENESIS_HASH=0000000000000000000000000000000000000000000000000000000000000000
 OVERLAY_TOPICS_DYNAMIC_FILE=$PWD/store/topics.json
 OVERLAY_TOPICS_DYNAMIC_KEYS=OVERLAY_TOPICS,BDNS_ZONES
+BDNS_NETWORK=regtest
 ENV
 mkdir -p store
 env $(cat engine.env) overlay-engine &
@@ -76,6 +77,7 @@ curl -s http://127.0.0.1:8280/listTopicManagers
 | `OVERLAY_CHAIN_TRACKER_URL` | The header source: `GET /v1/tip` and `GET /v1/root/<height>` |
 | `OVERLAY_CHAIN_NETWORK=all`, `OVERLAY_GENESIS_HASH` | A regtest-style chain: every script rule from block 0. The hash scopes the store; any 64 hex characters name a private chain |
 | `OVERLAY_TOPICS_DYNAMIC_*` | Lets a local application ask for topics, here bdns zones, without a restart |
+| `BDNS_NETWORK=regtest` | The activation heights bdns runs an unmined token's scripts under: a low-height chain takes regtest's, or a signed origin state is refused `script` under mainnet's |
 
 ## 2. A home, and its funding
 
