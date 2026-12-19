@@ -25,7 +25,7 @@ cleanup() {
   docker volume rm "$volume" >/dev/null 2>&1 || true
   if [ -n "$chain" ]; then kill "$chain" 2>/dev/null || true; fi
   wait 2>/dev/null || true
-  rm -r "$work"
+  rm -r "$work" || true
 }
 trap cleanup EXIT
 
@@ -50,8 +50,11 @@ for _ in $(seq 1 100); do
   kill -0 "$chain" 2>/dev/null || { cat "$work/devchain.log" >&2; fail "devchain stopped"; }
   sleep 0.1
 done
+curl -sf -o /dev/null "http://127.0.0.1:$CHAIN_PORT/v1/tip" || { cat "$work/devchain.log" >&2; fail "devchain did not answer in 10 s"; }
 
-say "the image: $(docker run --rm "$IMAGE" version)"
+v=$(docker run --rm "$IMAGE" version)
+say "the image: $v"
+case $v in *"${WANT_VERSION:-check}"*) ;; *) fail "the image reports version '$v', not ${WANT_VERSION:-check}" ;; esac
 [ "$(docker run --rm --entrypoint id "$IMAGE" -u)" = 65532 ] || fail "the image does not run as uid 65532"
 
 # Every module the binary carries, with the least each needs to mount

@@ -32,7 +32,7 @@ image:                 ## the container image (Dockerfile), loaded as $(IMAGE)
 	docker buildx build --load --build-arg VERSION=$(VERSION) -t $(IMAGE) .
 
 image-check: image     ## the image started on a stand-in chain, every module mounted, readyz checked
-	IMAGE=$(IMAGE) scripts/image-check.sh
+	IMAGE=$(IMAGE) WANT_VERSION=$(VERSION) scripts/image-check.sh
 
 verify: fmt-check vet tidy-check race licences   ## what CI runs
 

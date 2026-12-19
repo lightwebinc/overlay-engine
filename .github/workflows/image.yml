@@ -87,6 +87,28 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
+      # Only a release of main publishes: a tag on a commit main does not
+      # contain (an unmerged branch, a commit that skipped CI) is refused, and
+      # so is a tag moved by force onto another commit, which would publish
+      # over an image already released under that version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on main and was not moved
+        env:
+          FORCED: ${{ github.event.forced }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$FORCED" = true ]; then
+            echo "::error::the tag was moved by force: an existing version is never published again"
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$SHA" FETCH_HEAD; then
+            echo "::error::$SHA is not on main: only a release of main publishes"
+            exit 1
+          fi
       - id: tag
         env:
           REF: ${{ github.ref_name }}

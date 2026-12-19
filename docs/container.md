@@ -23,7 +23,7 @@ below.
 | Set by the image | `OVERLAY_STORE_INDEX=pebble:///var/lib/overlay-engine/index`, `OVERLAY_STORE_BLOBS=file:///var/lib/overlay-engine/blobs` |
 | Required from you | `OVERLAY_TOPICS`, `OVERLAY_CHAIN_TRACKER_URL`, `OVERLAY_MODULES` (default `anytx`) and each mounted module's settings ([configuration.md](configuration.md), [modules.md](modules.md)) |
 | State directories | Put each module's `<MODULE>_STATE_DIR` under the volume, `/var/lib/overlay-engine/<module>`, and `OVERLAY_TOPICS_DYNAMIC_FILE` too |
-| Healthcheck | `wget` of `http://127.0.0.1:${OVERLAY_PORT}/readyz` every 10 s: healthy once the store and the header source answer |
+| Healthcheck | `wget` of `http://127.0.0.1:${OVERLAY_PORT}/readyz` every 10 s: healthy once the store and the header source answer. It reads `OVERLAY_PORT` from the container environment and asks loopback: set the port there (not only in `OVERLAY_ENV_FILE`), and keep `OVERLAY_LISTEN` on all addresses or loopback, or the container shows unhealthy |
 | Licenses | `/usr/share/doc/overlay-engine/` (LICENSE, NOTICE, LICENSE-THIRD-PARTY) |
 
 The runtime is Alpine, not distroless: a compose healthcheck needs a shell
