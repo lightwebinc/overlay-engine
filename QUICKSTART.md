@@ -170,7 +170,7 @@ cd / && rm -r /tmp/engine-quickstart
 
 | Here | In a deployment |
 | --- | --- |
-| `devchain` as the header source | overlay-bridge's header API (`OVERLAY_CHAIN_TRACKER_URL=http://127.0.0.1:9178`), fed by the block-header lane |
+| `devchain` as the header source | the host's header daemon, [bheaderd](https://github.com/lightwebinc/bheader), one per host (`OVERLAY_CHAIN_TRACKER_URL=http://127.0.0.1:8090`), following several header sources, the block-header lane among them ([docs/configuration.md](docs/configuration.md#the-header-source)) |
 | the client submits to the engine | objects arrive through overlay-bridge from the delivery fabric; clients publish through the bridge's facade |
 | `OVERLAY_CHAIN_NETWORK=all` | `main` or `test` |
 | one host | several hosts carrying the same topics, each repaired from its peers by catch-up ([docs/catch-up.md](docs/catch-up.md)) |
