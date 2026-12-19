@@ -83,8 +83,8 @@ github.com/lightwebinc/bfinger v0.13.1 h1:LlwlX+j4Bb0Ut1Y3HspNhvi6pRsazrKqmD7+Yl
 github.com/lightwebinc/bfinger v0.13.1/go.mod h1:XCQyGronYT2cXeoufzWFe2FQCnPYApIWfkvgYMAAfCs=
 github.com/lightwebinc/blogs v0.9.1 h1:VecGH8OI6ipSURlbNWCVJopuO8L1iZYPK0/FNDXqyNU=
 github.com/lightwebinc/blogs v0.9.1/go.mod h1:sqCbHDq68py4uD1rha6VhBB7TmYXPRTNYT20EtKeDj0=
-github.com/lightwebinc/borg v0.14.4 h1:awqWho0+niRbATjwmJRBCxZ9Leng+SRtbeUoaUkSPPM=
-github.com/lightwebinc/borg v0.14.4/go.mod h1:wFAGWvSDKw/Qv+ESD+92rvIAEp2wtqJOSkqp72t89Rg=
+github.com/lightwebinc/borg v0.15.0 h1:Oat6Cv3mpIYZjrzpuAynvMvvvF9Pl+bF0d5VSq9cFrY=
+github.com/lightwebinc/borg v0.15.0/go.mod h1:wFAGWvSDKw/Qv+ESD+92rvIAEp2wtqJOSkqp72t89Rg=
 github.com/lightwebinc/bsecret v0.12.1 h1:GVKmCoAQwHQfPzNvZ9017mw1kXKjIqptPaCzXmRUXB8=
 github.com/lightwebinc/bsecret v0.12.1/go.mod h1:+ZX5iFmpBTn8zgrlr3Le1DxrjzAUMhTyuegbLyhmDMg=
 github.com/lightwebinc/bstore v0.48.2 h1:EMYMLOGQxVR43um3hDW6Mo98XBkwB1715ej6XLB0e+w=
