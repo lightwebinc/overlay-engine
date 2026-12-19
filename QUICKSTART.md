@@ -38,7 +38,7 @@ store, and objects arrive through the bridge from the delivery fabric
 ```sh
 make build                                   # ./overlay-engine
 mkdir -p /tmp/engine-quickstart/bin && export GOBIN=/tmp/engine-quickstart/bin
-go install github.com/lightwebinc/bdns/cmd/bdns@v0.15.1 github.com/lightwebinc/bdns/cmd/devchain@v0.15.1
+go install github.com/lightwebinc/bdns/cmd/bdns@v0.17.0 github.com/lightwebinc/bdns/cmd/devchain@v0.17.0
 export PATH=$PWD:$GOBIN:$PATH
 cd /tmp/engine-quickstart
 ```
