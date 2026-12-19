@@ -435,7 +435,9 @@ func TestSubmitConcurrentChunked(t *testing.T) {
 	b, _ := budget(SubmitBudgetConfig{BytesPerSec: 64 << 20}) // burst 128 MiB: two bodies in flight
 	var inFlight, most atomic.Int32
 	release := make(chan struct{})
+	entered := make(chan struct{}, 6)
 	sub := submitFunc(func() {
+		entered <- struct{}{}
 		n := inFlight.Add(1)
 		for {
 			old := most.Load()
@@ -470,6 +472,16 @@ func TestSubmitConcurrentChunked(t *testing.T) {
 	for range 4 {
 		if code := <-codes; code != http.StatusTooManyRequests {
 			t.Fatalf("an upload past the budget answered %d", code)
+		}
+	}
+	// Both admitted bodies are in Submit before either is released: the
+	// refusals can come back while the second admitted body is still being
+	// read, so the release waits on the entries, not on the refusals.
+	for range 2 {
+		select {
+		case <-entered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("two admitted uploads did not both reach Submit")
 		}
 	}
 	close(release)
