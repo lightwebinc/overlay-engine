@@ -86,6 +86,38 @@ type Background struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+
+	// The failed mark of the module this life belongs to. Work started
+	// while the module is being built can panic before Build returns: the
+	// mark is held here until Build publishes it (live), so the clear that
+	// a successful build makes cannot erase a panic that came first.
+	markMu  sync.Mutex
+	failed  bool
+	live    bool
+	retired bool
+}
+
+// fail records that a background function ended in a panic and, once the
+// module is live, marks it failed.
+func (b *Background) fail(g *safe.Guard, name string) {
+	b.markMu.Lock()
+	defer b.markMu.Unlock()
+	b.failed = true
+	if b.live {
+		g.SetFailed(name, true)
+	}
+}
+
+// publish makes the module live and sets its mark from its own background
+// work: failed if any of it already panicked, cleared otherwise.
+func (b *Background) publish(g *safe.Guard, name string) {
+	b.markMu.Lock()
+	defer b.markMu.Unlock()
+	if b.retired {
+		return
+	}
+	b.live = true
+	g.SetFailed(name, b.failed)
 }
 
 // NewBackground starts a background life.
@@ -173,23 +205,27 @@ func (h Host) Env() func(string) string {
 func (h Host) Go(fn func(ctx context.Context)) {
 	b := h.Background
 	if b == nil {
-		go h.background(context.Background(), fn)
+		go h.background(context.Background(), nil, fn)
 		return
 	}
 	b.wg.Add(1)
 	go func() {
 		defer b.wg.Done()
-		h.background(b.ctx, fn)
+		h.background(b.ctx, b, fn)
 	}()
 }
 
-func (h Host) background(ctx context.Context, fn func(ctx context.Context)) {
+func (h Host) background(ctx context.Context, b *Background, fn func(ctx context.Context)) {
 	name := h.name
 	if name == "" {
 		name = "unnamed"
 	}
 	if h.Guard.Do(name, "background", func() { fn(ctx) }) != nil {
-		h.Guard.SetFailed(name, true)
+		if b == nil {
+			h.Guard.SetFailed(name, true)
+			return
+		}
+		b.fail(h.Guard, name)
 	}
 }
 
@@ -199,6 +235,12 @@ func (b *Background) Stop(wait time.Duration) bool {
 	if b == nil {
 		return true
 	}
+	// A stopped life no longer speaks for its module: work that ignores
+	// the cancel and panics later must not mark the instance built after it.
+	b.markMu.Lock()
+	b.live = false
+	b.retired = true
+	b.markMu.Unlock()
 	b.cancel()
 	done := make(chan struct{})
 	go func() {
@@ -412,7 +454,7 @@ func Build(name string, h Host) (*Instance, error) {
 		return nil, fmt.Errorf("module %q: %w", name, err)
 	}
 	inst.Module = mod
-	h.Guard.SetFailed(name, false)
+	inst.BG.publish(h.Guard, name)
 	return inst, nil
 }
 

@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -86,6 +87,38 @@ func TestBackgroundPanicMarksTheModule(t *testing.T) {
 	}
 	if got := testutil.ToFloat64(m.ModuleFailed.WithLabelValues("guard-test-bg")); got != 0 {
 		t.Fatalf("failed = %v after a rebuild", got)
+	}
+}
+
+// Background work that panics before its module's build returns still
+// leaves the module marked failed: the clear a successful build makes
+// covers only the life before it, not a panic of the new one.
+func TestBackgroundPanicDuringBuild(t *testing.T) {
+	g, m := testGuard()
+	Register("guard-test-early", func(h Host) (Module, error) {
+		h.Go(func(context.Context) { panic("boom") })
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			h.Background.markMu.Lock()
+			failed := h.Background.failed
+			h.Background.markMu.Unlock()
+			if failed {
+				return Module{}, nil
+			}
+			if time.Now().After(deadline) {
+				return Module{}, errors.New("the background panic was not recorded")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	})
+	g.SetFailed("guard-test-early", false)
+	inst, err := Build("guard-test-early", Host{Guard: g})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.BG.Stop(5 * time.Second)
+	if got := testutil.ToFloat64(m.ModuleFailed.WithLabelValues("guard-test-early")); got != 1 {
+		t.Fatalf("failed = %v after a panic during the build", got)
 	}
 }
 
