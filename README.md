@@ -54,11 +54,31 @@ $ make build              # ./overlay-engine (static)
 $ make verify             # gofmt, vet, go.mod tidy, tests under -race, third-party licenses
 $ make integration        # the whole host end to end, file-backed store, no other service
 $ make quickstart-check   # QUICKSTART.md, run end to end and checked
+$ make image-check        # the container image, started and checked
 ```
 
-Go 1.27.4 or later. Linux is the tested platform. There is no container
-image and a release carries no binaries: build from source. Tags before
-v0.24.0 need a module that is not public: build v0.24.0 or later.
+Go 1.27.4 or later. Linux is the tested platform. A release carries no
+binaries: build from source, or run the container image (below). Tags
+before v0.24.0 need a module that is not public: build v0.24.0 or later.
+
+## Container image
+
+`ghcr.io/lightwebinc/overlay-engine:<version>`, published from each
+version tag for linux/amd64 and linux/arm64: the host with every module
+above compiled in, borg version 2 among them. It runs as uid 65532, keeps
+its state on the volume `/var/lib/overlay-engine`, serves port 8280 and
+declares a healthcheck on `/readyz`.
+
+```sh
+docker run -d -p 8280:8280 -v engine:/var/lib/overlay-engine \
+  -e OVERLAY_MODULES=borg -e OVERLAY_TOPICS=tm_borg_example_qzxkvbmwtr \
+  -e BORG_HALLS=example_qzxkvbmwtr -e BORG_STATE_DIR=/var/lib/overlay-engine/borg \
+  -e OVERLAY_CHAIN_TRACKER_URL=http://headers.example.com:8090 \
+  ghcr.io/lightwebinc/overlay-engine:<version>
+```
+
+The contract, a compose example and the check CI runs (`make image-check`):
+[docs/container.md](docs/container.md).
 
 ## Run it
 
@@ -88,6 +108,7 @@ OVERLAY_CHAIN_TRACKER_URL=http://127.0.0.1:9178 \
 | If you want to | Read |
 | --- | --- |
 | Try it on one machine | [QUICKSTART.md](QUICKSTART.md) |
+| Run it in a container or a compose project | [docs/container.md](docs/container.md) |
 | Configure it: every variable, ports, the HTTP routes and their answers, reload, topics on demand | [docs/configuration.md](docs/configuration.md) |
 | Write a module and mount it | [docs/modules.md](docs/modules.md), `modules/example` |
 | Operate the store: durability, retention, backup and restore, gc, the CLI | [docs/storage.md](docs/storage.md) |
