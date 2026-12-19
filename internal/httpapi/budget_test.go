@@ -450,6 +450,11 @@ func TestSubmitConcurrentChunked(t *testing.T) {
 	})
 	srv, m := budgetServer(b, sub)
 	defer srv.Close()
+	// On a failure below, the held uploads are let go before srv.Close
+	// waits for them.
+	var releaseOnce sync.Once
+	letGo := func() { releaseOnce.Do(func() { close(release) }) }
+	defer letGo()
 	chunked := func() int {
 		pr, pw := io.Pipe()
 		go func() { _, _ = pw.Write(make([]byte, 4096)); _ = pw.Close() }()
@@ -484,7 +489,7 @@ func TestSubmitConcurrentChunked(t *testing.T) {
 			t.Fatal("two admitted uploads did not both reach Submit")
 		}
 	}
-	close(release)
+	letGo()
 	for range 2 {
 		if code := <-codes; code != http.StatusOK {
 			t.Fatalf("an upload within the budget answered %d", code)

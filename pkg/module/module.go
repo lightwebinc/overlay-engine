@@ -91,9 +91,10 @@ type Background struct {
 	// while the module is being built can panic before Build returns: the
 	// mark is held here until Build publishes it (live), so the clear that
 	// a successful build makes cannot erase a panic that came first.
-	markMu sync.Mutex
-	failed bool
-	live   bool
+	markMu  sync.Mutex
+	failed  bool
+	live    bool
+	retired bool
 }
 
 // fail records that a background function ended in a panic and, once the
@@ -112,6 +113,9 @@ func (b *Background) fail(g *safe.Guard, name string) {
 func (b *Background) publish(g *safe.Guard, name string) {
 	b.markMu.Lock()
 	defer b.markMu.Unlock()
+	if b.retired {
+		return
+	}
 	b.live = true
 	g.SetFailed(name, b.failed)
 }
@@ -231,6 +235,12 @@ func (b *Background) Stop(wait time.Duration) bool {
 	if b == nil {
 		return true
 	}
+	// A stopped life no longer speaks for its module: work that ignores
+	// the cancel and panics later must not mark the instance built after it.
+	b.markMu.Lock()
+	b.live = false
+	b.retired = true
+	b.markMu.Unlock()
 	b.cancel()
 	done := make(chan struct{})
 	go func() {
