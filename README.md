@@ -89,7 +89,7 @@ variables ([docs/configuration.md](docs/configuration.md)).
 OVERLAY_TOPICS=tm_example_a,tm_example_b \
 OVERLAY_STORE_INDEX=pebble:///var/lib/overlay-engine/index \
 OVERLAY_STORE_BLOBS=file:///var/lib/overlay-engine/blobs \
-OVERLAY_CHAIN_TRACKER_URL=http://127.0.0.1:9178 \
+OVERLAY_CHAIN_TRACKER_URL=http://127.0.0.1:8090 \
 ./overlay-engine
 ```
 
