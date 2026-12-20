@@ -181,6 +181,13 @@ yours come from your application.
   and counts it `pending`, and catch-up asks again. bcommon's
   `module.Refused` is both, by its `NotYet` field.
 - Any other error a manager returns is answered 500, a fault of the host.
+- A manager that reads another topic while it decides (through
+  `Host.Storage`, an index of its own, or a lookup) gets an answer that
+  depends on arrival order, on concurrency (admissions to two topics run at
+  once: each topic has its own lock) and on catch-up order, so two hosts
+  can hold different sets of the same objects. Decide on what the object
+  itself carries, or at read time. Measured by `internal/a13seam` (build
+  tag `a13seam`; the run command is in its package comment).
 - A panic in a manager or a lookup service is recovered and handled as an
   error it returned ([metrics.md](metrics.md), "Panics"). Neither is
   transactional. The engine inserts a topic's admitted outputs and marks
