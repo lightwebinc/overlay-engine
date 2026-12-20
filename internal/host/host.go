@@ -106,9 +106,19 @@ func NewFrom(ctx context.Context, cfg *config.Config, getenv func(string) string
 	if err != nil {
 		return nil, err
 	}
+	// The start: the modules' restore builds their state from the rows; a
+	// torn blob it meets is left out and repaired once it is done, before
+	// the engine serves (pkg/store torn.go).
+	st.BeginStartup()
 	h, err := build(cfg, getenv, m, trk, st, log)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
+	}
+	if n, err := st.EndStartup(context.Background()); err != nil {
+		h.Retire(10 * time.Second)
+		return nil, errors.Join(fmt.Errorf("%w: %w", ErrAssert, err), st.Close())
+	} else if n > 0 {
+		log.Warn("torn blobs repaired at start", "blobs", n)
 	}
 	h.version = version
 	return h, nil

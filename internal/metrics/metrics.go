@@ -107,9 +107,9 @@ type Metrics struct {
 	StoreOps      *prometheus.HistogramVec
 	StoreWALSyncs prometheus.Counter
 	StoreWALSync  prometheus.Histogram
-	// StoreBlobTorn counts the torn blobs (empty or unparseable) the store
-	// set aside and whose rows it removed (pkg/store torn.go).
-	StoreBlobTorn       prometheus.Counter
+	// StoreBlobTorn counts torn blobs (pkg/store torn.go) by reason and
+	// result (repaired, or skipped by a read).
+	StoreBlobTorn       *prometheus.CounterVec
 	RetentionRuns       *prometheus.CounterVec
 	RetentionRun        prometheus.Histogram
 	RetentionUnlinked   prometheus.Counter
@@ -272,8 +272,8 @@ func New(topics []string) *Metrics {
 		Help: "Write-ahead log syncs (one per timer tick that followed a write, or one per batch when the timer is 0)."})
 	m.StoreWALSync = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "store_wal_sync_seconds",
 		Help: "Time of one write-ahead log sync.", Buckets: stageBuckets})
-	m.StoreBlobTorn = prometheus.NewCounter(prometheus.CounterOpts{Namespace: Namespace, Name: "store_blob_torn_total",
-		Help: "Torn blobs (empty, or not the BEEF of their transaction: a power loss with OVERLAY_STORE_BLOB_FSYNC off) set aside, their unspent rows removed so catch-up admits the object again."})
+	m.StoreBlobTorn = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_blob_torn_total",
+		Help: "Torn blobs (not the BEEF of their transaction), by reason (empty, zeros, short: a power loss with OVERLAY_STORE_BLOB_FSYNC off; unparseable: never repaired; absent: store check -repair) and result (repaired at start or by store check -repair; skipped: a read that met one and served nothing of it)."}, []string{"reason", "result"})
 	m.RetentionRuns = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_retention_runs_total",
 		Help: "Retention passes, by result (ok, error)."}, []string{"result"})
 	m.RetentionRun = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "store_retention_run_seconds",
@@ -388,6 +388,11 @@ func New(topics []string) *Metrics {
 		m.PruneRuns.WithLabelValues(r)
 		for _, mode := range []string{"dry-run", "delete"} {
 			m.GCRuns.WithLabelValues(mode, r)
+		}
+	}
+	for _, reason := range []string{"empty", "zeros", "short", "unparseable"} {
+		for _, result := range []string{"repaired", "skipped"} {
+			m.StoreBlobTorn.WithLabelValues(reason, result)
 		}
 	}
 	for _, c := range GCClasses {

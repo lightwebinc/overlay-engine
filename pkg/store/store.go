@@ -15,7 +15,7 @@
 //
 // Write order: the BEEF blob is written BEFORE the index rows, so a process
 // crash never leaves an output without its bytes; a power loss with the blob
-// fsync off can (a torn blob, torn.go), and a read repairs it. Durability is
+// fsync off can (a torn blob, torn.go), and the next start repairs it. Durability is
 // a policy: the WAL
 // is synced on a timer (bounded loss, recovered from the plane by re-delivery
 // and GASP), or on every batch when the timer is 0.

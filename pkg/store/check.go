@@ -16,9 +16,10 @@ type CheckReport struct {
 	// absent: an output without its bytes. An inconsistency the write
 	// order is designed to prevent.
 	MissingBlobs []chainhash.Hash
-	// TornBlobs are transactions whose blob file is there but empty or not
-	// their BEEF (torn.go): a power loss with the blob fsync off. Never
-	// served; repaired on the read that meets one, or by RepairBlobs.
+	// TornBlobs are transactions whose blob file is there but is not their
+	// BEEF (torn.go). Never served; the clearly torn ones (empty, zeros,
+	// short: a power loss with the blob fsync off) are repaired at a start
+	// or by RepairBlobs, the others never.
 	TornBlobs []Torn
 	// OrphanRows are output rows whose transaction row is absent.
 	OrphanRows []string
@@ -28,10 +29,13 @@ type CheckReport struct {
 	Unreferenced []chainhash.Hash
 }
 
-// Torn is one torn blob and why it is.
+// Torn is one torn blob: why (a torn reason), the parse error, and
+// whether a repair takes it.
 type Torn struct {
-	Txid chainhash.Hash
-	Why  string
+	Txid       chainhash.Hash
+	Reason     string
+	Why        string
+	Repairable bool
 }
 
 // OK is true when nothing is missing or torn (unreferenced blobs do not
@@ -45,11 +49,14 @@ func (r CheckReport) String() string {
 		r.Transactions, r.Outputs, r.Blobs, len(r.MissingBlobs), len(r.TornBlobs), len(r.OrphanRows), len(r.Unreferenced))
 }
 
-// Repairable are the transactions RepairBlobs takes: torn, then missing.
+// Repairable are the transactions RepairBlobs takes: clearly torn, then
+// missing.
 func (r CheckReport) Repairable() []chainhash.Hash {
 	out := make([]chainhash.Hash, 0, len(r.TornBlobs)+len(r.MissingBlobs))
 	for _, t := range r.TornBlobs {
-		out = append(out, t.Txid)
+		if t.Repairable {
+			out = append(out, t.Txid)
+		}
 	}
 	return append(out, r.MissingBlobs...)
 }
@@ -75,7 +82,8 @@ func (s *Store) Check(ctx context.Context) (CheckReport, error) {
 			return nil
 		}
 		if _, err := parseBlob(raw, m.Txid); err != nil {
-			rep.TornBlobs = append(rep.TornBlobs, Torn{Txid: m.Txid, Why: err.Error()})
+			reason, ok := s.tornReason(ctx, m.Txid, raw)
+			rep.TornBlobs = append(rep.TornBlobs, Torn{Txid: m.Txid, Reason: reason, Why: err.Error(), Repairable: ok})
 		}
 		return nil
 	}); err != nil {

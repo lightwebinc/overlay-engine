@@ -27,9 +27,16 @@ type Store struct {
 	indexURL, blobsURL string
 	m                  *storeMetrics
 	log                *slog.Logger
-	lastScore          atomic.Uint64
-	tip                atomic.Uint32
-	once               sync.Once
+	// The torn blobs (torn.go): startup is on from BeginStartup to
+	// EndStartup, startRows counts the rows read with BEEF meanwhile,
+	// pulls holds the mark each GASP pull that started over began with.
+	startup   atomic.Bool
+	startRows atomic.Int64
+	tb        tornState
+	pulls     sync.Map
+	lastScore atomic.Uint64
+	tip       atomic.Uint32
+	once      sync.Once
 	// lk orders the writers against checkpoints and the deleters
 	// (locks.go); ckpt makes checkpoints one at a time and maint the
 	// maintenance passes (retention, prune, gc).
@@ -253,9 +260,11 @@ func refHashes(in []chainhash.Hash) []*chainhash.Hash {
 	return out
 }
 
-// output converts a row to the engine's shape, loading the BEEF when asked;
-// nil, nil when the row's blob is torn (torn.go: the row is skipped).
-func (s *Store) output(ctx context.Context, r *Record, includeBEEF bool) (*engine.Output, error) {
+// output converts a row to the engine's shape, loading the BEEF when asked.
+// A torn blob (torn.go) is never served: with skipTorn (a list read) the
+// answer is nil, nil and the row is left out; otherwise (a point read) the
+// row comes without BEEF, as for an absent blob.
+func (s *Store) output(ctx context.Context, r *Record, includeBEEF, skipTorn bool) (*engine.Output, error) {
 	o := &engine.Output{
 		Outpoint: r.Outpoint, Topic: r.Topic, Spent: r.Spent,
 		OutputsConsumed: refOutpoints(r.OutputsConsumed), ConsumedBy: refOutpoints(r.ConsumedBy),
@@ -265,19 +274,21 @@ func (s *Store) output(ctx context.Context, r *Record, includeBEEF bool) (*engin
 	}
 	if includeBEEF {
 		beef, err := s.beef(ctx, r.Outpoint.Txid)
-		if errors.Is(err, errTorn) {
+		switch {
+		case errors.Is(err, errTorn) && skipTorn:
 			return nil, nil
-		}
-		if err != nil {
+		case errors.Is(err, errTorn):
+		case err != nil:
 			return nil, err
+		default:
+			o.Beef = beef
 		}
-		o.Beef = beef
 	}
 	return o, nil
 }
 
 // beef loads and parses a transaction's blob; nil when it is not held. A
-// torn blob (torn.go) is repaired and answered as errTorn, never as BEEF.
+// torn blob (torn.go) is recorded and answered as errTorn, never as BEEF.
 func (s *Store) beef(ctx context.Context, txid chainhash.Hash) (*transaction.Beef, error) {
 	t0 := time.Now()
 	raw, err := s.Blobs.Get(ctx, txid)
@@ -290,7 +301,8 @@ func (s *Store) beef(ctx context.Context, txid chainhash.Hash) (*transaction.Bee
 	}
 	beef, err := parseBlob(raw, txid)
 	if err != nil {
-		s.torn(ctx, txid, err)
+		reason, repairable := s.tornReason(ctx, txid, raw)
+		s.tornRead(txid, reason, repairable, err)
 		return nil, err
 	}
 	return beef, nil
@@ -326,7 +338,7 @@ func (s *Store) FindOutput(ctx context.Context, outpoint *transaction.Outpoint, 
 		if spent != nil && r.Spent != *spent {
 			continue
 		}
-		return s.output(ctx, r, includeBEEF)
+		return s.output(ctx, r, includeBEEF, false)
 	}
 	return nil, nil
 }
@@ -360,14 +372,16 @@ func (s *Store) FindOutputsForTransaction(ctx context.Context, txid *chainhash.H
 
 func (s *Store) outputs(ctx context.Context, recs []*Record, includeBEEF bool) ([]*engine.Output, error) {
 	out := make([]*engine.Output, 0, len(recs))
-	// A torn blob's rows are skipped, the ones listed after the read that
-	// met it too (the repair removed them, or will).
+	if includeBEEF && s.startup.Load() {
+		s.startRows.Add(int64(len(recs)))
+	}
+	// A torn blob's rows are left out, every one of them.
 	var torn map[chainhash.Hash]bool
 	for _, r := range recs {
 		if torn[r.Outpoint.Txid] {
 			continue
 		}
-		o, err := s.output(ctx, r, includeBEEF)
+		o, err := s.output(ctx, r, includeBEEF, true)
 		if err != nil {
 			return nil, err
 		}
@@ -500,7 +514,11 @@ func (s *Store) InsertAppliedTransaction(ctx context.Context, tx *overlay.Applie
 	}
 	t0 := time.Now()
 	defer s.timed(ctx, "applied", metrics.StageCommit, t0)
-	return s.lk.writing(func() error { return s.Index.PutApplied(ctx, *tx.Txid, tx.Topic) })
+	if err := s.lk.writing(func() error { return s.Index.PutApplied(ctx, *tx.Txid, tx.Topic) }); err != nil {
+		return err
+	}
+	s.readmitted(*tx.Txid, tx.Topic)
+	return nil
 }
 
 // DoesAppliedTransactionExist reports whether a transaction was applied to a topic.
@@ -512,6 +530,10 @@ func (s *Store) DoesAppliedTransactionExist(ctx context.Context, tx *overlay.App
 	// question that follows under the same lock (memo.go).
 	if applied, ok := memoFrom(ctx).take(*tx.Txid, tx.Topic); ok {
 		return applied, nil
+	}
+	// An object a torn blob's repair lets in again (torn.go).
+	if _, ok := s.Readmit(*tx.Txid, tx.Topic); ok {
+		return false, nil
 	}
 	t0 := time.Now()
 	ok, err := s.Index.HasApplied(ctx, *tx.Txid, tx.Topic)
@@ -551,6 +573,10 @@ func (s *Store) DropTopic(ctx context.Context, topic string) (rows, applied int,
 		}
 		rows++
 	}
+	// A torn blob's mark (torn.go) goes with the topic.
+	if err := s.lk.writing(func() error { return s.Index.SetInteraction(ctx, tornMark, topic, 0) }); err != nil {
+		return rows, 0, err
+	}
 	txids, err := s.Index.Applied(ctx, topic)
 	if err != nil {
 		return rows, 0, err
@@ -570,7 +596,8 @@ func (s *Store) UpdateLastInteraction(ctx context.Context, host, topic string, s
 }
 
 // GetLastInteraction returns when a host was last asked about a topic: the
-// start once after the topic lost rows to a torn blob (torn.go).
+// start once after a torn blob's repair left the topic an object to admit
+// again (torn.go).
 func (s *Store) GetLastInteraction(ctx context.Context, host, topic string) (float64, error) {
 	return s.cursor(ctx, host, topic)
 }

@@ -64,7 +64,7 @@ func storeMain(name, version string, args []string) int {
 	rowless := fs.Bool("rowless", false, "gc: also remove the blobs of transactions no row refers to that an applied record still names")
 	keepHours := fs.Float64("keep-hours", 0, "prune: keep this many hours for this pass instead of OVERLAY_ANYTX_KEEP_HOURS (0: the configured keep)")
 	yes := fs.Bool("yes", false, "drop-topic, restore, check -repair: really do it")
-	repair := fs.Bool("repair", false, "check: repair the torn and missing blobs it finds (their unspent rows and applied records removed so catch-up admits them again, the files set aside); with -yes, engine stopped")
+	repair := fs.Bool("repair", false, "check: repair the clearly torn (empty, zeros, short) and missing blobs it finds (docs/storage.md, \"Power loss and torn blobs\"); with -yes, engine stopped")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: "+name+" store [flags] <stats|get <outpoint>|scan <topic>|check [-repair -yes]|checkpoint <dir|name>|restore <dir> -yes|gc|prune|drop-topic <topic> -yes>")
 		fs.PrintDefaults()
@@ -169,7 +169,7 @@ func storeMain(name, version string, args []string) int {
 		return storeScan(ctx, s, pos[1], *since, uint32(*limit), sp) //nolint:gosec // a CLI flag
 	case "check":
 		if *repair && !*yes {
-			fmt.Fprintln(os.Stderr, "check -repair: -yes is required; the unspent rows and applied records of each torn or missing blob are removed and the files set aside under the blob root's torn/ (engine stopped)")
+			fmt.Fprintln(os.Stderr, "check -repair: -yes is required; the unspent rows of each clearly torn or missing blob are removed (the objects stay out of their topics until levelled) and the files set aside under the blob root's torn/ (engine stopped). A start of the engine repairs clearly torn blobs and admits the objects again, up to its limit")
 			return 2
 		}
 		return storeCheck(ctx, s, *repair)
@@ -450,9 +450,18 @@ func storeGet(ctx context.Context, s *store.Store, raw string, withBeef bool) in
 		}
 		if b == nil {
 			fmt.Println("beef: absent")
-		} else {
-			fmt.Println(hex.EncodeToString(b))
+			return 0
 		}
+		_, reason, repairable, err := s.BlobState(ctx, op.Txid)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "get: blob: %v\n", err)
+			return 1
+		}
+		if reason != "" {
+			fmt.Printf("beef: TORN (%s, %d bytes, repairable %v); never served (docs/storage.md, \"Power loss and torn blobs\")\n", reason, len(b), repairable)
+			return 1
+		}
+		fmt.Println(hex.EncodeToString(b))
 	}
 	return 0
 }
@@ -499,7 +508,11 @@ func storeCheck(ctx context.Context, s *store.Store, repair bool) int {
 		fmt.Printf("missing blob\t%s\n", h.String())
 	}
 	for _, tb := range rep.TornBlobs {
-		fmt.Printf("torn blob\t%s\t%s\n", tb.Txid.String(), tb.Why)
+		action := "repairable"
+		if !tb.Repairable {
+			action = "not repaired (not clearly torn: look at it)"
+		}
+		fmt.Printf("torn blob\t%s\t%s\t%s\t%s\n", tb.Txid.String(), tb.Reason, action, tb.Why)
 	}
 	for _, r := range rep.OrphanRows {
 		fmt.Printf("orphan row\t%s\n", r)
@@ -510,14 +523,15 @@ func storeCheck(ctx context.Context, s *store.Store, repair bool) int {
 	if repair && (len(rep.TornBlobs) > 0 || len(rep.MissingBlobs) > 0) {
 		done, err := s.RepairBlobs(ctx, rep.Repairable(), true)
 		for _, r := range done {
-			fmt.Printf("repaired\t%s\t%s\trows %d\ttopics %s\tset aside %s\n", r.Txid.String(), r.Why, r.Rows, strings.Join(r.Topics, ","), cmp.Or(r.Quarantined, "-"))
+			fmt.Printf("repaired\t%s\t%s\trows %d\ttopics %s\tset aside %s\n", r.Txid.String(), r.Reason, r.Rows,
+				cmp.Or(strings.Join(r.Topics, ","), "-"), cmp.Or(r.Quarantined, "-"))
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "check -repair: %v (after %d)\n", err, len(done))
 			return 1
 		}
-		fmt.Printf("repaired %d; start the engine: catch-up and ordered replay admit them again\n", len(done))
-		if len(rep.OrphanRows) > 0 {
+		fmt.Printf("repaired %d; the topics listed do not admit these objects again until levelled (docs/storage.md, \"Power loss and torn blobs\"); a start of the engine repairs and readmits what this leaves\n", len(done))
+		if len(rep.OrphanRows) > 0 || len(rep.Repairable()) < len(rep.TornBlobs)+len(rep.MissingBlobs) {
 			return 1
 		}
 		return 0

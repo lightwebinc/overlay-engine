@@ -4,8 +4,8 @@ A host misses an object in two ways while the other hosts keep it: the
 bridge sheds a delivery when its engine queue is full (overlay-bridge
 `-engine-queue`; the host misses that object), and a power loss inside the
 store's WAL sync window loses the last admissions (`OVERLAY_STORE_WAL_SYNC_MS`)
-or leaves torn blobs, whose rows the store removes and whose topics' cursors
-it starts over ([storage.md](storage.md), "Power loss and torn blobs").
+or leaves torn blobs, whose rows the next start removes and whose topics'
+cursors it starts over ([storage.md](storage.md), "Power loss and torn blobs").
 Catch-up brings back what this host lacks from its peers, so
 **an object missing here is back within one `OVERLAY_GASP_INTERVAL_SECONDS`**
 (60 s by default; sooner after a shed burst with `OVERLAY_GASP_SHED_URL`,

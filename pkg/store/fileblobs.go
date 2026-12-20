@@ -20,7 +20,7 @@ import (
 // sees a whole blob or none. With fsync on, the file is synced before the
 // rename (about 1.5 ms on a consumer NVMe); off, a process crash loses
 // nothing (the page cache survives) and a power loss can leave a renamed
-// file without its data, a torn blob the store repairs on read (torn.go).
+// file without its data, a torn blob the next start repairs (torn.go).
 type fileBlobs struct {
 	root  string
 	fsync bool

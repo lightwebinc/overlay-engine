@@ -602,7 +602,8 @@ func Merge(insts []*Instance, h Host, m *metrics.Metrics) (*Mounted, error) {
 			if tm == nil {
 				return nil, fmt.Errorf("module %q claims topic %q with no manager", name, topic)
 			}
-			out.TopicManagers[topic] = instrument(topic, &topicAdapter{tm: tm, mod: name, topic: topic, guard: h.Guard}, m, h.Log)
+			rd, _ := h.Storage.(readmitter)
+			out.TopicManagers[topic] = instrument(topic, &topicAdapter{tm: tm, mod: name, topic: topic, guard: h.Guard}, m, h.Log, rd)
 			out.Owner[topic] = name
 			if pc, ok := tm.(Prechecker); ok {
 				out.Prechecks[topic] = pc
@@ -772,26 +773,55 @@ func (mt *Mounted) ApplyChanges(ctx context.Context, h Host) (map[string]int, er
 // restorePage is how many rows one storage read returns during restore.
 const restorePage = 1000
 
+// readmitter is the storage's answer for an object a torn blob's repair
+// lets in again (pkg/store torn.go): the outputs the topic may admit.
+type readmitter interface {
+	Readmit(txid chainhash.Hash, topic string) ([]uint32, bool)
+}
+
 // timedManager times IdentifyAdmissibleOutputs as the admit stage and counts
-// a manager error as a topic failure.
+// a manager error as a topic failure. For an object let in again after a
+// torn blob's repair it cuts the answer to the outputs whose rows the repair
+// removed, so no lookup service is told of an output it saw spent.
 type timedManager struct {
 	engine.TopicManager
 	topic string
 	m     *metrics.Metrics
 	log   *slog.Logger
+	rd    readmitter
 }
 
-func instrument(topic string, tm engine.TopicManager, m *metrics.Metrics, log *slog.Logger) engine.TopicManager {
-	if m == nil {
+func instrument(topic string, tm engine.TopicManager, m *metrics.Metrics, log *slog.Logger, rd readmitter) engine.TopicManager {
+	if m == nil && rd == nil {
 		return tm
 	}
-	return &timedManager{TopicManager: tm, topic: topic, m: m, log: log}
+	return &timedManager{TopicManager: tm, topic: topic, m: m, log: log, rd: rd}
+}
+
+// readmitOnly keeps the outputs of ai a readmission allows.
+func readmitOnly(ai overlay.AdmittanceInstructions, allowed []uint32) overlay.AdmittanceInstructions {
+	keep := make([]uint32, 0, len(ai.OutputsToAdmit))
+	for _, v := range ai.OutputsToAdmit {
+		if slices.Contains(allowed, v) {
+			keep = append(keep, v)
+		}
+	}
+	ai.OutputsToAdmit = keep
+	return ai
 }
 
 func (t *timedManager) IdentifyAdmissibleOutputs(ctx context.Context, beef *transaction.Beef, txid *chainhash.Hash, previousCoins []uint32) (overlay.AdmittanceInstructions, error) {
 	start := time.Now()
 	ai, err := t.TopicManager.IdentifyAdmissibleOutputs(ctx, beef, txid, previousCoins)
 	metrics.StagesFrom(ctx).Add(metrics.StageAdmit, time.Since(start))
+	if err == nil && t.rd != nil && txid != nil {
+		if allowed, ok := t.rd.Readmit(*txid, t.topic); ok {
+			ai = readmitOnly(ai, allowed)
+		}
+	}
+	if t.m == nil {
+		return ai, err
+	}
 	var rf Refusal
 	var df Deferral
 	switch {
