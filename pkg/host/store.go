@@ -2,6 +2,7 @@ package host
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -33,7 +34,7 @@ import (
 //	overlay-engine store stats [-files] [-engine URL]
 //	overlay-engine store get <txid.vout> [-beef]
 //	overlay-engine store scan <topic> [-since N] [-limit N] [-spent|-all]
-//	overlay-engine store check
+//	overlay-engine store check [-repair -yes]                            -repair: engine stopped
 //	overlay-engine store checkpoint <dir> [-no-blobs]                    engine stopped
 //	overlay-engine store checkpoint <name> -engine URL [-no-blobs]       a running engine writes it
 //	overlay-engine store restore <checkpoint dir> -yes                   engine stopped
@@ -62,9 +63,10 @@ func storeMain(name, version string, args []string) int {
 	dryRun := fs.Bool("dry-run", false, "gc, prune: count and report, remove nothing")
 	rowless := fs.Bool("rowless", false, "gc: also remove the blobs of transactions no row refers to that an applied record still names")
 	keepHours := fs.Float64("keep-hours", 0, "prune: keep this many hours for this pass instead of OVERLAY_ANYTX_KEEP_HOURS (0: the configured keep)")
-	yes := fs.Bool("yes", false, "drop-topic, restore: really do it")
+	yes := fs.Bool("yes", false, "drop-topic, restore, check -repair: really do it")
+	repair := fs.Bool("repair", false, "check: repair the clearly torn (empty, zeros, short) and missing blobs it finds (docs/storage.md, \"Power loss and torn blobs\"); with -yes, engine stopped")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: "+name+" store [flags] <stats|get <outpoint>|scan <topic>|check|checkpoint <dir|name>|restore <dir> -yes|gc|prune|drop-topic <topic> -yes>")
+		fmt.Fprintln(os.Stderr, "usage: "+name+" store [flags] <stats|get <outpoint>|scan <topic>|check [-repair -yes]|checkpoint <dir|name>|restore <dir> -yes|gc|prune|drop-topic <topic> -yes>")
 		fs.PrintDefaults()
 	}
 	// Allow flags after the subcommand too.
@@ -166,7 +168,11 @@ func storeMain(name, version string, args []string) int {
 		}
 		return storeScan(ctx, s, pos[1], *since, uint32(*limit), sp) //nolint:gosec // a CLI flag
 	case "check":
-		return storeCheck(ctx, s)
+		if *repair && !*yes {
+			fmt.Fprintln(os.Stderr, "check -repair: -yes is required; the unspent rows of each clearly torn or missing blob are removed, a readmission record written for each topic, and the files set aside under the blob root's torn/ (engine stopped); the next start of the engine lets the objects in again")
+			return 2
+		}
+		return storeCheck(ctx, s, *repair)
 	case "drop-topic":
 		// Hands a topic to another module: every row and applied record of
 		// it goes, so the objects replayed through the engine are decided
@@ -444,9 +450,18 @@ func storeGet(ctx context.Context, s *store.Store, raw string, withBeef bool) in
 		}
 		if b == nil {
 			fmt.Println("beef: absent")
-		} else {
-			fmt.Println(hex.EncodeToString(b))
+			return 0
 		}
+		_, reason, repairable, err := s.BlobState(ctx, op.Txid)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "get: blob: %v\n", err)
+			return 1
+		}
+		if reason != "" {
+			fmt.Printf("beef: TORN (%s, %d bytes, repairable %v); never served (docs/storage.md, \"Power loss and torn blobs\")\n", reason, len(b), repairable)
+			return 1
+		}
+		fmt.Println(hex.EncodeToString(b))
 	}
 	return 0
 }
@@ -482,7 +497,7 @@ func storeScan(ctx context.Context, s *store.Store, topic string, since uint64, 
 	return 0
 }
 
-func storeCheck(ctx context.Context, s *store.Store) int {
+func storeCheck(ctx context.Context, s *store.Store, repair bool) int {
 	rep, err := s.Check(ctx)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "check: %v\n", err)
@@ -492,11 +507,34 @@ func storeCheck(ctx context.Context, s *store.Store) int {
 	for _, h := range rep.MissingBlobs {
 		fmt.Printf("missing blob\t%s\n", h.String())
 	}
+	for _, tb := range rep.TornBlobs {
+		action := "repairable"
+		if !tb.Repairable {
+			action = "not repaired (not clearly torn: look at it)"
+		}
+		fmt.Printf("torn blob\t%s\t%s\t%s\t%s\n", tb.Txid.String(), tb.Reason, action, tb.Why)
+	}
 	for _, r := range rep.OrphanRows {
 		fmt.Printf("orphan row\t%s\n", r)
 	}
 	for _, h := range rep.Unreferenced {
 		fmt.Printf("unreferenced blob\t%s\n", h.String())
+	}
+	if repair && (len(rep.TornBlobs) > 0 || len(rep.MissingBlobs) > 0) {
+		done, err := s.RepairBlobs(ctx, rep.Repairable(), true)
+		for _, r := range done {
+			fmt.Printf("repaired\t%s\t%s\trows %d\ttopics %s\tset aside %s\n", r.Txid.String(), r.Reason, r.Rows,
+				cmp.Or(strings.Join(r.Topics, ","), "-"), cmp.Or(r.Quarantined, "-"))
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "check -repair: %v (after %d)\n", err, len(done))
+			return 1
+		}
+		fmt.Printf("repaired %d; start the engine: catch-up and ordered replay admit them again on the topics listed (docs/storage.md, \"Power loss and torn blobs\")\n", len(done))
+		if len(rep.OrphanRows) > 0 || len(rep.Repairable()) < len(rep.TornBlobs)+len(rep.MissingBlobs) {
+			return 1
+		}
+		return 0
 	}
 	if !rep.OK() {
 		return 1

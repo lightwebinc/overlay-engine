@@ -100,19 +100,33 @@ func NewFrom(ctx context.Context, cfg *config.Config, getenv func(string) string
 	octx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	st, err := store.Open(octx, store.Config{
 		IndexURL: cfg.IndexURL, BlobsURL: cfg.BlobsURL, WALSync: cfg.WALSync, BlobFsync: cfg.BlobFsync,
-		CacheMB: cfg.StoreCacheMB, Network: string(cfg.Network), Genesis: cfg.GenesisHash, Metrics: m,
+		CacheMB: cfg.StoreCacheMB, Network: string(cfg.Network), Genesis: cfg.GenesisHash, Metrics: m, Log: log,
 	})
 	cancel()
 	if err != nil {
 		return nil, err
 	}
+	// The start: the modules' restore builds their state from the rows; a
+	// torn blob it meets is left out and repaired once it is done, before
+	// the engine serves (pkg/store torn.go).
+	st.BeginStartup()
 	h, err := build(cfg, getenv, m, trk, st, log)
 	if err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
+	if n, err := st.EndStartup(context.Background()); err != nil {
+		h.Retire(10 * time.Second)
+		return nil, errors.Join(fmt.Errorf("%w: %w", ErrAssert, err), st.Close())
+	} else if n > 0 {
+		log.Warn("torn blobs repaired at start", "blobs", n)
+	}
 	h.version = version
 	return h, nil
 }
+
+// The store says what a torn blob's repair lets in again (pkg/module
+// refuses a storage that cannot).
+var _ module.Readmitter = (*store.Store)(nil)
 
 func build(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, trk *tracker.Bridge, st *store.Store, log *slog.Logger) (*Host, error) {
 	return buildReusing(cfg, getenv, m, trk, st, log, nil)

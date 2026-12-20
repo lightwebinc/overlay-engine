@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,9 +26,16 @@ type Store struct {
 
 	indexURL, blobsURL string
 	m                  *storeMetrics
-	lastScore          atomic.Uint64
-	tip                atomic.Uint32
-	once               sync.Once
+	log                *slog.Logger
+	// The torn blobs (torn.go): startup is on from BeginStartup to
+	// EndStartup; pulls holds the mark each GASP pull that started over
+	// began with.
+	startup   atomic.Bool
+	tb        tornState
+	pulls     sync.Map
+	lastScore atomic.Uint64
+	tip       atomic.Uint32
+	once      sync.Once
 	// lk orders the writers against checkpoints and the deleters
 	// (locks.go); ckpt makes checkpoints one at a time and maint the
 	// maintenance passes (retention, prune, gc).
@@ -51,7 +59,10 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 		_ = idx.Close()
 		return nil, err
 	}
-	s := &Store{Index: idx, Blobs: blobs, indexURL: cfg.IndexURL, blobsURL: cfg.BlobsURL, m: newStoreMetrics(cfg.Metrics)}
+	s := &Store{Index: idx, Blobs: blobs, indexURL: cfg.IndexURL, blobsURL: cfg.BlobsURL, m: newStoreMetrics(cfg.Metrics), log: cfg.Log}
+	if s.log == nil {
+		s.log = slog.Default()
+	}
 	if cfg.Genesis != "" {
 		meta, err := idx.Meta(ctx)
 		if err != nil {
@@ -78,6 +89,10 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 		return nil, err
 	}
 	s.tip.Store(tip)
+	if err := s.loadReadmits(ctx); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -249,7 +264,10 @@ func refHashes(in []chainhash.Hash) []*chainhash.Hash {
 }
 
 // output converts a row to the engine's shape, loading the BEEF when asked.
-func (s *Store) output(ctx context.Context, r *Record, includeBEEF bool) (*engine.Output, error) {
+// A torn blob (torn.go) is never served: with skipTorn (a list read) the
+// answer is nil, nil and the row is left out; otherwise (a point read) the
+// row comes without BEEF, as for an absent blob.
+func (s *Store) output(ctx context.Context, r *Record, includeBEEF, skipTorn bool) (*engine.Output, error) {
 	o := &engine.Output{
 		Outpoint: r.Outpoint, Topic: r.Topic, Spent: r.Spent,
 		OutputsConsumed: refOutpoints(r.OutputsConsumed), ConsumedBy: refOutpoints(r.ConsumedBy),
@@ -259,15 +277,21 @@ func (s *Store) output(ctx context.Context, r *Record, includeBEEF bool) (*engin
 	}
 	if includeBEEF {
 		beef, err := s.beef(ctx, r.Outpoint.Txid)
-		if err != nil {
+		switch {
+		case errors.Is(err, errTorn) && skipTorn:
+			return nil, nil
+		case errors.Is(err, errTorn):
+		case err != nil:
 			return nil, err
+		default:
+			o.Beef = beef
 		}
-		o.Beef = beef
 	}
 	return o, nil
 }
 
-// beef loads and parses a transaction's blob; nil when it is not held.
+// beef loads and parses a transaction's blob; nil when it is not held. A
+// torn blob (torn.go) is recorded and answered as errTorn, never as BEEF.
 func (s *Store) beef(ctx context.Context, txid chainhash.Hash) (*transaction.Beef, error) {
 	t0 := time.Now()
 	raw, err := s.Blobs.Get(ctx, txid)
@@ -278,9 +302,11 @@ func (s *Store) beef(ctx context.Context, txid chainhash.Hash) (*transaction.Bee
 	if raw == nil {
 		return nil, nil
 	}
-	beef, _, _, err := transaction.ParseBeef(raw)
+	beef, err := parseBlob(raw, txid)
 	if err != nil {
-		return nil, fmt.Errorf("store: blob %s: %w", txid.String(), err)
+		reason, repairable := s.tornReason(ctx, txid, raw)
+		s.tornRead(txid, reason, repairable, err)
+		return nil, err
 	}
 	return beef, nil
 }
@@ -291,6 +317,9 @@ func (s *Store) beef(ctx context.Context, txid chainhash.Hash) (*transaction.Bee
 // so that an ancestor this host already holds is never fetched from a peer.
 func (s *Store) Transaction(ctx context.Context, txid chainhash.Hash) (*transaction.Transaction, error) {
 	beef, err := s.beef(ctx, txid)
+	if errors.Is(err, errTorn) {
+		return nil, nil
+	}
 	if err != nil || beef == nil {
 		return nil, err
 	}
@@ -312,7 +341,7 @@ func (s *Store) FindOutput(ctx context.Context, outpoint *transaction.Outpoint, 
 		if spent != nil && r.Spent != *spent {
 			continue
 		}
-		return s.output(ctx, r, includeBEEF)
+		return s.output(ctx, r, includeBEEF, skipTornFrom(ctx))
 	}
 	return nil, nil
 }
@@ -346,10 +375,25 @@ func (s *Store) FindOutputsForTransaction(ctx context.Context, txid *chainhash.H
 
 func (s *Store) outputs(ctx context.Context, recs []*Record, includeBEEF bool) ([]*engine.Output, error) {
 	out := make([]*engine.Output, 0, len(recs))
+	if includeBEEF {
+		s.metAtStart(recs)
+	}
+	// A torn blob's rows are left out, every one of them.
+	var torn map[chainhash.Hash]bool
 	for _, r := range recs {
-		o, err := s.output(ctx, r, includeBEEF)
+		if torn[r.Outpoint.Txid] {
+			continue
+		}
+		o, err := s.output(ctx, r, includeBEEF, true)
 		if err != nil {
 			return nil, err
+		}
+		if o == nil {
+			if torn == nil {
+				torn = map[chainhash.Hash]bool{}
+			}
+			torn[r.Outpoint.Txid] = true
+			continue
 		}
 		out = append(out, o)
 	}
@@ -370,7 +414,27 @@ func (s *Store) FindUTXOsForTopic(ctx context.Context, topic string, since float
 	if err != nil {
 		return nil, err
 	}
-	return s.outputs(ctx, recs, includeBEEF)
+	out, err := s.outputs(ctx, recs, includeBEEF)
+	if err != nil {
+		return nil, err
+	}
+	// A page short of a torn blob's rows is filled from past it: a short
+	// page is the end of the topic to a caller that pages (a module's
+	// restore).
+	asked := int(limit)
+	for limit > 0 && len(recs) == asked && len(out) < int(limit) {
+		asked = int(limit) - len(out)
+		recs, err = s.Index.Scan(ctx, topic, recs[len(recs)-1].Score+1, uint32(asked), &unspent) //nolint:gosec // below limit
+		if err != nil {
+			return nil, err
+		}
+		more, err := s.outputs(ctx, recs, includeBEEF)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
+	return out, nil
 }
 
 // DeleteOutput deletes an output from a topic.
@@ -453,7 +517,12 @@ func (s *Store) InsertAppliedTransaction(ctx context.Context, tx *overlay.Applie
 	}
 	t0 := time.Now()
 	defer s.timed(ctx, "applied", metrics.StageCommit, t0)
-	return s.lk.writing(func() error { return s.Index.PutApplied(ctx, *tx.Txid, tx.Topic) })
+	return s.lk.writing(func() error {
+		if err := s.Index.PutApplied(ctx, *tx.Txid, tx.Topic); err != nil {
+			return err
+		}
+		return s.readmitted(ctx, *tx.Txid, tx.Topic)
+	})
 }
 
 // DoesAppliedTransactionExist reports whether a transaction was applied to a topic.
@@ -465,6 +534,10 @@ func (s *Store) DoesAppliedTransactionExist(ctx context.Context, tx *overlay.App
 	// question that follows under the same lock (memo.go).
 	if applied, ok := memoFrom(ctx).take(*tx.Txid, tx.Topic); ok {
 		return applied, nil
+	}
+	// An object a torn blob's repair lets in again (torn.go).
+	if _, ok := s.Readmit(*tx.Txid, tx.Topic); ok {
+		return false, nil
 	}
 	t0 := time.Now()
 	ok, err := s.Index.HasApplied(ctx, *tx.Txid, tx.Topic)
@@ -504,6 +577,15 @@ func (s *Store) DropTopic(ctx context.Context, topic string) (rows, applied int,
 		}
 		rows++
 	}
+	// A torn blob's mark and readmissions (torn.go) go with the topic.
+	if err := s.lk.writing(func() error {
+		if err := s.dropReadmits(ctx, topic); err != nil {
+			return err
+		}
+		return s.Index.SetInteraction(ctx, tornMark, topic, 0)
+	}); err != nil {
+		return rows, 0, err
+	}
 	txids, err := s.Index.Applied(ctx, topic)
 	if err != nil {
 		return rows, 0, err
@@ -519,12 +601,14 @@ func (s *Store) DropTopic(ctx context.Context, topic string) (rows, applied int,
 
 // UpdateLastInteraction records when a host was last asked about a topic.
 func (s *Store) UpdateLastInteraction(ctx context.Context, host, topic string, since float64) error {
-	return s.lk.writing(func() error { return s.Index.SetInteraction(ctx, host, topic, since) })
+	return s.lk.writing(func() error { return s.setCursor(ctx, host, topic, since) })
 }
 
-// GetLastInteraction returns when a host was last asked about a topic.
+// GetLastInteraction returns when a host was last asked about a topic: the
+// start once after a torn blob's repair left the topic an object to admit
+// again (torn.go).
 func (s *Store) GetLastInteraction(ctx context.Context, host, topic string) (float64, error) {
-	return s.Index.Interaction(ctx, host, topic)
+	return s.cursor(ctx, host, topic)
 }
 
 // FindOutpointsByMerkleState lists up to limit outpoints of a topic in a Merkle state.

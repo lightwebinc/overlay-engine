@@ -103,10 +103,13 @@ type Metrics struct {
 	Duplicates   *prometheus.CounterVec
 
 	// Storage (pkg/store).
-	StoreInfo           *prometheus.GaugeVec
-	StoreOps            *prometheus.HistogramVec
-	StoreWALSyncs       prometheus.Counter
-	StoreWALSync        prometheus.Histogram
+	StoreInfo     *prometheus.GaugeVec
+	StoreOps      *prometheus.HistogramVec
+	StoreWALSyncs prometheus.Counter
+	StoreWALSync  prometheus.Histogram
+	// StoreBlobTorn counts torn blobs (pkg/store torn.go) by reason and
+	// result (repaired, or skipped by a read).
+	StoreBlobTorn       *prometheus.CounterVec
 	RetentionRuns       *prometheus.CounterVec
 	RetentionRun        prometheus.Histogram
 	RetentionUnlinked   prometheus.Counter
@@ -269,6 +272,8 @@ func New(topics []string) *Metrics {
 		Help: "Write-ahead log syncs (one per timer tick that followed a write, or one per batch when the timer is 0)."})
 	m.StoreWALSync = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "store_wal_sync_seconds",
 		Help: "Time of one write-ahead log sync.", Buckets: stageBuckets})
+	m.StoreBlobTorn = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_blob_torn_total",
+		Help: "Torn blobs (not the BEEF of their transaction), by reason (empty, zeros, short: a power loss with OVERLAY_STORE_BLOB_FSYNC off; unparseable: never repaired; absent: store check -repair) and result (repaired at start or by store check -repair; skipped: a read that met one and served nothing of it)."}, []string{"reason", "result"})
 	m.RetentionRuns = prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: Namespace, Name: "store_retention_runs_total",
 		Help: "Retention passes, by result (ok, error)."}, []string{"result"})
 	m.RetentionRun = prometheus.NewHistogram(prometheus.HistogramOpts{Namespace: Namespace, Name: "store_retention_run_seconds",
@@ -355,7 +360,7 @@ func New(topics []string) *Metrics {
 	for _, c := range []prometheus.Collector{m.Submits, m.TopicSubmits, m.Admissions, m.TopicFailures, m.Lookups, m.Verify, m.BridgeMarker,
 		m.Stage, m.Admission, m.ObjectTransactions, m.ObjectInputs, m.ObjectDepth, m.Ready, m.ReconcileTip,
 		m.Reconciles, m.BuildInfo, m.Duplicates,
-		m.StoreInfo, m.StoreOps, m.StoreWALSyncs, m.StoreWALSync, m.RetentionRuns, m.RetentionRun, m.RetentionUnlinked,
+		m.StoreInfo, m.StoreOps, m.StoreWALSyncs, m.StoreWALSync, m.StoreBlobTorn, m.RetentionRuns, m.RetentionRun, m.RetentionUnlinked,
 		m.RetentionBytes, m.RetentionCandidates, m.Checkpoints, m.CheckpointPause,
 		m.PruneRuns, m.PruneRun, m.PrunedOutputs, m.PrunedApplied, m.PrunedTxs, m.PrunedBlobBytes, m.PruneOldestSecond,
 		m.GCRuns, m.GCRemoved, m.GCBytes,
@@ -383,6 +388,11 @@ func New(topics []string) *Metrics {
 		m.PruneRuns.WithLabelValues(r)
 		for _, mode := range []string{"dry-run", "delete"} {
 			m.GCRuns.WithLabelValues(mode, r)
+		}
+	}
+	for _, reason := range []string{"empty", "zeros", "short", "unparseable"} {
+		for _, result := range []string{"repaired", "skipped"} {
+			m.StoreBlobTorn.WithLabelValues(reason, result)
 		}
 	}
 	for _, c := range GCClasses {

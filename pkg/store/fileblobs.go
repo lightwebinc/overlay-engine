@@ -19,8 +19,8 @@ import (
 // temporary name in the same directory and renamed into place, so a reader
 // sees a whole blob or none. With fsync on, the file is synced before the
 // rename (about 1.5 ms on a consumer NVMe); off, a process crash loses
-// nothing (the page cache survives) and a power loss is bounded by the
-// kernel's writeback window, recovered from the plane.
+// nothing (the page cache survives) and a power loss can leave a renamed
+// file without its data, a torn blob the next start repairs (torn.go).
 type fileBlobs struct {
 	root  string
 	fsync bool
@@ -272,6 +272,29 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return out.Close()
+}
+
+// tornDir holds the blob files set aside as torn (torn.go), outside the
+// two-hex shard directories and under names no walk takes for a blob.
+const tornDir = "torn"
+
+// Quarantine moves txid's file to <root>/torn/<txid>.<unix ns>.torn and
+// answers where; "" when there was no file.
+func (f *fileBlobs) Quarantine(_ context.Context, txid chainhash.Hash) (string, error) {
+	_, path := f.path(txid)
+	dir := filepath.Join(f.root, tornDir)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(dir, fmt.Sprintf("%s.%d.torn", txid.String(), time.Now().UnixNano()))
+	err := os.Rename(path, dst)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return dst, nil
 }
 
 func (f *fileBlobs) Close() error { return nil }

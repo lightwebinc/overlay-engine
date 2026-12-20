@@ -13,8 +13,10 @@
 // advertise overlay-admission-v1, so the engine takes its ordinary path (a
 // duplicate answers empty arrays, exactly as the TypeScript host does).
 //
-// Write order: the BEEF blob is written BEFORE the index rows, so a crash
-// never leaves an output without its bytes. Durability is a policy: the WAL
+// Write order: the BEEF blob is written BEFORE the index rows, so a process
+// crash never leaves an output without its bytes; a power loss with the blob
+// fsync off can (a torn blob, torn.go), and the next start repairs it. Durability is
+// a policy: the WAL
 // is synced on a timer (bounded loss, recovered from the plane by re-delivery
 // and GASP), or on every batch when the timer is 0.
 package store
@@ -23,6 +25,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -158,6 +161,13 @@ type Index interface {
 	// applied records: an operator's tool, never the admission path).
 	Applied(ctx context.Context, topic string) ([]chainhash.Hash, error)
 	SetInteraction(ctx context.Context, host, topic string, since float64) error
+	// PutReadmit records the outputs of txid that topic may admit again
+	// after a torn blob's repair (torn.go), replacing any record;
+	// DeleteReadmit forgets it (absent is no error); Readmits visits every
+	// record.
+	PutReadmit(ctx context.Context, txid chainhash.Hash, topic string, vouts []uint32) error
+	DeleteReadmit(ctx context.Context, txid chainhash.Hash, topic string) error
+	Readmits(ctx context.Context, fn func(txid chainhash.Hash, topic string, vouts []uint32) error) error
 	Interaction(ctx context.Context, host, topic string) (float64, error)
 
 	// Tx reads a transaction's meta; nil when absent.
@@ -265,6 +275,10 @@ type Blobs interface {
 	// died between create and rename) that are older than age, removing
 	// each unless dryRun.
 	Temp(ctx context.Context, age time.Duration, dryRun bool, fn func(path string, size int64)) error
+	// Quarantine sets txid's blob aside where no read, walk or snapshot
+	// takes it (a torn blob, torn.go) and answers where it went; "" when
+	// there was none.
+	Quarantine(ctx context.Context, txid chainhash.Hash) (string, error)
 	Close() error
 }
 
@@ -286,6 +300,9 @@ type Config struct {
 	Genesis string
 	// Metrics may be nil (the CLI).
 	Metrics *metrics.Metrics
+	// Log receives the torn blobs a read sets aside (torn.go); nil is
+	// slog.Default().
+	Log *slog.Logger
 }
 
 // OpenIndex opens the index named by a URL.

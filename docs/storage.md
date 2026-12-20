@@ -40,9 +40,11 @@ renamed into place. One blob per txid whatever the topics.
 
 ## Write order and durability
 
-The blob is written **before** the index rows of an admission, so a crash
-never leaves a row without its bytes (the converse, a blob without rows, is
-harmless: `store check` lists it as unreferenced). Durability is a policy:
+The blob is written **before** the index rows of an admission, so a
+process crash never leaves a row without its bytes (the converse, a blob
+without rows, is harmless: `store check` lists it as unreferenced). A power
+loss is different unless `OVERLAY_STORE_BLOB_FSYNC` is on: see "Power loss
+and torn blobs" below. Durability is a policy:
 
 - Pebble: the write-ahead log is synced every `OVERLAY_STORE_WAL_SYNC_MS`
   (default 100 ms; 0 syncs every batch). A process crash loses nothing (the
@@ -61,7 +63,8 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
 - SQLite: WAL with `synchronous=NORMAL`: durable at commit to the OS, fsync at
   checkpoint; the same bound.
 - Blobs: `OVERLAY_STORE_BLOB_FSYNC=true` fsyncs each file before its rename
-  (the same 1.5 ms); off by default under the same reasoning.
+  (the same 1.5 ms); off by default under the same reasoning. Off, a power
+  loss can leave torn blobs (next section).
 - Module state: the modules' rows journals (bstore's, bsecret's, bbox's
   and borg's, each in its `<MODULE>_STATE_DIR`) keep the same bound.
   Each line is written before the
@@ -75,6 +78,102 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
   cache: written, not lost to a process exit, only to a power loss. A
   checkpoint copies these directories at the
   instant it copies the index ("Backup and restore").
+
+## Power loss and torn blobs
+
+With `OVERLAY_STORE_BLOB_FSYNC` off (the default), the order "blob before
+rows" holds in the page cache, not on the disk. The index rows reach the
+disk when the WAL is synced (the timer, any synced write, Pebble's own log
+rotation) or when the kernel writes the log back; a new blob file's data
+reaches it only when the kernel writes that file back, and ext4's delayed
+allocation lets the rename land first. After a power loss a row can
+therefore point at a **torn blob**: a file that is there but empty, cut
+short or garbage.
+
+A torn blob is never served and never stops the engine. Only a blob that
+is **clearly torn** is ever repaired: empty, all zero bytes, or shorter than
+the size the index recorded for it. Any other blob that does not parse (a
+bug, a format change) is skipped on every read and never repaired, so a
+fault of that kind cannot remove rows en masse.
+
+**While the engine serves**, a read that meets a torn blob changes
+nothing: a topic's list (a lookup, a module's restore at a reload) leaves
+its rows out; a module's read of one outpoint (its storage seam) answers
+it as absent; the engine's own read of one outpoint (a spend's previous
+coins, a GASP node, a lookup's output) answers the row without BEEF, as
+for an absent blob, so a spend of it is still recorded. A reload of the
+settings does not repair either: only a start does.
+It is logged at error, once per transaction every ten minutes, and counted
+(`overlay_go_store_blob_torn_total{result="skipped"}`). The next start, or
+`store check -repair`, repairs it.
+
+**At a start**, the modules' restore reads their topics' unspent rows with
+their BEEF before the engine serves. The clearly torn blobs it meets are
+left out of the modules' state and repaired once the restore is done:
+
+1. A readmission record per topic where the transaction has unspent rows
+   is written to the index (its txid, the topic, the outputs of those
+   rows), and the topic is marked: its GASP cursors start over once per
+   peer, so the next pull lists each peer's outputs from the start
+   (catch-up.md; the diff fetches only what this host lacks).
+2. Its unspent rows are removed. Spent rows (a topic that retains coins
+   keeps them) and every applied record stay; the meta records no blob.
+3. Until the object is applied again, each topic with a record lets it in
+   again for the record's outputs only: the topic answers "not applied"
+   for it, the host cuts its manager's answer to those outputs, and the
+   spends of its inputs it already made (a retained coin the engine
+   finds again) are not told to the modules a second time. The engine
+   deletes a spent output's row and tells the modules of every output it
+   admits, so a plain re-admission would show a module an output it saw
+   spent as new. The record goes when the object is applied again, or
+   with its topic (`drop-topic`).
+4. The index is synced, then the file is moved to
+   `<blob root>/torn/<txid>.<ns>.torn` (no read, walk, snapshot or gc takes
+   it). Look at them, then remove them: `rm <blob root>/torn/*.torn`.
+   Nothing else removes them.
+
+The records are loaded at every start, so an engine stopped between the
+repair and the object's return still lets it in. A repair cut short by a
+crash is finished from its records: rows left are torn again at the next
+start and removed, and the records let the object in.
+
+More than 16 clearly torn blobs, and more than 1% of the transactions the
+restore's reads met, stop the start (`overlay-engine: startup assertion failed: ... too
+many torn blobs to repair at start`) and repair nothing: a damage that
+large deserves a look. Stop the engine, run `store check`, and when the
+torn blobs are what a power loss leaves, `store check -repair -yes`.
+
+**Offline**, `store check -repair -yes` (engine stopped) does the same
+repair for every clearly torn blob and every blob the index claims that is
+absent, without the breaker; the next start of the engine lets the objects
+in again from the records.
+
+What brings an object back after its repair:
+
+- A GASP topic: a pull from a peer that holds it, within one
+  `OVERLAY_GASP_INTERVAL_SECONDS` of the start. It needs at least one
+  configured peer (`OVERLAY_GASP_PEERS`) that carries the topic.
+- A replay-only topic: the module's ordered replay from a peer.
+- A topic fed only by direct submissions, with no peer: nothing. The
+  object is lost on this host unless its submitter sends it again.
+
+The object comes back with the ancestry SPV needs, as GASP and replay
+always send it, but its previous outputs are this host's own rows: a topic
+manager that admits an output only against a previous coin it holds may
+refuse it if that coin was itself lost or spent meanwhile (the outcome is
+`refused`, catch-up.md).
+
+Why the default stays off: making the order hold on the disk means the
+blob is on the disk before its rows are written, so each admission waits
+for an fsync (or for a batch of them) under its topic's lock: about 1.5 ms
+each, near 600 admissions/s for one writer. Syncing the blobs in a batch on
+the WAL timer, before the timer's WAL sync, does not keep the order: the
+rows reach the disk by other ways than the timer (the kernel's writeback of
+the log, other synced writes, log rotation). With the repair above, a
+power loss costs the objects of the last seconds until catch-up brings
+them back, the same bound as the WAL window, on topics a peer or a replay
+can repair. A host that cannot rely on its peers sets
+`OVERLAY_STORE_BLOB_FSYNC=true`.
 
 ## Packed blobs (design, not built)
 
@@ -322,9 +421,9 @@ owner).
 | Command | What |
 | --- | --- |
 | `stats [-files] [-engine URL]` | Backend, scope, rows and unspent per topic, transactions and blobs held, retention candidates, applied records; the blob files and their bytes (direct, or online with `-files`) |
-| `get <txid.vout> [-beef]` | The row in every topic, the transaction's meta, the BEEF as hex |
+| `get <txid.vout> [-beef]` | The row in every topic, the transaction's meta, the BEEF as hex (a torn blob is named so, with its reason, and not printed) |
 | `scan <topic> [-since N] [-limit N] [-spent]` | Unspent (or spent) rows in score order; `-all` every row in key order |
-| `check` | Index against blobs: a row whose blob is absent or whose transaction row is absent fails the check; an unreferenced blob is reported |
+| `check [-repair -yes]` | Index against blobs: every blob the index claims is read and parsed (a check reads the whole blob store). A blob that is absent, a torn blob (with its reason: empty, zeros, short, or unparseable, which is never repaired) or a row whose transaction row is absent fails the check; an unreferenced blob is reported. `-repair -yes` (engine stopped) repairs each clearly torn and each absent blob ("Power loss and torn blobs", "Offline") and prints what it removed |
 | `checkpoint <dir> [-no-blobs]`, `checkpoint <name> -engine URL [-no-blobs]` | See "Backup and restore" |
 | `restore <dir> -yes` | See "Backup and restore". Engine stopped |
 | `gc [-dry-run] [-rowless] [-engine URL]` | See "store gc" |
