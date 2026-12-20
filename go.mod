@@ -12,14 +12,14 @@ require (
 	github.com/bsv-blockchain/go-overlay-services v1.3.11
 	github.com/bsv-blockchain/go-sdk v1.7.12
 	github.com/cockroachdb/pebble/v2 v2.1.7
-	github.com/lightwebinc/bbox v0.12.0
-	github.com/lightwebinc/bcommon v0.59.0
-	github.com/lightwebinc/bdns v0.18.0
+	github.com/lightwebinc/bbox v0.13.0
+	github.com/lightwebinc/bcommon v0.60.0
+	github.com/lightwebinc/bdns v0.18.1
 	github.com/lightwebinc/bfinger v0.16.0
-	github.com/lightwebinc/blogs v0.11.0
-	github.com/lightwebinc/borg v0.15.0
+	github.com/lightwebinc/blogs v0.12.0
+	github.com/lightwebinc/borg v0.15.2
 	github.com/lightwebinc/bsecret v0.14.0
-	github.com/lightwebinc/bstore v0.49.0
+	github.com/lightwebinc/bstore v0.49.1
 	github.com/lightwebinc/bweb v0.20.0
 	github.com/lightwebinc/overlay-bridge v0.19.2
 	github.com/prometheus/client_golang v1.25.0
