@@ -27,6 +27,13 @@ func (s *storeMetrics) walSync(d time.Duration) {
 	s.m.StoreWALSync.Observe(d.Seconds())
 }
 
+func (s *storeMetrics) torn() {
+	if s == nil || s.m == nil {
+		return
+	}
+	s.m.StoreBlobTorn.Inc()
+}
+
 func (s *storeMetrics) retention(result string, unlinked int, bytes uint64, candidates int, d time.Duration) {
 	if s == nil || s.m == nil {
 		return

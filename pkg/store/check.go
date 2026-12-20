@@ -13,9 +13,13 @@ type CheckReport struct {
 	Outputs      uint64
 	Blobs        uint64
 	// MissingBlobs are transactions the index says hold a blob whose file is
-	// absent: an output without its bytes. The one inconsistency the write
+	// absent: an output without its bytes. An inconsistency the write
 	// order is designed to prevent.
 	MissingBlobs []chainhash.Hash
+	// TornBlobs are transactions whose blob file is there but empty or not
+	// their BEEF (torn.go): a power loss with the blob fsync off. Never
+	// served; repaired on the read that meets one, or by RepairBlobs.
+	TornBlobs []Torn
 	// OrphanRows are output rows whose transaction row is absent.
 	OrphanRows []string
 	// Unreferenced are blobs no transaction row claims: a blob written for
@@ -24,15 +28,35 @@ type CheckReport struct {
 	Unreferenced []chainhash.Hash
 }
 
-// OK is true when nothing is missing (unreferenced blobs do not count).
-func (r CheckReport) OK() bool { return len(r.MissingBlobs) == 0 && len(r.OrphanRows) == 0 }
-
-func (r CheckReport) String() string {
-	return fmt.Sprintf("transactions %d, outputs %d, blobs %d; missing blobs %d, orphan rows %d, unreferenced blobs %d",
-		r.Transactions, r.Outputs, r.Blobs, len(r.MissingBlobs), len(r.OrphanRows), len(r.Unreferenced))
+// Torn is one torn blob and why it is.
+type Torn struct {
+	Txid chainhash.Hash
+	Why  string
 }
 
-// Check walks the index and the blobs and reports what disagrees.
+// OK is true when nothing is missing or torn (unreferenced blobs do not
+// count).
+func (r CheckReport) OK() bool {
+	return len(r.MissingBlobs) == 0 && len(r.TornBlobs) == 0 && len(r.OrphanRows) == 0
+}
+
+func (r CheckReport) String() string {
+	return fmt.Sprintf("transactions %d, outputs %d, blobs %d; missing blobs %d, torn blobs %d, orphan rows %d, unreferenced blobs %d",
+		r.Transactions, r.Outputs, r.Blobs, len(r.MissingBlobs), len(r.TornBlobs), len(r.OrphanRows), len(r.Unreferenced))
+}
+
+// Repairable are the transactions RepairBlobs takes: torn, then missing.
+func (r CheckReport) Repairable() []chainhash.Hash {
+	out := make([]chainhash.Hash, 0, len(r.TornBlobs)+len(r.MissingBlobs))
+	for _, t := range r.TornBlobs {
+		out = append(out, t.Txid)
+	}
+	return append(out, r.MissingBlobs...)
+}
+
+// Check walks the index and the blobs and reports what disagrees. Every
+// blob the index claims is read and parsed (a torn one is reported, not
+// repaired), so a check reads the whole blob store.
 func (s *Store) Check(ctx context.Context) (CheckReport, error) {
 	var rep CheckReport
 	held := map[chainhash.Hash]bool{}
@@ -42,12 +66,16 @@ func (s *Store) Check(ctx context.Context) (CheckReport, error) {
 		if !m.Blob {
 			return nil
 		}
-		ok, err := s.Blobs.Has(ctx, m.Txid)
+		raw, err := s.Blobs.Get(ctx, m.Txid)
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if raw == nil {
 			rep.MissingBlobs = append(rep.MissingBlobs, m.Txid)
+			return nil
+		}
+		if _, err := parseBlob(raw, m.Txid); err != nil {
+			rep.TornBlobs = append(rep.TornBlobs, Torn{Txid: m.Txid, Why: err.Error()})
 		}
 		return nil
 	}); err != nil {

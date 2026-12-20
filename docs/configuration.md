@@ -28,7 +28,7 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_STORE_INDEX` | required | Index URL: `pebble:///dir` or `sqlite:///file.db` (docs/storage.md). |
 | `OVERLAY_STORE_BLOBS` | required | Blob URL: `file:///dir`. |
 | `OVERLAY_STORE_WAL_SYNC_MS` | `100` | Pebble write-ahead log sync interval; 0 syncs every batch. Loss on power failure is bounded by it. |
-| `OVERLAY_STORE_BLOB_FSYNC` | `false` | fsync each BEEF file before its rename. |
+| `OVERLAY_STORE_BLOB_FSYNC` | `false` | fsync each BEEF file before its rename (about 1.5 ms an admission). Off, a power loss can leave torn blobs behind surviving rows; the engine sets them aside and catch-up admits the objects again ([storage.md](storage.md), "Power loss and torn blobs"). |
 | `OVERLAY_STORE_CACHE_MB` | `256` | Index cache (8 to 65536). |
 | `OVERLAY_STORE_RETENTION_BLOCKS` | `0` (off) | Unlink the BEEF of transactions spent and proven this many blocks below the tip. |
 | `OVERLAY_STORE_RETENTION_INTERVAL_SECONDS` | `3600` | Retention pass interval. |

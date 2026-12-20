@@ -40,9 +40,11 @@ renamed into place. One blob per txid whatever the topics.
 
 ## Write order and durability
 
-The blob is written **before** the index rows of an admission, so a crash
-never leaves a row without its bytes (the converse, a blob without rows, is
-harmless: `store check` lists it as unreferenced). Durability is a policy:
+The blob is written **before** the index rows of an admission, so a
+process crash never leaves a row without its bytes (the converse, a blob
+without rows, is harmless: `store check` lists it as unreferenced). A power
+loss is different unless `OVERLAY_STORE_BLOB_FSYNC` is on: see "Power loss
+and torn blobs" below. Durability is a policy:
 
 - Pebble: the write-ahead log is synced every `OVERLAY_STORE_WAL_SYNC_MS`
   (default 100 ms; 0 syncs every batch). A process crash loses nothing (the
@@ -61,7 +63,8 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
 - SQLite: WAL with `synchronous=NORMAL`: durable at commit to the OS, fsync at
   checkpoint; the same bound.
 - Blobs: `OVERLAY_STORE_BLOB_FSYNC=true` fsyncs each file before its rename
-  (the same 1.5 ms); off by default under the same reasoning.
+  (the same 1.5 ms); off by default under the same reasoning. Off, a power
+  loss can leave torn blobs (next section).
 - Module state: the modules' rows journals (bstore's, bsecret's, bbox's
   and borg's, each in its `<MODULE>_STATE_DIR`) keep the same bound.
   Each line is written before the
@@ -75,6 +78,59 @@ harmless: `store check` lists it as unreferenced). Durability is a policy:
   cache: written, not lost to a process exit, only to a power loss. A
   checkpoint copies these directories at the
   instant it copies the index ("Backup and restore").
+
+## Power loss and torn blobs
+
+With `OVERLAY_STORE_BLOB_FSYNC` off (the default), the order "blob before
+rows" holds in the page cache, not on the disk. The index rows reach the
+disk when the WAL is synced (the timer, any synced write, Pebble's own log
+rotation) or when the kernel writes the log back; a new blob file's data
+reaches it only when the kernel writes that file back, and ext4's delayed
+allocation lets the rename land first. After a power loss a row can
+therefore point at a **torn blob**: a file that is there but empty, cut
+short or garbage.
+
+A torn blob is a missing blob. It is never served and never stops the
+engine:
+
+- A read that meets one (a module's restore at start, a lookup, a GASP
+  node, an ancestor catch-up looks for) skips its rows, logs a warning with
+  the txid, the topics and why, and counts it
+  (`overlay_go_store_blob_torn_total`).
+- It is repaired at once, under the transaction's lock and after a second
+  read (an admission may have rewritten it whole meanwhile): the
+  transaction's unspent rows and the applied record of each topic that held
+  one are removed, so the object is admitted afresh when it comes back
+  (an admission leaves an existing row as is, so its spent rows stay spent;
+  the meta then records no blob, or goes when nothing refers to the
+  transaction). The index is synced, then the file is moved to
+  `<blob root>/torn/<txid>.<ns>.torn`, where no read, walk, snapshot or gc
+  takes it. Remove those files once you have looked at them. A repair that
+  meets a running checkpoint waits for the next read.
+- The topics that lost rows have their GASP cursors started over, once per
+  peer, so the next pull lists each peer's outputs from the start and
+  fetches what this host now lacks (catch-up.md). A replay-only topic's
+  module restores without the removed rows and its ordered replay brings
+  them back. So the object is back within one `OVERLAY_GASP_INTERVAL_SECONDS`
+  of the read that met it.
+
+The start of a host is where this matters most: every module that restores
+reads its topics' unspent rows with their BEEF, so its torn blobs are found
+and repaired before the engine serves. A torn blob on a topic no module
+restores is found on its first read. `store check` reports torn blobs apart
+from absent ones and `store check -repair -yes` (engine stopped) repairs
+both at once ("The store CLI").
+
+Why the default stays off: making the order hold on the disk means the
+blob is on the disk before its rows are written, so each admission waits
+for an fsync (or for a batch of them) under its topic's lock: about 1.5 ms
+each, near 600 admissions/s for one writer. Syncing the blobs in a batch on
+the WAL timer, before the timer's WAL sync, does not keep the order: the
+rows reach the disk by other ways than the timer (the kernel's writeback of
+the log, other synced writes, log rotation). With the repair above, a
+power loss costs the objects of the last seconds until catch-up, the same
+bound as the WAL window. A host that cannot rely on its peers sets
+`OVERLAY_STORE_BLOB_FSYNC=true`.
 
 ## Packed blobs (design, not built)
 
@@ -324,7 +380,7 @@ owner).
 | `stats [-files] [-engine URL]` | Backend, scope, rows and unspent per topic, transactions and blobs held, retention candidates, applied records; the blob files and their bytes (direct, or online with `-files`) |
 | `get <txid.vout> [-beef]` | The row in every topic, the transaction's meta, the BEEF as hex |
 | `scan <topic> [-since N] [-limit N] [-spent]` | Unspent (or spent) rows in score order; `-all` every row in key order |
-| `check` | Index against blobs: a row whose blob is absent or whose transaction row is absent fails the check; an unreferenced blob is reported |
+| `check [-repair -yes]` | Index against blobs: every blob the index claims is read and parsed (a check reads the whole blob store). A blob that is absent, a torn blob (empty or not the transaction's BEEF) or a row whose transaction row is absent fails the check; an unreferenced blob is reported. `-repair -yes` (engine stopped) repairs each torn and absent blob as a read does ("Power loss and torn blobs") and prints what it removed |
 | `checkpoint <dir> [-no-blobs]`, `checkpoint <name> -engine URL [-no-blobs]` | See "Backup and restore" |
 | `restore <dir> -yes` | See "Backup and restore". Engine stopped |
 | `gc [-dry-run] [-rowless] [-engine URL]` | See "store gc" |

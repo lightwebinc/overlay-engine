@@ -115,6 +115,7 @@ that failed halfway has no host to serve).
 | `overlay_go_store_info` | `index`, `blobs` | Always 1; the backends opened (`pebble` or `sqlite`, `file`) |
 | `overlay_go_store_op_seconds` | `op` | Histogram per store operation: `blob_put`, `blob_get`, `insert`, `get`, `by_txid`, `scan`, `delete`, `spend`, `consumed_by`, `update_beef`, `block_height`, `applied`, `applied_exists`, `reconcile`, `checkpoint` |
 | `overlay_go_store_wal_syncs_total`, `overlay_go_store_wal_sync_seconds` | | Write-ahead log syncs: one per timer tick that followed a write (`OVERLAY_STORE_WAL_SYNC_MS`), or one per batch at 0 |
+| `overlay_go_store_blob_torn_total` | | Torn blobs (empty, or not their transaction's BEEF: a power loss with `OVERLAY_STORE_BLOB_FSYNC` off) a read met and repaired: their rows skipped, their unspent rows and applied records removed, the file set aside, the topic's GASP cursors started over ([storage.md](storage.md), "Power loss and torn blobs"). Anything above 0 after a start says the host lost power with blobs unsynced |
 | `overlay_go_store_retention_runs_total` | `result` = ok, error | Block retention passes |
 | `overlay_go_store_retention_run_seconds` | | Time of one pass |
 | `overlay_go_store_retention_blobs_unlinked_total`, `overlay_go_store_retention_bytes_unlinked_total` | | Blobs and bytes unlinked: the transaction spent and proven at least N blocks below the tip; index rows stay |

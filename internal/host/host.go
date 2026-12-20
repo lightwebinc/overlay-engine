@@ -100,7 +100,7 @@ func NewFrom(ctx context.Context, cfg *config.Config, getenv func(string) string
 	octx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	st, err := store.Open(octx, store.Config{
 		IndexURL: cfg.IndexURL, BlobsURL: cfg.BlobsURL, WALSync: cfg.WALSync, BlobFsync: cfg.BlobFsync,
-		CacheMB: cfg.StoreCacheMB, Network: string(cfg.Network), Genesis: cfg.GenesisHash, Metrics: m,
+		CacheMB: cfg.StoreCacheMB, Network: string(cfg.Network), Genesis: cfg.GenesisHash, Metrics: m, Log: log,
 	})
 	cancel()
 	if err != nil {
