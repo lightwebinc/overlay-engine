@@ -62,14 +62,15 @@ Contents:
   45. go.yaml.in/yaml/v3  (MIT License, Apache License 2.0)
   46. golang.org/x/crypto  (BSD License)
   47. golang.org/x/exp  (BSD License)
-  48. golang.org/x/sync  (BSD License)
-  49. golang.org/x/sys  (BSD License)
-  50. golang.org/x/text  (BSD License)
-  51. google.golang.org/protobuf  (BSD License)
-  52. modernc.org/libc  (BSD License)
-  53. modernc.org/mathutil  (BSD License)
-  54. modernc.org/memory  (BSD License)
-  55. modernc.org/sqlite  (BSD License, MIT License)
+  48. golang.org/x/net  (BSD License)
+  49. golang.org/x/sync  (BSD License)
+  50. golang.org/x/sys  (BSD License)
+  51. golang.org/x/text  (BSD License)
+  52. google.golang.org/protobuf  (BSD License)
+  53. modernc.org/libc  (BSD License)
+  54. modernc.org/mathutil  (BSD License)
+  55. modernc.org/memory  (BSD License)
+  56. modernc.org/sqlite  (BSD License, MIT License)
 
 ================================================================================
 1. github.com/DataDog/zstd
@@ -5688,7 +5689,7 @@ do not apply from v1.7.5.
 LICENSE-THIRD-PARTY is GENERATED from what the binaries link (make
 licences checks it) and holds every Go module's licence text. Section
 4(d) of the Apache License asks for more than its text: where a module
-ships a NOTICE file, its attribution notices travel too. Six of the
+ships a NOTICE file, its attribution notices travel too. Seven of the
 modules bstore links ship one (bcommon's devkit ships bcommon's), and
 their attribution notices are these:
 
@@ -5705,6 +5706,10 @@ their attribution notices are these:
 
   github.com/lightwebinc/bcommon
     bcommon
+    Copyright 2026 Lightweb Inc. (https://lightweb.net)
+
+  github.com/lightwebinc/borg
+    borg
     Copyright 2026 Lightweb Inc. (https://lightweb.net)
 
   github.com/bsv-blockchain/go-sdk
@@ -7703,7 +7708,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-48. golang.org/x/sync
+48. golang.org/x/net
    BSD License
 ================================================================================
 
@@ -7736,7 +7741,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-49. golang.org/x/sys
+49. golang.org/x/sync
    BSD License
 ================================================================================
 
@@ -7769,7 +7774,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-50. golang.org/x/text
+50. golang.org/x/sys
    BSD License
 ================================================================================
 
@@ -7802,7 +7807,40 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-51. google.golang.org/protobuf
+51. golang.org/x/text
+   BSD License
+================================================================================
+
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+52. google.golang.org/protobuf
    BSD License
 ================================================================================
 
@@ -7835,7 +7873,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-52. modernc.org/libc
+53. modernc.org/libc
    BSD License
 ================================================================================
 
@@ -7868,7 +7906,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-53. modernc.org/mathutil
+54. modernc.org/mathutil
    BSD License
 ================================================================================
 
@@ -7901,7 +7939,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-54. modernc.org/memory
+55. modernc.org/memory
    BSD License
 ================================================================================
 
@@ -7936,7 +7974,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 https://commons.wikimedia.org/wiki/File:Memory_infra_logo.png
 
 ================================================================================
-55. modernc.org/sqlite
+56. modernc.org/sqlite
    BSD License, MIT License
 ================================================================================
 
