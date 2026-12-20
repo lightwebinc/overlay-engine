@@ -1,0 +1,270 @@
+{
+ "backend": "overlay-engine host in process (internal/hostrig): pebble store, SPV, HTTP routes, GASP syncer",
+ "engine": "go-overlay-services v1.3.11",
+ "finished": "2026-12-20T16:12:42Z",
+ "run": "ff37a2",
+ "scenarios": {
+  "concurrentBurst": {
+   "admitted": 345,
+   "envelopes": 400,
+   "refused-sent-at-0.0ms": 46,
+   "refused-sent-at-10.0ms": 1,
+   "refused-sent-at-12.5ms": 1,
+   "refused-sent-at-15.0ms": 1,
+   "refused-sent-at-17.5ms": 1,
+   "refused-sent-at-2.5ms": 2,
+   "refused-sent-at-5.0ms": 2,
+   "refused-sent-at-7.5ms": 1,
+   "seen.p1=absent": 55,
+   "seen.p1=admit": 345,
+   "seen.p2=absent": 54,
+   "seen.p2=admit": 346,
+   "seen.p3=absent": 15,
+   "seen.p3=admit": 385,
+   "seen.p4=absent": 12,
+   "seen.p4=admit": 388,
+   "seen.paths-disagree": 43,
+   "trials-with-0-of-8": 1,
+   "trials-with-5-of-8": 1,
+   "trials-with-7-of-8": 44,
+   "trials-with-8-of-8": 4
+  },
+  "concurrentPair": {
+   "admitted": 14,
+   "refused": 36,
+   "seen.p1=absent": 36,
+   "seen.p1=admit": 14,
+   "seen.p2=absent": 36,
+   "seen.p2=admit": 14,
+   "seen.p3=absent": 18,
+   "seen.p3=admit": 32,
+   "seen.p4=absent": 9,
+   "seen.p4=admit": 41,
+   "seen.paths-disagree": 27
+  },
+  "evict": {
+   "after-drop-refused": 50,
+   "after-drop-seen.p1=absent": 50,
+   "after-drop-seen.p2=absent": 50,
+   "after-drop-seen.p3=absent": 50,
+   "after-drop-seen.p4=absent": 50,
+   "before-drop-admitted": 50,
+   "earlier-envelope-still-held": 50,
+   "policy-resubmit-readmitted": 50
+  },
+  "gasp": {
+   "refuse=defer order A,B (x3 fresh peers)": {
+    "live-first-call-seen.p1=admit": 150,
+    "live-first-call-seen.p2=admit": 150,
+    "live-first-call-seen.p3=admit": 150,
+    "live-first-call-seen.p4=admit": 150,
+    "live-manager-calls-1": 150,
+    "pass1-A-objects-admitted": 300,
+    "pass1-B-objects-admitted": 150,
+    "pass1-B-objects-retry": 150,
+    "pass1-live-envelopes-held": 150,
+    "pass1-spent-policy-envelopes-held": 0,
+    "pass2-B-objects-retry": 150,
+    "pass2-live-envelopes-held": 150,
+    "pass2-spent-policy-envelopes-held": 0,
+    "source-envelopes-live": 150,
+    "source-envelopes-spent-policy": 150
+   },
+   "refuse=defer order B,A (x3 fresh peers)": {
+    "live-first-call-seen.p1=absent": 150,
+    "live-first-call-seen.p2=absent": 150,
+    "live-first-call-seen.p3=absent": 150,
+    "live-first-call-seen.p4=absent": 150,
+    "live-manager-calls-2": 150,
+    "pass1-A-objects-admitted": 300,
+    "pass1-B-objects-retry": 300,
+    "pass1-live-envelopes-held": 0,
+    "pass1-spent-policy-envelopes-held": 0,
+    "pass2-B-objects-admitted": 150,
+    "pass2-B-objects-retry": 150,
+    "pass2-live-envelopes-held": 150,
+    "pass2-spent-policy-envelopes-held": 0,
+    "source-envelopes-live": 150,
+    "source-envelopes-spent-policy": 150
+   },
+   "refuse=defer order round (x3 fresh peers)": {
+    "live-first-call-seen.p1=absent": 2,
+    "live-first-call-seen.p1=admit": 148,
+    "live-first-call-seen.p2=absent": 2,
+    "live-first-call-seen.p2=admit": 148,
+    "live-first-call-seen.p3=absent": 2,
+    "live-first-call-seen.p3=admit": 148,
+    "live-first-call-seen.p4=absent": 1,
+    "live-first-call-seen.p4=admit": 149,
+    "live-first-call-seen.paths-disagree": 1,
+    "live-manager-calls-1": 148,
+    "live-manager-calls-2": 2,
+    "pass1-live-envelopes-held": 148,
+    "pass1-objects-admitted": 448,
+    "pass1-objects-retry": 152,
+    "pass1-spent-policy-envelopes-held": 0,
+    "pass2-live-envelopes-held": 150,
+    "pass2-objects-admitted": 2,
+    "pass2-objects-retry": 150,
+    "pass2-spent-policy-envelopes-held": 0,
+    "source-envelopes-live": 150,
+    "source-envelopes-spent-policy": 150
+   },
+   "refuse=refuse order A,B (x3 fresh peers)": {
+    "live-first-call-seen.p1=admit": 150,
+    "live-first-call-seen.p2=admit": 150,
+    "live-first-call-seen.p3=admit": 150,
+    "live-first-call-seen.p4=admit": 150,
+    "live-manager-calls-1": 150,
+    "pass1-A-objects-admitted": 300,
+    "pass1-B-objects-admitted": 150,
+    "pass1-B-objects-refused": 150,
+    "pass1-live-envelopes-held": 150,
+    "pass1-spent-policy-envelopes-held": 0,
+    "pass2-live-envelopes-held": 150,
+    "pass2-spent-policy-envelopes-held": 0,
+    "source-envelopes-live": 150,
+    "source-envelopes-spent-policy": 150
+   },
+   "refuse=refuse order B,A (x3 fresh peers)": {
+    "live-first-call-seen.p1=absent": 150,
+    "live-first-call-seen.p2=absent": 150,
+    "live-first-call-seen.p3=absent": 150,
+    "live-first-call-seen.p4=absent": 150,
+    "live-manager-calls-1": 150,
+    "pass1-A-objects-admitted": 300,
+    "pass1-B-objects-refused": 300,
+    "pass1-live-envelopes-held": 0,
+    "pass1-spent-policy-envelopes-held": 0,
+    "pass2-live-envelopes-held": 0,
+    "pass2-spent-policy-envelopes-held": 0,
+    "source-envelopes-live": 150,
+    "source-envelopes-spent-policy": 150
+   },
+   "refuse=refuse order round (x3 fresh peers)": {
+    "live-first-call-seen.p1=absent": 4,
+    "live-first-call-seen.p1=admit": 146,
+    "live-first-call-seen.p2=absent": 4,
+    "live-first-call-seen.p2=admit": 146,
+    "live-first-call-seen.p3=absent": 3,
+    "live-first-call-seen.p3=admit": 147,
+    "live-first-call-seen.p4=absent": 2,
+    "live-first-call-seen.p4=admit": 148,
+    "live-first-call-seen.paths-disagree": 2,
+    "live-manager-calls-1": 150,
+    "pass1-live-envelopes-held": 146,
+    "pass1-objects-admitted": 446,
+    "pass1-objects-refused": 154,
+    "pass1-spent-policy-envelopes-held": 0,
+    "pass2-live-envelopes-held": 146,
+    "pass2-spent-policy-envelopes-held": 0,
+    "source-envelopes-live": 150,
+    "source-envelopes-spent-policy": 150
+   }
+  },
+  "outOfOrder": {
+   "refuse=defer": {
+    "first-refused": 50,
+    "first-status-503": 50,
+    "held-after-retry": 50,
+    "manager-calls-2": 50,
+    "retry-admitted": 50,
+    "retry-status-200": 50
+   },
+   "refuse=empty": {
+    "first-refused": 50,
+    "first-status-200": 50,
+    "manager-calls-1": 50,
+    "not-held-after-retry": 50,
+    "retry-refused": 50,
+    "retry-status-200": 50
+   },
+   "refuse=error": {
+    "first-refused": 50,
+    "first-status-500": 50,
+    "held-after-retry": 50,
+    "manager-calls-2": 50,
+    "retry-admitted": 50,
+    "retry-status-200": 50
+   },
+   "refuse=refuse": {
+    "first-refused": 50,
+    "first-status-400": 50,
+    "held-after-retry": 50,
+    "manager-calls-2": 50,
+    "retry-admitted": 50,
+    "retry-status-200": 50
+   }
+  },
+  "restore": {
+   "admitted": 50,
+   "restarts": 5,
+   "seen.p1=admit": 50,
+   "seen.p2=admit": 50,
+   "seen.p3=admit": 50,
+   "seen.p4=admit": 50
+  },
+  "restoreNoHook": {
+   "refused": 50,
+   "seen.p1=admit": 50,
+   "seen.p2=admit": 50,
+   "seen.p3=absent": 50,
+   "seen.p4=absent": 50,
+   "seen.paths-disagree": 50
+  },
+  "sameTx": {
+   "refuse=empty": {
+    "envelope-refused": 50,
+    "policy-admitted": 50,
+    "policy-held": 50,
+    "seen.p1=absent": 50,
+    "seen.p2=absent": 50,
+    "seen.p3=absent": 50,
+    "seen.p4=absent": 50,
+    "status-200": 50
+   },
+   "refuse=refuse": {
+    "envelope-refused": 50,
+    "policy-not-held": 50,
+    "policy-refused": 50,
+    "seen.p1=absent": 50,
+    "seen.p2=absent": 50,
+    "seen.p3=absent": 50,
+    "seen.p4=absent": 50,
+    "status-400": 50
+   }
+  },
+  "sequential": {
+   "admitted": 50,
+   "seen.p1=admit": 50,
+   "seen.p2=admit": 50,
+   "seen.p3=admit": 50,
+   "seen.p4=admit": 50
+  },
+  "spent": {
+   "A drops spent": {
+    "after-spend-refused": 50,
+    "after-spend-seen.p1=absent": 50,
+    "after-spend-seen.p2=scope": 50,
+    "after-spend-seen.p3=scope": 50,
+    "after-spend-seen.p4=scope": 50,
+    "after-spend-seen.paths-disagree": 50,
+    "race-admitted": 49,
+    "race-refused": 1
+   },
+   "A retains spent": {
+    "after-spend-refused": 50,
+    "after-spend-seen.p1=spent": 50,
+    "after-spend-seen.p2=scope": 50,
+    "after-spend-seen.p3=scope": 50,
+    "after-spend-seen.p4=scope": 50,
+    "after-spend-seen.paths-disagree": 50,
+    "race-admitted": 49,
+    "race-refused": 1
+   }
+  }
+ },
+ "sdk": "go-sdk v1.7.12",
+ "started": "2026-12-20T16:12:20Z",
+ "trials": 50
+}
