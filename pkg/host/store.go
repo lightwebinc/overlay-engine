@@ -169,7 +169,7 @@ func storeMain(name, version string, args []string) int {
 		return storeScan(ctx, s, pos[1], *since, uint32(*limit), sp) //nolint:gosec // a CLI flag
 	case "check":
 		if *repair && !*yes {
-			fmt.Fprintln(os.Stderr, "check -repair: -yes is required; the unspent rows of each clearly torn or missing blob are removed (the objects stay out of their topics until levelled) and the files set aside under the blob root's torn/ (engine stopped). A start of the engine repairs clearly torn blobs and admits the objects again, up to its limit")
+			fmt.Fprintln(os.Stderr, "check -repair: -yes is required; the unspent rows of each clearly torn or missing blob are removed, a readmission record written for each topic, and the files set aside under the blob root's torn/ (engine stopped); the next start of the engine lets the objects in again")
 			return 2
 		}
 		return storeCheck(ctx, s, *repair)
@@ -530,7 +530,7 @@ func storeCheck(ctx context.Context, s *store.Store, repair bool) int {
 			fmt.Fprintf(os.Stderr, "check -repair: %v (after %d)\n", err, len(done))
 			return 1
 		}
-		fmt.Printf("repaired %d; the topics listed do not admit these objects again until levelled (docs/storage.md, \"Power loss and torn blobs\"); a start of the engine repairs and readmits what this leaves\n", len(done))
+		fmt.Printf("repaired %d; start the engine: catch-up and ordered replay admit them again on the topics listed (docs/storage.md, \"Power loss and torn blobs\")\n", len(done))
 		if len(rep.OrphanRows) > 0 || len(rep.Repairable()) < len(rep.TornBlobs)+len(rep.MissingBlobs) {
 			return 1
 		}

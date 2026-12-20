@@ -207,12 +207,29 @@ func TestTornBlob(t *testing.T) {
 		if rep, err := s.Check(ctx); err != nil || len(rep.TornBlobs) != 1 || rep.TornBlobs[0].Repairable || len(rep.MissingBlobs) != 0 {
 			t.Fatalf("check after: %s %v", rep, err)
 		}
-		// An engine stopped before mixed came back keeps it out: a
-		// duplicate, never admitted with what a module saw spent.
+		// An engine stopped between the repair and mixed's return still
+		// lets it in, for its live output only, after a restart.
 		_ = s.Close()
 		s, _ = openM(t, backend, dir)
-		if ok, err := s.DoesAppliedTransactionExist(ctx, &overlay.AppliedTransaction{Txid: mixed.TxID(), Topic: "tm_a"}); err != nil || !ok {
+		if got, ok := s.Readmit(*mixed.TxID(), "tm_a"); !ok || fmt.Sprint(got) != "[1]" {
+			t.Fatalf("readmission lost in a restart: %v %v", got, ok)
+		}
+		if ok, err := s.DoesAppliedTransactionExist(ctx, &overlay.AppliedTransaction{Txid: mixed.TxID(), Topic: "tm_a"}); err != nil || ok {
 			t.Fatalf("after a restart: %v %v", ok, err)
+		}
+		if err := s.InsertOutputs(ctx, "tm_a", mixed.TxID(), []uint32{1}, nil, beefOf(t, mixed), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.InsertAppliedTransaction(ctx, &overlay.AppliedTransaction{Txid: mixed.TxID(), Topic: "tm_a"}); err != nil {
+			t.Fatal(err)
+		}
+		if o, err := s.FindOutput(ctx, op(mixed, 1), nil, nil, true); err != nil || o == nil || o.Spent || o.Beef == nil {
+			t.Fatalf("mixed.1 after a restart and its return: %+v %v", o, err)
+		}
+		_ = s.Close()
+		s, _ = openM(t, backend, dir)
+		if _, ok := s.Readmit(*mixed.TxID(), "tm_a"); ok {
+			t.Fatal("readmission record kept once applied again")
 		}
 	})
 }
@@ -285,9 +302,9 @@ func TestTornBreaker(t *testing.T) {
 	}
 }
 
-// TestTornRepairCut: a repair cut short (a crash) before the rows is done
-// again by the next start; one cut after the rows, with no start to let the
-// object in, keeps it out (a duplicate), never in wrongly.
+// TestTornRepairCut: a repair cut short (a crash) after its readmission
+// records, before or after the rows, is finished from them: the next start
+// lets both objects in again.
 func TestTornRepairCut(t *testing.T) {
 	forEach(t, func(t *testing.T, backend string) {
 		ctx := t.Context()
@@ -317,7 +334,7 @@ func TestTornRepairCut(t *testing.T) {
 			}
 		}
 		if !applied(t, s, "tm_a", a) || len(rows(t, s, a)) != 2 {
-			t.Fatal("cut after the marks: want the rows left")
+			t.Fatal("cut after the records: want the rows left")
 		}
 		if !applied(t, s, "tm_a", b) || len(rows(t, s, b)) != 0 {
 			t.Fatal("cut after the rows: want the rows gone, the record kept")
@@ -329,22 +346,22 @@ func TestTornRepairCut(t *testing.T) {
 		if _, err := s.FindUTXOsForTopic(ctx, "tm_a", 0, 0, true); err != nil {
 			t.Fatal(err)
 		}
+		// a's rows are torn again: the repair is done from its record. b
+		// has no row left to meet; its record lets it in.
 		if n, err := s.EndStartup(ctx); err != nil || n != 1 {
 			t.Fatalf("the next start: %d %v", n, err)
 		}
-		// a is let in again; b, cut short with no start to let it in,
-		// stays out (a duplicate), and its torn file is unreferenced.
-		if ok, _ := s.DoesAppliedTransactionExist(ctx, &overlay.AppliedTransaction{Txid: a.TxID(), Topic: "tm_a"}); ok {
-			t.Fatal("a not let in again")
+		// Both are let in again, from the records the cut repairs wrote.
+		for _, tx := range []*transaction.Transaction{a, b} {
+			if got, ok := s.Readmit(*tx.TxID(), "tm_a"); !ok || fmt.Sprint(got) != "[0 1]" {
+				t.Fatalf("readmit %v %v", got, ok)
+			}
+			admit(t, s, "tm_a", tx)
+			if o, err := s.FindOutput(ctx, op(tx, 0), nil, nil, true); err != nil || o == nil || o.Beef == nil {
+				t.Fatalf("admitted again: %+v %v", o, err)
+			}
 		}
-		admit(t, s, "tm_a", a)
-		if o, err := s.FindOutput(ctx, op(a, 0), nil, nil, true); err != nil || o == nil || o.Beef == nil {
-			t.Fatalf("admitted again: %+v %v", o, err)
-		}
-		if ok, _ := s.DoesAppliedTransactionExist(ctx, &overlay.AppliedTransaction{Txid: b.TxID(), Topic: "tm_a"}); !ok {
-			t.Fatal("b let in again with nothing to say which outputs")
-		}
-		if rep, err := s.Check(ctx); err != nil || !rep.OK() || len(rep.Unreferenced) != 1 {
+		if rep, err := s.Check(ctx); err != nil || !rep.OK() {
 			t.Fatalf("check: %s %v", rep, err)
 		}
 	})
@@ -378,7 +395,7 @@ func TestCheckRepair(t *testing.T) {
 		if err != nil || len(done) != 2 {
 			t.Fatalf("repair: %+v %v", done, err)
 		}
-		if done[0].Reason != TornZeros || done[0].Rows != 2 || done[0].Meta || done[0].Readmit || done[0].Quarantined == "" ||
+		if done[0].Reason != TornZeros || done[0].Rows != 2 || done[0].Meta || done[0].Quarantined == "" ||
 			done[1].Reason != tornAbsent || done[1].Quarantined != "" || len(done[1].Topics) != 1 {
 			t.Fatalf("repair: %+v", done)
 		}

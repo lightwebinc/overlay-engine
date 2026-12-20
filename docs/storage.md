@@ -98,9 +98,11 @@ fault of that kind cannot remove rows en masse.
 
 **While the engine serves**, a read that meets a torn blob changes
 nothing: a topic's list (a lookup, a module's restore at a reload) leaves
-its rows out, and a read of one outpoint (what the engine asks for a
-spend's previous coins, a GASP node, a lookup's output) answers the row
-without BEEF, as for an absent blob, so a spend of it is still recorded.
+its rows out; a module's read of one outpoint (its storage seam) answers
+it as absent; the engine's own read of one outpoint (a spend's previous
+coins, a GASP node, a lookup's output) answers the row without BEEF, as
+for an absent blob, so a spend of it is still recorded. A reload of the
+settings does not repair either: only a start does.
 It is logged at error, once per transaction every ten minutes, and counted
 (`overlay_go_store_blob_torn_total{result="skipped"}`). The next start, or
 `store check -repair`, repairs it.
@@ -109,40 +111,42 @@ It is logged at error, once per transaction every ten minutes, and counted
 their BEEF before the engine serves. The clearly torn blobs it meets are
 left out of the modules' state and repaired once the restore is done:
 
-1. The topics where the transaction has unspent rows are marked: their
-   GASP cursors start over once per peer, so the next pull lists each
-   peer's outputs from the start (catch-up.md; the diff fetches only what
-   this host lacks).
+1. A readmission record per topic where the transaction has unspent rows
+   is written to the index (its txid, the topic, the outputs of those
+   rows), and the topic is marked: its GASP cursors start over once per
+   peer, so the next pull lists each peer's outputs from the start
+   (catch-up.md; the diff fetches only what this host lacks).
 2. Its unspent rows are removed. Spent rows (a topic that retains coins
    keeps them) and every applied record stay; the meta records no blob.
-3. Each topic lets the object in again, for the outputs whose rows were
-   removed only: until it is applied again, the topic answers "not
-   applied" for it and the host cuts its manager's answer to those
-   outputs. The engine deletes a spent output's row and tells the modules
-   of every output it admits, so a plain re-admission would show a module
-   an output it saw spent as new.
+3. Until the object is applied again, each topic with a record lets it in
+   again for the record's outputs only: the topic answers "not applied"
+   for it, the host cuts its manager's answer to those outputs, and the
+   spends of its inputs it already made (a retained coin the engine
+   finds again) are not told to the modules a second time. The engine
+   deletes a spent output's row and tells the modules of every output it
+   admits, so a plain re-admission would show a module an output it saw
+   spent as new. The record goes when the object is applied again, or
+   with its topic (`drop-topic`).
 4. The index is synced, then the file is moved to
    `<blob root>/torn/<txid>.<ns>.torn` (no read, walk, snapshot or gc takes
    it). Look at them, then remove them: `rm <blob root>/torn/*.torn`.
    Nothing else removes them.
 
-The readmission of step 3 lives in the engine's memory: an engine stopped
-before the object comes back keeps it out (a later delivery is a
-duplicate), never in with outputs a module saw spent. A repair cut short
-by a crash before step 2 is done again by the next start.
+The records are loaded at every start, so an engine stopped between the
+repair and the object's return still lets it in. A repair cut short by a
+crash is finished from its records: rows left are torn again at the next
+start and removed, and the records let the object in.
 
-More than 16 clearly torn blobs, and more than 1% of the rows the restore
-read, stop the start (`overlay-engine: startup assertion failed: ... too
+More than 16 clearly torn blobs, and more than 1% of the transactions the
+restore's reads met, stop the start (`overlay-engine: startup assertion failed: ... too
 many torn blobs to repair at start`) and repair nothing: a damage that
 large deserves a look. Stop the engine, run `store check`, and when the
 torn blobs are what a power loss leaves, `store check -repair -yes`.
 
-**Offline**, `store check -repair -yes` (engine stopped) does steps 1, 2
-and 4 for every clearly torn blob and every blob the index claims that is
-absent. With no engine to let them in again, those objects stay out of
-their topics on this host until the topic is levelled again (`store
-drop-topic` and the replay that follows, "The store CLI"). Prefer a start
-of the engine when the breaker allows it.
+**Offline**, `store check -repair -yes` (engine stopped) does the same
+repair for every clearly torn blob and every blob the index claims that is
+absent, without the breaker; the next start of the engine lets the objects
+in again from the records.
 
 What brings an object back after its repair:
 

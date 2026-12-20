@@ -21,6 +21,7 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/internal/safe"
+	"github.com/lightwebinc/overlay-engine/pkg/store"
 )
 
 // TopicManager makes an engine.TopicManager of a contract manager. A manager
@@ -81,6 +82,7 @@ type lookupAdapter struct {
 	svc       bmodule.LookupService
 	mod, name string
 	guard     *safe.Guard
+	rd        Readmitter
 }
 
 // guardedReplayer recovers a panic in a module's replayer: the topic's
@@ -164,6 +166,11 @@ func (a *lookupAdapter) OutputSpent(ctx context.Context, p *engine.OutputSpent) 
 	if !ok || mode == bmodule.SpendNone || mode == "" || p == nil || p.Outpoint == nil {
 		return nil
 	}
+	// A readmission after a torn blob's repair repeats the spends its
+	// transaction made the first time: the module was told of them then.
+	if a.rd != nil && p.SpendingTxid != nil && a.rd.ReadmitSpent(*p.SpendingTxid, p.Topic, *p.Outpoint) {
+		return nil
+	}
 	out := &bmodule.OutputSpent{Mode: mode, Outpoint: *p.Outpoint, Topic: p.Topic, SpendingTxid: p.SpendingTxid}
 	switch mode {
 	case bmodule.SpendScript:
@@ -239,7 +246,8 @@ func (r *restoreStorage) FindOutput(ctx context.Context, outpoint *transaction.O
 	if topic != "" {
 		t = &topic
 	}
-	o, err := r.st.FindOutput(ctx, outpoint, t, nil, true)
+	// A torn blob's row is absent to a module (pkg/store torn.go).
+	o, err := r.st.FindOutput(store.WithSkipTorn(ctx), outpoint, t, nil, true)
 	if err != nil || o == nil {
 		return nil, err
 	}

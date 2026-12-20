@@ -28,10 +28,9 @@ type Store struct {
 	m                  *storeMetrics
 	log                *slog.Logger
 	// The torn blobs (torn.go): startup is on from BeginStartup to
-	// EndStartup, startRows counts the rows read with BEEF meanwhile,
-	// pulls holds the mark each GASP pull that started over began with.
+	// EndStartup; pulls holds the mark each GASP pull that started over
+	// began with.
 	startup   atomic.Bool
-	startRows atomic.Int64
 	tb        tornState
 	pulls     sync.Map
 	lastScore atomic.Uint64
@@ -90,6 +89,10 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 		return nil, err
 	}
 	s.tip.Store(tip)
+	if err := s.loadReadmits(ctx); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -338,7 +341,7 @@ func (s *Store) FindOutput(ctx context.Context, outpoint *transaction.Outpoint, 
 		if spent != nil && r.Spent != *spent {
 			continue
 		}
-		return s.output(ctx, r, includeBEEF, false)
+		return s.output(ctx, r, includeBEEF, skipTornFrom(ctx))
 	}
 	return nil, nil
 }
@@ -372,8 +375,8 @@ func (s *Store) FindOutputsForTransaction(ctx context.Context, txid *chainhash.H
 
 func (s *Store) outputs(ctx context.Context, recs []*Record, includeBEEF bool) ([]*engine.Output, error) {
 	out := make([]*engine.Output, 0, len(recs))
-	if includeBEEF && s.startup.Load() {
-		s.startRows.Add(int64(len(recs)))
+	if includeBEEF {
+		s.metAtStart(recs)
 	}
 	// A torn blob's rows are left out, every one of them.
 	var torn map[chainhash.Hash]bool
@@ -514,11 +517,12 @@ func (s *Store) InsertAppliedTransaction(ctx context.Context, tx *overlay.Applie
 	}
 	t0 := time.Now()
 	defer s.timed(ctx, "applied", metrics.StageCommit, t0)
-	if err := s.lk.writing(func() error { return s.Index.PutApplied(ctx, *tx.Txid, tx.Topic) }); err != nil {
-		return err
-	}
-	s.readmitted(*tx.Txid, tx.Topic)
-	return nil
+	return s.lk.writing(func() error {
+		if err := s.Index.PutApplied(ctx, *tx.Txid, tx.Topic); err != nil {
+			return err
+		}
+		return s.readmitted(ctx, *tx.Txid, tx.Topic)
+	})
 }
 
 // DoesAppliedTransactionExist reports whether a transaction was applied to a topic.
@@ -573,8 +577,13 @@ func (s *Store) DropTopic(ctx context.Context, topic string) (rows, applied int,
 		}
 		rows++
 	}
-	// A torn blob's mark (torn.go) goes with the topic.
-	if err := s.lk.writing(func() error { return s.Index.SetInteraction(ctx, tornMark, topic, 0) }); err != nil {
+	// A torn blob's mark and readmissions (torn.go) go with the topic.
+	if err := s.lk.writing(func() error {
+		if err := s.dropReadmits(ctx, topic); err != nil {
+			return err
+		}
+		return s.Index.SetInteraction(ctx, tornMark, topic, 0)
+	}); err != nil {
 		return rows, 0, err
 	}
 	txids, err := s.Index.Applied(ctx, topic)

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -47,6 +48,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 CREATE INDEX IF NOT EXISTS idx_transactions_candidates ON transactions (all_spent, blob);
 CREATE TABLE IF NOT EXISTS applied_transactions (txid BLOB NOT NULL, topic TEXT NOT NULL, at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (txid, topic));
 CREATE TABLE IF NOT EXISTS host_sync_state (host TEXT NOT NULL, topic TEXT NOT NULL, since REAL NOT NULL, PRIMARY KEY (host, topic));
+CREATE TABLE IF NOT EXISTS readmit (txid BLOB NOT NULL, topic TEXT NOT NULL, vouts BLOB NOT NULL, PRIMARY KEY (txid, topic));
 `
 
 func openSQLite(ctx context.Context, path string, cfg Config) (*sqliteIndex, error) {
@@ -416,6 +418,63 @@ func (s *sqliteIndex) HasApplied(ctx context.Context, txid chainhash.Hash, topic
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM applied_transactions WHERE txid = ? AND topic = ?`, txid[:], topic).Scan(&n)
 	return n > 0, err
+}
+
+func (s *sqliteIndex) PutReadmit(ctx context.Context, txid chainhash.Hash, topic string, vouts []uint32) error {
+	v := make([]byte, 0, 4*len(vouts))
+	for _, o := range vouts {
+		v = binary.BigEndian.AppendUint32(v, o)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO readmit (txid, topic, vouts) VALUES (?, ?, ?)`, txid[:], topic, v)
+	return err
+}
+
+func (s *sqliteIndex) DeleteReadmit(ctx context.Context, txid chainhash.Hash, topic string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.ExecContext(ctx, `DELETE FROM readmit WHERE txid = ? AND topic = ?`, txid[:], topic)
+	return err
+}
+
+func (s *sqliteIndex) Readmits(ctx context.Context, fn func(txid chainhash.Hash, topic string, vouts []uint32) error) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT txid, topic, vouts FROM readmit`)
+	if err != nil {
+		return err
+	}
+	type rec struct {
+		txid  chainhash.Hash
+		topic string
+		vouts []uint32
+	}
+	var all []rec
+	for rows.Next() {
+		var id, v []byte
+		var r rec
+		if err := rows.Scan(&id, &r.topic, &v); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if len(id) != 32 || len(v)%4 != 0 {
+			_ = rows.Close()
+			return errors.New("store: malformed readmission record")
+		}
+		copy(r.txid[:], id)
+		for i := 0; i < len(v); i += 4 {
+			r.vouts = append(r.vouts, binary.BigEndian.Uint32(v[i:]))
+		}
+		all = append(all, r)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, r := range all {
+		if err := fn(r.txid, r.topic, r.vouts); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *sqliteIndex) SetInteraction(ctx context.Context, host, topic string, since float64) error {

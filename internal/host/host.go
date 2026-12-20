@@ -124,6 +124,10 @@ func NewFrom(ctx context.Context, cfg *config.Config, getenv func(string) string
 	return h, nil
 }
 
+// The store says what a torn blob's repair lets in again (pkg/module
+// refuses a storage that cannot).
+var _ module.Readmitter = (*store.Store)(nil)
+
 func build(cfg *config.Config, getenv func(string) string, m *metrics.Metrics, trk *tracker.Bridge, st *store.Store, log *slog.Logger) (*Host, error) {
 	return buildReusing(cfg, getenv, m, trk, st, log, nil)
 }

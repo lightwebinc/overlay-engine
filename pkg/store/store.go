@@ -161,6 +161,13 @@ type Index interface {
 	// applied records: an operator's tool, never the admission path).
 	Applied(ctx context.Context, topic string) ([]chainhash.Hash, error)
 	SetInteraction(ctx context.Context, host, topic string, since float64) error
+	// PutReadmit records the outputs of txid that topic may admit again
+	// after a torn blob's repair (torn.go), replacing any record;
+	// DeleteReadmit forgets it (absent is no error); Readmits visits every
+	// record.
+	PutReadmit(ctx context.Context, txid chainhash.Hash, topic string, vouts []uint32) error
+	DeleteReadmit(ctx context.Context, txid chainhash.Hash, topic string) error
+	Readmits(ctx context.Context, fn func(txid chainhash.Hash, topic string, vouts []uint32) error) error
 	Interaction(ctx context.Context, host, topic string) (float64, error)
 
 	// Tx reads a transaction's meta; nil when absent.

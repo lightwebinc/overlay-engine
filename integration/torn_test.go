@@ -35,8 +35,10 @@ func init() {
 
 type countManager struct{}
 
-func (countManager) IdentifyAdmissibleOutputs(_ context.Context, beef *transaction.Beef, txid *chainhash.Hash, _ []uint32) (overlay.AdmittanceInstructions, error) {
-	ai := overlay.AdmittanceInstructions{OutputsToAdmit: []uint32{}, CoinsToRetain: []uint32{}}
+// IdentifyAdmissibleOutputs admits every output and retains every
+// previous coin (its spent row stays, as a history topic keeps it).
+func (countManager) IdentifyAdmissibleOutputs(_ context.Context, beef *transaction.Beef, txid *chainhash.Hash, previousCoins []uint32) (overlay.AdmittanceInstructions, error) {
+	ai := overlay.AdmittanceInstructions{OutputsToAdmit: []uint32{}, CoinsToRetain: append([]uint32{}, previousCoins...)}
 	if tx := beef.FindTransactionForSigningByHash(txid); tx != nil {
 		for i := range tx.Outputs {
 			ai.OutputsToAdmit = append(ai.OutputsToAdmit, uint32(i)) //nolint:gosec // a test
@@ -51,6 +53,7 @@ type countIndex struct {
 	mu     sync.Mutex
 	held   map[transaction.Outpoint]bool
 	admits int
+	spends int
 }
 
 func (*countIndex) AdmissionMode() bmodule.AdmissionMode { return bmodule.AdmitLockingScript }
@@ -70,6 +73,7 @@ func (x *countIndex) OutputSpent(_ context.Context, p *bmodule.OutputSpent) erro
 	if p.Topic == "tm_count" {
 		x.mu.Lock()
 		delete(x.held, p.Outpoint)
+		x.spends++
 		x.mu.Unlock()
 	}
 	return nil
@@ -98,7 +102,7 @@ func (x *countIndex) Lookup(context.Context, *lookup.LookupQuestion) (*lookup.Lo
 		held = append(held, op.String())
 	}
 	sort.Strings(held)
-	return &lookup.LookupAnswer{Type: lookup.AnswerTypeFreeform, Result: map[string]any{"held": held, "admits": x.admits}}, nil
+	return &lookup.LookupAnswer{Type: lookup.AnswerTypeFreeform, Result: map[string]any{"held": held, "admits": x.admits, "spends": x.spends}}, nil
 }
 func (*countIndex) GetDocumentation() string       { return "ls_count" }
 func (*countIndex) GetMetaData() *overlay.MetaData { return &overlay.MetaData{Name: "ls_count"} }
@@ -128,6 +132,7 @@ func TestTornBlobAtStart(t *testing.T) {
 	type state struct {
 		Held   []string `json:"held"`
 		Admits int      `json:"admits"`
+		Spends int      `json:"spends"`
 	}
 	module := func() state {
 		t.Helper()
@@ -180,13 +185,16 @@ func TestTornBlobAtStart(t *testing.T) {
 		return tx
 	}
 
-	mixed, plain, later := f.Spend(t, 0), f.Spend(t, 1), f.Spend(t, 2)
+	mixed, plain, later, parent := f.Spend(t, 0), f.Spend(t, 1), f.Spend(t, 2), f.Spend(t, 3)
+	child := spend(parent) // spends parent.0, a coin tm_count retains
 	submit(mixed, `"tm_count":{"outputsToAdmit":[0,1],`)
 	submit(plain, `"tm_count":{"outputsToAdmit":[0,1],`)
 	submit(later, `"tm_count":{"outputsToAdmit":[0,1],`)
+	submit(parent, `"tm_count":{"outputsToAdmit":[0,1],`)
 	submit(spend(mixed), `"tm_count":{"outputsToAdmit":[0],`) // mixed.0 spent, mixed.1 not
+	submit(child, `"tm_count":{"outputsToAdmit":[0],`)
 	before := module()
-	if before.Admits != 7 || len(before.Held) != 6 || strings.Contains(strings.Join(before.Held, " "), op(mixed, 0)) {
+	if before.Admits != 10 || before.Spends != 2 || len(before.Held) != 8 || strings.Contains(strings.Join(before.Held, " "), op(mixed, 0)) {
 		t.Fatalf("module before: %+v", before)
 	}
 
@@ -194,7 +202,7 @@ func TestTornBlobAtStart(t *testing.T) {
 		hex := tx.TxID().String()
 		return filepath.Join(h.Dir(), "blobs", hex[:2], hex[2:4], hex+".beef")
 	}
-	for _, tx := range []*transaction.Transaction{mixed, plain, later} {
+	for _, tx := range []*transaction.Transaction{mixed, plain, later, child} {
 		if err := os.Truncate(blob(tx), 0); err != nil {
 			t.Fatal(err)
 		}
@@ -207,7 +215,7 @@ func TestTornBlobAtStart(t *testing.T) {
 	}
 	submit(spend(later), `"tm_count":{"outputsToAdmit":[0],`)
 	after := module()
-	if after.Admits != before.Admits+1 || len(after.Held) != len(before.Held) || strings.Contains(strings.Join(after.Held, " "), op(later, 0)) {
+	if after.Admits != before.Admits+1 || after.Spends != before.Spends+1 || len(after.Held) != len(before.Held) || strings.Contains(strings.Join(after.Held, " "), op(later, 0)) {
 		t.Fatalf("runtime: module %+v, before %+v (want the spend's output in, later.0 out)", after, before)
 	}
 	_, mt := h.Get("/metrics")
@@ -221,11 +229,14 @@ func TestTornBlobAtStart(t *testing.T) {
 
 	// The start repairs: the restore leaves the torn rows out.
 	h.Restart()
-	if _, mt := h.Get("/metrics"); !strings.Contains(mt, `overlay_go_store_blob_torn_total{reason="empty",result="repaired"} 3`) {
+	if _, mt := h.Get("/metrics"); !strings.Contains(mt, `overlay_go_store_blob_torn_total{reason="empty",result="repaired"} 4`) {
 		t.Fatalf("not repaired at start: %s", grep(mt, "blob_torn"))
 	}
+	// Stopped again before the objects come back: the readmissions are in
+	// the index and survive it.
+	h.Restart()
 	held := strings.Join(module().Held, " ")
-	for _, gone := range []string{op(mixed, 0), op(mixed, 1), op(plain, 0), op(plain, 1), op(later, 0), op(later, 1)} {
+	for _, gone := range []string{op(mixed, 0), op(mixed, 1), op(plain, 0), op(plain, 1), op(later, 0), op(later, 1), op(child, 0)} {
 		if strings.Contains(held, gone) {
 			t.Fatalf("restored a torn or spent output %s: %s", gone, held)
 		}
@@ -234,31 +245,37 @@ func TestTornBlobAtStart(t *testing.T) {
 	// Brought again (a peer's pull, a replay, the plane): admitted for the
 	// outputs whose rows the repair removed, stored and served. mixed.0 and
 	// later.0 were spent: the module is never told of them again.
-	admits := module().Admits
+	// child's spend of parent.0 (a retained coin) is not told again.
+	was := module()
 	submit(plain, `"tm_count":{"outputsToAdmit":[0,1],`)
 	submit(mixed, `"tm_count":{"outputsToAdmit":[1],`)
 	submit(later, `"tm_count":{"outputsToAdmit":[1],`)
-	if !served(plain, 0) || !served(plain, 1) || !served(mixed, 1) || !served(later, 1) {
+	submit(child, `"tm_count":{"outputsToAdmit":[0],`)
+	if !served(plain, 0) || !served(plain, 1) || !served(mixed, 1) || !served(later, 1) || !served(child, 0) {
 		t.Fatal("not served after admitted again")
 	}
 	check := func(when string) {
 		t.Helper()
 		st := module()
 		held := strings.Join(st.Held, " ")
-		for _, live := range []string{op(plain, 0), op(plain, 1), op(mixed, 1), op(later, 1)} {
+		for _, live := range []string{op(plain, 0), op(plain, 1), op(mixed, 1), op(later, 1), op(child, 0)} {
 			if !strings.Contains(held, live) {
 				t.Fatalf("%s: %s not held: %s", when, live, held)
 			}
 		}
-		for _, gone := range []string{op(mixed, 0), op(later, 0)} {
+		for _, gone := range []string{op(mixed, 0), op(later, 0), op(parent, 0)} {
 			if strings.Contains(held, gone) {
 				t.Fatalf("%s: a spent output came back as live %s: %s", when, gone, held)
 			}
 		}
 	}
 	check("admitted again")
-	if got := module().Admits - admits; got != 4 {
-		t.Fatalf("the module was told of %d admissions, want 4", got)
+	now := module()
+	if got := now.Admits - was.Admits; got != 5 {
+		t.Fatalf("the module was told of %d admissions, want 5", got)
+	}
+	if now.Spends != was.Spends {
+		t.Fatalf("a readmission told the module of %d spends again", now.Spends-was.Spends)
 	}
 	// Applied again: a further delivery is a duplicate.
 	submit(mixed, `"tm_count":{"outputsToAdmit":[],`)

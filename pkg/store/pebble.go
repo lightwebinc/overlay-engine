@@ -218,6 +218,63 @@ func kA(txid chainhash.Hash, topic string) []byte {
 	return append(k, topic...)
 }
 
+// kD is a readmission record (torn.go): txid, topic -> vouts.
+func kD(txid chainhash.Hash, topic string) []byte {
+	k := make([]byte, 0, 33+len(topic))
+	k = append(k, 'd')
+	k = append(k, txid[:]...)
+	return append(k, topic...)
+}
+
+func (p *pebbleIndex) PutReadmit(_ context.Context, txid chainhash.Hash, topic string, vouts []uint32) error {
+	v := make([]byte, 0, 4*len(vouts))
+	for _, o := range vouts {
+		v = binary.BigEndian.AppendUint32(v, o)
+	}
+	b := p.db.NewBatch()
+	defer func() { _ = b.Close() }()
+	if err := b.Set(kD(txid, topic), v, nil); err != nil {
+		return err
+	}
+	return p.commit(b)
+}
+
+func (p *pebbleIndex) DeleteReadmit(_ context.Context, txid chainhash.Hash, topic string) error {
+	b := p.db.NewBatch()
+	defer func() { _ = b.Close() }()
+	if err := b.Delete(kD(txid, topic), nil); err != nil {
+		return err
+	}
+	return p.commit(b)
+}
+
+func (p *pebbleIndex) Readmits(ctx context.Context, fn func(txid chainhash.Hash, topic string, vouts []uint32) error) error {
+	it, err := p.db.NewIter(&pebble.IterOptions{LowerBound: []byte{'d'}, UpperBound: []byte{'e'}})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = it.Close() }()
+	for ok := it.First(); ok; ok = it.Next() {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		k, v := it.Key(), it.Value()
+		if len(k) < 33 || len(v)%4 != 0 {
+			return errors.New("store: malformed readmission record")
+		}
+		var txid chainhash.Hash
+		copy(txid[:], k[1:33])
+		vouts := make([]uint32, 0, len(v)/4)
+		for i := 0; i < len(v); i += 4 {
+			vouts = append(vouts, binary.BigEndian.Uint32(v[i:]))
+		}
+		if err := fn(txid, string(k[33:]), vouts); err != nil {
+			return err
+		}
+	}
+	return it.Error()
+}
+
 func kI(host, topic string) []byte {
 	k := make([]byte, 0, 2+len(host)+len(topic))
 	k = append(k, 'i')

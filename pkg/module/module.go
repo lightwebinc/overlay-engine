@@ -585,6 +585,15 @@ func Merge(insts []*Instance, h Host, m *metrics.Metrics) (*Mounted, error) {
 	for _, t := range h.Topics {
 		carried[t] = true
 	}
+	// A storage that cannot say what a torn blob's repair lets in again
+	// would let a readmission show the modules outputs they saw spent.
+	var rd Readmitter
+	if h.Storage != nil {
+		var ok bool
+		if rd, ok = h.Storage.(Readmitter); !ok {
+			return nil, fmt.Errorf("the host's storage (%T) does not implement module.Readmitter", h.Storage)
+		}
+	}
 	out := &Mounted{
 		TopicManagers: map[string]engine.TopicManager{}, LookupServices: map[string]engine.LookupService{},
 		Owner: map[string]string{}, Restorers: map[string]bmodule.Restorer{}, RestoreTopics: map[string][]string{},
@@ -602,7 +611,6 @@ func Merge(insts []*Instance, h Host, m *metrics.Metrics) (*Mounted, error) {
 			if tm == nil {
 				return nil, fmt.Errorf("module %q claims topic %q with no manager", name, topic)
 			}
-			rd, _ := h.Storage.(readmitter)
 			out.TopicManagers[topic] = instrument(topic, &topicAdapter{tm: tm, mod: name, topic: topic, guard: h.Guard}, m, h.Log, rd)
 			out.Owner[topic] = name
 			if pc, ok := tm.(Prechecker); ok {
@@ -632,7 +640,7 @@ func Merge(insts []*Instance, h Host, m *metrics.Metrics) (*Mounted, error) {
 			if svc == nil {
 				return nil, fmt.Errorf("module %q claims lookup service %q with no service", name, ls)
 			}
-			out.LookupServices[ls] = &lookupAdapter{svc: svc, mod: name, name: ls, guard: h.Guard}
+			out.LookupServices[ls] = &lookupAdapter{svc: svc, mod: name, name: ls, guard: h.Guard, rd: rd}
 			out.Owner[ls] = name
 			// Only a fresh instance restores: a kept one's index is live.
 			if r, ok := svc.(bmodule.Restorer); ok && inst.Fresh {
@@ -773,10 +781,15 @@ func (mt *Mounted) ApplyChanges(ctx context.Context, h Host) (map[string]int, er
 // restorePage is how many rows one storage read returns during restore.
 const restorePage = 1000
 
-// readmitter is the storage's answer for an object a torn blob's repair
-// lets in again (pkg/store torn.go): the outputs the topic may admit.
-type readmitter interface {
+// Readmitter is the storage's side of an object a torn blob's repair lets
+// in again (pkg/store torn.go): the outputs the topic may admit, and the
+// spends of its inputs it already made. A host's storage must implement it
+// (Merge refuses one that does not), or a readmission would show the
+// modules outputs they saw spent.
+type Readmitter interface {
 	Readmit(txid chainhash.Hash, topic string) ([]uint32, bool)
+	ReadmitInputs(ctx context.Context, txid chainhash.Hash, topic string, inputs []transaction.Outpoint) error
+	ReadmitSpent(txid chainhash.Hash, topic string, op transaction.Outpoint) bool
 }
 
 // timedManager times IdentifyAdmissibleOutputs as the admit stage and counts
@@ -788,10 +801,10 @@ type timedManager struct {
 	topic string
 	m     *metrics.Metrics
 	log   *slog.Logger
-	rd    readmitter
+	rd    Readmitter
 }
 
-func instrument(topic string, tm engine.TopicManager, m *metrics.Metrics, log *slog.Logger, rd readmitter) engine.TopicManager {
+func instrument(topic string, tm engine.TopicManager, m *metrics.Metrics, log *slog.Logger, rd Readmitter) engine.TopicManager {
 	if m == nil && rd == nil {
 		return tm
 	}
@@ -817,6 +830,15 @@ func (t *timedManager) IdentifyAdmissibleOutputs(ctx context.Context, beef *tran
 	if err == nil && t.rd != nil && txid != nil {
 		if allowed, ok := t.rd.Readmit(*txid, t.topic); ok {
 			ai = readmitOnly(ai, allowed)
+			var inputs []transaction.Outpoint
+			if tx := beef.FindTransactionByHash(txid); tx != nil {
+				for _, in := range tx.Inputs {
+					if in.SourceTXID != nil {
+						inputs = append(inputs, transaction.Outpoint{Txid: *in.SourceTXID, Index: in.SourceTxOutIndex})
+					}
+				}
+			}
+			err = t.rd.ReadmitInputs(ctx, *txid, t.topic, inputs)
 		}
 	}
 	if t.m == nil {
