@@ -17,7 +17,7 @@ require (
 	github.com/lightwebinc/bdns v0.18.1
 	github.com/lightwebinc/bfinger v0.16.0
 	github.com/lightwebinc/blogs v0.12.0
-	github.com/lightwebinc/borg v0.15.1
+	github.com/lightwebinc/borg v0.15.2
 	github.com/lightwebinc/bsecret v0.14.0
 	github.com/lightwebinc/bstore v0.49.1
 	github.com/lightwebinc/bweb v0.20.0
