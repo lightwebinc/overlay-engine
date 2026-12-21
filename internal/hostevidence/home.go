@@ -109,6 +109,7 @@ func (s Settings) Exists() bool {
 
 // opened is a locked home.
 type opened struct {
+	home   string
 	e      *bwallet.Embedded
 	unlock func()
 }
@@ -145,7 +146,7 @@ func (s Settings) open(create bool) (*opened, bool, error) {
 		return nil, false, fmt.Errorf("the host stamp home %s: %w", s.Home, err)
 	}
 	e.Originator, e.Mainnet = Originator, s.Mainnet
-	return &opened{e: e, unlock: unlock}, created, nil
+	return &opened{home: s.Home, e: e, unlock: unlock}, created, nil
 }
 
 // legs are the chain parts the home needs to mint and pay.

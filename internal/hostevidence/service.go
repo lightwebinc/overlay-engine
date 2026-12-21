@@ -15,6 +15,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/lightwebinc/bcommon/bwallet"
 	"github.com/lightwebinc/bcommon/hoststamp"
 )
 
@@ -45,8 +46,32 @@ type Service struct {
 		CurrentHeight(context.Context) (uint32, error)
 	}
 	// height is the last tip the header source gave; 0 before the first.
-	height  atomic.Uint32
+	height atomic.Uint32
+	// tipAt is when, in Unix nanoseconds, the header source last gave its
+	// tip; 0 before the first.
+	tipAt   atomic.Int64
 	tipSaid time.Time
+	// now is the clock; tests replace it.
+	now func() time.Time
+
+	// home is the home's directory; inbox puts the payments "fund" drops
+	// there while the engine runs in the pool.
+	dir   string
+	inbox *inbox
+}
+
+// tipStale is how old the last tip may be before its use is warned of
+// loudly: sheets are then rotated by age late.
+const tipStale = 30 * time.Minute
+
+// tipAge is how long ago the header source last gave its tip; 0 before
+// the first.
+func (s *Service) tipAge() time.Duration {
+	at := s.tipAt.Load()
+	if at == 0 {
+		return 0
+	}
+	return s.now().Sub(time.Unix(0, at))
 }
 
 // answerTTL is how long an answer is served again before it is built anew.
@@ -64,18 +89,27 @@ func (s *Service) readTip() error {
 		return err
 	}
 	s.height.Store(n)
+	s.tipAt.Store(s.now().UnixNano())
 	return nil
 }
 
 // tip is hoststamp's Tip: the header source's tip, or the last one it gave
 // when it cannot answer. Run starts hoststamp only after a first good
-// read, so it is never 0 there.
+// read, so it is never 0 there. Evidence is presented however old the
+// tip: a door judges a carrier's age itself. A tip older than tipStale is
+// warned of loudly, at most once a minute.
 func (s *Service) tip() uint32 {
 	if err := s.readTip(); err != nil {
+		age := s.tipAge()
 		s.mu.Lock()
-		if time.Since(s.tipSaid) >= time.Minute {
-			s.tipSaid = time.Now()
-			s.log.Warn("HOST STAMPS: the header source cannot give its tip; the last one is used", "height", s.height.Load(), "err", err.Error())
+		if now := s.now(); now.Sub(s.tipSaid) >= time.Minute {
+			s.tipSaid = now
+			if age > tipStale {
+				s.log.Warn(fmt.Sprintf("HOST STAMPS: no tip from the header source for %s; sheets are rotated by age late; doors with an age limit may refuse this host's evidence", age.Round(time.Second)),
+					"height", s.height.Load(), "err", err.Error())
+			} else {
+				s.log.Warn("HOST STAMPS: the header source cannot give its tip; the last one is used", "height", s.height.Load(), "age", age.Round(time.Second).String(), "err", err.Error())
+			}
 		}
 		s.mu.Unlock()
 	}
@@ -139,7 +173,16 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	svc := &Service{log: log, names: map[[32]byte]string{}, headers: l.headers}
+	fundScript, err := h.e.Signer().FundScript()
+	if err != nil {
+		h.unlock()
+		return nil, err
+	}
+	svc := &Service{log: log, names: map[[32]byte]string{}, headers: l.headers, now: time.Now, dir: s.Home}
+	svc.inbox = &inbox{home: s.Home, pool: h.e.Pool, now: func() time.Time { return svc.now() }, info: log.Info, warn: log.Warn,
+		imp: func(ctx context.Context, txid string) (*bwallet.Import, error) {
+			return bwallet.ImportTxid(ctx, txid, fundScript, l.chain, l.headers)
+		}}
 	host, err := hoststamp.New(hoststamp.Config{
 		Home: h.e, Signer: h.e.Signer(), State: filepath.Join(s.Home, stateFile),
 		Settler: l.settler, Chain: l.chain, Tip: svc.tip, MaxAge: s.MaxAge, MinConf: s.MinConf,
@@ -167,14 +210,22 @@ func (s *Service) Close() {
 	}
 }
 
-// Run keeps the evidence until ctx ends.
+// Run keeps the evidence until ctx ends. It writes fund.json, for "fund"
+// to pay while the engine runs, and puts what "fund" drops in the inbox in
+// the pool, once at start and every inboxEvery.
 func (s *Service) Run(ctx context.Context) {
+	if err := writeFundInfo(s.dir, s.home.e); err != nil {
+		s.log.Warn("HOST STAMPS: fund.json cannot be written; overlay-engine fund cannot pay while the engine runs", "err", err.Error())
+	}
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { s.runInbox(ctx) })
 	addr, _ := s.home.e.FundAddress(s.home.e.Mainnet)
 	s.log.Info("host stamps ON: the engine keeps evidence for the topics it carries",
 		"identity", s.home.e.Signer().IdentityHex(), "fund_address", addr,
 		"pool_sats", s.home.e.Pool.Balance(), "pool_coins", s.home.e.Pool.Count())
 	if s.home.e.Pool.Count() == 0 {
-		s.log.Warn("HOST STAMPS: the home holds no coin; nothing is minted until it is funded (overlay-engine fund) and the engine restarted")
+		s.log.Warn("HOST STAMPS: the home holds no coin; nothing is minted until it is funded (overlay-engine fund)")
 	}
 	// No sheet is minted or judged by age before the tip is known.
 	for s.readTip() != nil {
@@ -186,6 +237,21 @@ func (s *Service) Run(ctx context.Context) {
 		}
 	}
 	s.host.Run(ctx)
+}
+
+// runInbox drains the fund inbox at start and every inboxEvery until ctx
+// ends.
+func (s *Service) runInbox(ctx context.Context) {
+	t := time.NewTicker(inboxEvery)
+	defer t.Stop()
+	for {
+		s.inbox.drain(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // SetTopics names the topics the engine carries now: each gets evidence.
@@ -257,18 +323,21 @@ func (s *Service) Collector(namespace string) prometheus.Collector {
 			"Carried topics with a live host stamp carrier.", nil, nil),
 		sheets: prometheus.NewDesc(prometheus.BuildFQName(namespace, "hoststamp", "sheets"),
 			"Sheets of host stamps the live carriers stand on.", nil, nil),
+		tipAge: prometheus.NewDesc(prometheus.BuildFQName(namespace, "hoststamp", "tip_age_seconds"),
+			"Seconds since the header source last gave its tip; 0 before the first. Sheets are rotated by age from it.", nil, nil),
 	}
 }
 
 type collector struct {
-	s                      *Service
-	pool, carriers, sheets *prometheus.Desc
+	s                              *Service
+	pool, carriers, sheets, tipAge *prometheus.Desc
 }
 
 func (c *collector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.pool
 	ch <- c.carriers
 	ch <- c.sheets
+	ch <- c.tipAge
 }
 
 func (c *collector) Collect(ch chan<- prometheus.Metric) {
@@ -276,4 +345,5 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.pool, prometheus.GaugeValue, float64(c.s.home.e.Pool.Balance()))
 	ch <- prometheus.MustNewConstMetric(c.carriers, prometheus.GaugeValue, float64(len(a.Topics)))
 	ch <- prometheus.MustNewConstMetric(c.sheets, prometheus.GaugeValue, float64(len(a.Sheets)))
+	ch <- prometheus.MustNewConstMetric(c.tipAge, prometheus.GaugeValue, c.s.tipAge().Seconds())
 }
