@@ -6,6 +6,7 @@
 //	               429 to a remote client over its budget (SubmitBudget)
 //	POST /lookup   BRC-24: {service, query}; answers {type, outputs:[{beef:[bytes], outputIndex}]}
 //	GET  /listTopicManagers
+//	GET  /hostEvidence
 //	               the topic managers this host carries, name to metadata, as
 //	               overlay-express answers it; with an ETag (a matching
 //	               If-None-Match answers 304). overlay-bridge -topics-from
@@ -117,6 +118,9 @@ type Deps struct {
 	// TopicManagers lists the carried topic managers (the engine's
 	// ListTopicManagers); nil leaves GET /listTopicManagers unserved.
 	TopicManagers func() map[string]*overlay.MetaData
+	// HostEvidence answers the engine's host evidence (GET /hostEvidence):
+	// ok false is no host stamp home, answered 404, as is a nil func.
+	HostEvidence func() (any, bool)
 	// Trust judges overlay-bridge's SPV marker on POST /submit; nil is
 	// trust off (a marker counts as disabled and the object is verified in
 	// full).
@@ -148,6 +152,7 @@ func Handler(d Deps) http.Handler {
 	mux.HandleFunc("POST /lookup", func(w http.ResponseWriter, r *http.Request) { lookupRoute(d, w, r) })
 	if d.TopicManagers != nil {
 		mux.HandleFunc("GET /listTopicManagers", func(w http.ResponseWriter, r *http.Request) { listTopicManagers(d, w, r) })
+		mux.HandleFunc("GET /hostEvidence", func(w http.ResponseWriter, _ *http.Request) { hostEvidence(d, w) })
 	}
 	if d.Reload != nil {
 		mux.HandleFunc("POST /admin/reload", func(w http.ResponseWriter, r *http.Request) {
@@ -704,6 +709,23 @@ func listTopicManagers(d Deps, w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body)
+}
+
+// hostEvidence answers the engine's host evidence: its sheets and a
+// carrier for each carried topic (internal/hostevidence Answer), or 404
+// when the engine keeps none, which overlay-bridge reads as "offers none".
+func hostEvidence(d Deps, w http.ResponseWriter) {
+	if d.HostEvidence == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "this engine keeps no host evidence"})
+		return
+	}
+	a, ok := d.HostEvidence()
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "this engine keeps no host evidence"})
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	writeJSON(w, http.StatusOK, a)
 }
 
 // etagMatches is If-None-Match's weak comparison: any listed tag, weak or

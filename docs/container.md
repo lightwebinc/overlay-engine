@@ -16,7 +16,7 @@ below.
 
 | What | Value |
 | --- | --- |
-| Command | `/usr/local/bin/overlay-engine` (the entrypoint): `version`, `store <cmd>` as for the binary |
+| Command | `/usr/local/bin/overlay-engine` (the entrypoint): `version`, `store <cmd>`, `fund` and `withdraw` as for the binary |
 | User | uid and gid 65532 |
 | Volume | `/var/lib/overlay-engine`: the index, the BEEF blobs, each module's state directory, the topics asked for on demand. The image carries it empty, owned by 65532, mode 0700, so a new named volume starts writable. A bind mount keeps the host directory's owner: make it writable by 65532 |
 | Port | 8280 (`OVERLAY_PORT`): `/submit`, `/lookup`, the GASP routes, `/healthz`, `/readyz`, `/metrics`. A module's terms route (`<MODULE>_LISTEN`) is a port you choose and publish |

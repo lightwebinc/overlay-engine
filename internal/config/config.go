@@ -31,6 +31,9 @@ func (e *Error) Error() string { return e.msg }
 
 func errf(format string, a ...any) error { return &Error{fmt.Sprintf(format, a...)} }
 
+// Errorf is a configuration error found outside this package.
+func Errorf(format string, a ...any) error { return errf(format, a...) }
+
 // Genesis block hashes of the networks the scope can default.
 const (
 	GenesisMain = "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"

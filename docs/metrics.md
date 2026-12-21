@@ -201,3 +201,13 @@ configured.
 | `overlay_go_replay_lag_seconds` | `topic`, `peer` | Seconds since the last replay of the topic from the peer that ended `ok` (since start before the first) |
 | `overlay_go_replay_round_seconds` | | Histogram: one topic's replay from one peer in a round, every question and submission included |
 | `overlay_go_replay_topics` | | Topics repaired by replay; 0 with `OVERLAY_REPLAY=false`, no peers or no replayer |
+
+## Host stamps
+
+With a [host stamp home](configuration.md#host-stamps):
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `overlay_go_hoststamp_pool_sats` | gauge | Satoshis in the home's pool: what pays for new sheets |
+| `overlay_go_hoststamp_carriers` | gauge | Carried topics with a live carrier |
+| `overlay_go_hoststamp_sheets` | gauge | Sheets the live carriers stand on |

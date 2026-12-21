@@ -58,6 +58,11 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_GASP_ROUND_BUDGET` | `32` | Catch-up requests in flight to all peers together, and the pulls or walks running at once (1 to 1024). With `1`, a round asks one request at a time. |
 | `OVERLAY_GASP_PEER_FAILURES` | `2` | Requests to one peer in a row with no answer (refused, reset, timed out after 30 s, an answer whose body stalls or breaks) after which the peer is set aside for the rest of the round: its requests in flight are ended, its remaining topics wait for the next round, which asks it again (1 to 1000). A 5xx is an answer: it fails its own pull only, unless as many topics met one and the peer answered nothing well in the round. |
 | `OVERLAY_GASP_ALLOW` | loopback and the peers' addresses | Who may call the GASP peer routes: comma list of addresses or prefixes (`192.0.2.22`, `192.0.2.0/24`). A list given replaces the default, loopback included. |
+| `OVERLAY_HOSTSTAMP_HOME` | `hoststamp` beside the index | Absolute directory of the [host stamp](#host-stamps) home. The engine opens it at start only when it exists; `overlay-engine fund` creates it. |
+| `OVERLAY_HOSTSTAMP_SETTLE` | unset | With a home: where a new sheet of host stamps is mined, `rpc:URL`, `arcade:URL` or `arc:URL`. A home without it is a startup error. |
+| `OVERLAY_HOSTSTAMP_CHAIN` | unset | With a home: the chain view a sheet's fate and a payment are asked of, for example `asset:http://node:8090` or `woc:main`. A home without it is a startup error. |
+| `OVERLAY_HOSTSTAMP_MAX_AGE` | `0` (none) | The strictest door's host `MaxAge`, in blocks: the next sheet is minted ahead in time to replace one that would grow too old. |
+| `OVERLAY_HOSTSTAMP_MIN_CONF` | `0` (none) | The strictest door's host `MinConf`: a sheet is not used before it has this many confirmations. |
 | `OVERLAY_GASP_SERVE_PER_SEC` | `2000` | Requests a second each allowed caller may make of the peer routes, bursts of twice that; all callers together get twice the rate. Past it: 429 with `Retry-After`. |
 | `OVERLAY_REPLAY` | `true` | Ordered replay of the topics GASP never carries ([catch-up.md](catch-up.md), "Ordered replay"): with peers, each such topic whose module is a replayer is walked from every peer in every round. `false` leaves them to the applications' own fill. |
 | `OVERLAY_REPLAY_QUESTIONS` | `256` | Questions one call of a module's replayer may ask the peer (1 to 100000). |
@@ -244,6 +249,36 @@ workers, and the engine admits a few thousand
 small objects a second per host. A host fed by a remote bridge at a higher
 rate, or a benchmark, raises them or sets 0.
 
+## Host stamps
+
+A host stamp shows, from headers alone, that the engine tied coin to the
+chain for a topic it wants delivered (1bsv-ops host-stamps design). The
+engine keeps them from a home of its own. With no home nothing changes:
+`GET /hostEvidence` answers 404 and the bridge offers no evidence.
+
+Funding is the only thing an operator does. Stop the engine, then:
+
+```sh
+overlay-engine fund                                          # create the home, print its fund address
+overlay-engine fund -wallet json+http://127.0.0.1:3321 -sats 100000
+overlay-engine fund -txid <txid>                             # a mined payment to the fund address
+```
+
+`fund` reads the same settings as the engine (`OVERLAY_ENV_FILE`). The
+wallet is a BRC-100 wallet on this machine (loopback only); it pays the
+home's fund address, and the payment goes into the home's pool once mined.
+Start the engine again: it mints a sheet of stamps in the background,
+keeps one carrier for each topic it carries (renewed each period, following
+reloads and topics on demand), and serves them at `GET /hostEvidence`.
+
+`overlay-engine withdraw -wallet URL [-sats N] [-yes]` pays the largest coin
+of the pool back to the wallet as a BRC-29 payment; without `-yes` it only
+says what it would pay. Coin already in a sheet of stamps stays there.
+`-redeliver TXID` hands an earlier withdrawal to the wallet again.
+
+The engine holds the home while it runs; `fund` and `withdraw` refuse it
+until the engine stops.
+
 ## Responses
 
 | Route | Status | When |
@@ -260,6 +295,8 @@ rate, or a benchmark, raises them or sets 0.
 | | 500 | The lookup service panicked (recovered; [metrics.md](metrics.md), "Panics") |
 | any route | 500 | `{"error":"internal error"}`: the route panicked. The host recovered it, logged it with its stack and counted it; the next request is served. |
 | `GET /listTopicManagers` | 200 | The carried topic managers, `{topic: {name, shortDescription, iconURL, version, informationURL}}`, as overlay-express answers; with an `ETag`, and 304 to a matching `If-None-Match` |
+| `GET /hostEvidence` | 200 | The engine's [host evidence](#host-stamps): `{"sheets": [hex], "topics": {topic: hex carrier}}`, read by the overlay bridge beside it |
+| | 404 | No host stamp home: the engine offers no evidence |
 | `GET /admin/topics` | 200 | From loopback: `{entries, file}`, the asks [on demand](#topics-on-demand) |
 | `POST /admin/topics` | 200 | From loopback: `{id, settings, ttl_seconds}`; answers `{entry, reload}` once the reload is done; 400 for a setting an ask may not set |
 | `DELETE /admin/topics/{id}` | 200 | From loopback: `{removed, reload}` |

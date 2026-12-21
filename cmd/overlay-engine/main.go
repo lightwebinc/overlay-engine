@@ -5,6 +5,8 @@
 //	overlay-engine                 run the host (configuration from the environment and
 //	                               OVERLAY_ENV_FILE; SIGHUP reads the topic settings again)
 //	overlay-engine store <cmd>     inspect, back up or maintain a store (pkg/host/store.go)
+//	overlay-engine fund ...        create and fund the host stamp home (docs/configuration.md)
+//	overlay-engine withdraw ...    pay the host stamp home's coin back to a wallet
 //	overlay-engine version
 package main
 
