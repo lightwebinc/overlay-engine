@@ -164,11 +164,10 @@ func run(version string, log *slog.Logger) error {
 	}
 	// Host stamps (internal/hostevidence): only with a home, which the
 	// operator creates by funding it.
-	hs, err := openHostStamps(get, log)
-	if err != nil {
-		_ = h.Close(context.Background())
-		return err
-	}
+	// A home that cannot run is said loudly and left off: the engine
+	// serves as it would with none.
+	hs := hostevidence.Start(get, log)
+	h.Metrics.Reg.MustRegister(hostevidence.EnabledGauge(metrics.Namespace, hs != nil))
 	var wire func(*ihost.Host)
 	if hs != nil {
 		defer hs.Close()
@@ -239,22 +238,4 @@ func run(version string, log *slog.Logger) error {
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return srv.Shutdown(sctx)
-}
-
-// openHostStamps opens the host stamp service when its home exists, and
-// says why none runs when it does not.
-func openHostStamps(get func(string) string, log *slog.Logger) (*hostevidence.Service, error) {
-	s, err := hostevidence.Load(get)
-	if err != nil {
-		return nil, config.Errorf("host stamps: %v", err)
-	}
-	if !s.Exists() {
-		log.Info("host stamps off: no home (overlay-engine fund creates one)", "home", s.Home)
-		return nil, nil
-	}
-	svc, err := hostevidence.Open(s, log)
-	if err != nil {
-		return nil, config.Errorf("host stamps: the home %s: %v", s.Home, err)
-	}
-	return svc, nil
 }

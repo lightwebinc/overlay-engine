@@ -299,6 +299,16 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	if need > largest {
 		return fmt.Errorf("the pool's largest coin is %d sat; %d sat and the %d sat fee do not fit in it", largest, pay, whole)
 	}
+	pend, err := pendingSheets(s.Home)
+	if err != nil {
+		return err
+	}
+	if len(pend) > 0 {
+		say(out, "sheets of host stamps signed and not settled: %s", strings.Join(pend, ", "))
+		if yes {
+			return fmt.Errorf("withdraw: %d sheet(s) of host stamps are signed and not settled; their coin may still be in the pool's record: start the engine until they settle, then withdraw", len(pend))
+		}
+	}
 	if !yes {
 		say(out, "would pay %d sat to the wallet at %s (identity %s) as a BRC-29 payment\nnothing was spent: run again with -yes", pay, walletURL, recipient)
 		return nil
@@ -404,4 +414,31 @@ func redeliverNotice(ctx context.Context, home, walletURL, txid string, out io.W
 	}
 	say(out, "withdrawal %s handed to the wallet at %s", txid, walletURL)
 	return nil
+}
+
+// pendingSheets are the sheets hoststamp signed and has not settled, by
+// txid, from its state file in the home.
+func pendingSheets(home string) ([]string, error) {
+	raw, err := os.ReadFile(filepath.Join(home, stateFile)) //nolint:gosec // the home
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var st struct {
+		Pending []struct {
+			Tree struct {
+				Txid string `json:"txid"`
+			} `json:"tree"`
+		} `json:"pending"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return nil, fmt.Errorf("%s: %w", stateFile, err)
+	}
+	out := make([]string, 0, len(st.Pending))
+	for _, p := range st.Pending {
+		out = append(out, p.Tree.Txid)
+	}
+	return out, nil
 }

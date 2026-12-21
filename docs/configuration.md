@@ -59,8 +59,8 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_GASP_PEER_FAILURES` | `2` | Requests to one peer in a row with no answer (refused, reset, timed out after 30 s, an answer whose body stalls or breaks) after which the peer is set aside for the rest of the round: its requests in flight are ended, its remaining topics wait for the next round, which asks it again (1 to 1000). A 5xx is an answer: it fails its own pull only, unless as many topics met one and the peer answered nothing well in the round. |
 | `OVERLAY_GASP_ALLOW` | loopback and the peers' addresses | Who may call the GASP peer routes: comma list of addresses or prefixes (`192.0.2.22`, `192.0.2.0/24`). A list given replaces the default, loopback included. |
 | `OVERLAY_HOSTSTAMP_HOME` | `hoststamp` beside the index | Absolute directory of the [host stamp](#host-stamps) home. The engine opens it at start only when it exists; `overlay-engine fund` creates it. |
-| `OVERLAY_HOSTSTAMP_SETTLE` | unset | With a home: where a new sheet of host stamps is mined, `rpc:URL`, `arcade:URL` or `arc:URL`. A home without it is a startup error. |
-| `OVERLAY_HOSTSTAMP_CHAIN` | unset | With a home: the chain view a sheet's fate and a payment are asked of, for example `asset:http://node:8090` or `woc:main`. A home without it is a startup error. |
+| `OVERLAY_HOSTSTAMP_SETTLE` | unset | With a home: where a new sheet of host stamps is mined, `rpc:URL`, `arcade:URL` or `arc:URL`. A home without it stays off, with a `HOST STAMPS OFF` warning. |
+| `OVERLAY_HOSTSTAMP_CHAIN` | unset | With a home: the chain view a sheet's fate and a payment are asked of, for example `asset:http://node:8090` or `woc:main`. A home without it stays off, with a `HOST STAMPS OFF` warning. |
 | `OVERLAY_HOSTSTAMP_MAX_AGE` | `0` (none) | The strictest door's host `MaxAge`, in blocks: the next sheet is minted ahead in time to replace one that would grow too old. |
 | `OVERLAY_HOSTSTAMP_MIN_CONF` | `0` (none) | The strictest door's host `MinConf`: a sheet is not used before it has this many confirmations. |
 | `OVERLAY_GASP_SERVE_PER_SEC` | `2000` | Requests a second each allowed caller may make of the peer routes, bursts of twice that; all callers together get twice the rate. Past it: 429 with `Retry-After`. |
@@ -277,7 +277,14 @@ says what it would pay. Coin already in a sheet of stamps stays there.
 `-redeliver TXID` hands an earlier withdrawal to the wallet again.
 
 The engine holds the home while it runs; `fund` and `withdraw` refuse it
-until the engine stops.
+until the engine stops. `withdraw -yes` also refuses while a sheet is
+signed and not settled; start the engine until it settles.
+
+A home the engine cannot run (a setting above missing or malformed) never
+stops the engine: it logs `HOST STAMPS OFF` with the reason, answers 404 at
+`GET /hostEvidence`, and `overlay_go_hoststamp_enabled` is 0. Nothing is
+minted before the header source has given its tip once; when it fails
+later, the last tip it gave is used.
 
 ## Responses
 

@@ -204,10 +204,11 @@ configured.
 
 ## Host stamps
 
-With a [host stamp home](configuration.md#host-stamps):
+`enabled` always; the others with a running [host stamp home](configuration.md#host-stamps):
 
 | Metric | Type | Meaning |
 |---|---|---|
+| `overlay_go_hoststamp_enabled` | gauge | 1 while the engine keeps host evidence, 0 otherwise (no home, or a home that cannot run) |
 | `overlay_go_hoststamp_pool_sats` | gauge | Satoshis in the home's pool: what pays for new sheets |
 | `overlay_go_hoststamp_carriers` | gauge | Carried topics with a live carrier |
 | `overlay_go_hoststamp_sheets` | gauge | Sheets the live carriers stand on |

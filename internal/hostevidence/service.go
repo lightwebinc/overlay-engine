@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -35,11 +37,90 @@ type Service struct {
 
 	mu    sync.Mutex
 	names map[[32]byte]string
+	// cached is the last answer, until cachedAt + answerTTL.
+	cached   *Answer
+	cachedAt time.Time
+
+	headers interface {
+		CurrentHeight(context.Context) (uint32, error)
+	}
+	// height is the last tip the header source gave; 0 before the first.
+	height  atomic.Uint32
+	tipSaid time.Time
+}
+
+// answerTTL is how long an answer is served again before it is built anew.
+const answerTTL = 3 * time.Second
+
+// readTip asks the header source for its tip and keeps it.
+func (s *Service) readTip() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	n, err := s.headers.CurrentHeight(ctx)
+	if err == nil && n == 0 {
+		err = errors.New("the header source answered height 0")
+	}
+	if err != nil {
+		return err
+	}
+	s.height.Store(n)
+	return nil
+}
+
+// tip is hoststamp's Tip: the header source's tip, or the last one it gave
+// when it cannot answer. Run starts hoststamp only after a first good
+// read, so it is never 0 there.
+func (s *Service) tip() uint32 {
+	if err := s.readTip(); err != nil {
+		s.mu.Lock()
+		if time.Since(s.tipSaid) >= time.Minute {
+			s.tipSaid = time.Now()
+			s.log.Warn("HOST STAMPS: the header source cannot give its tip; the last one is used", "height", s.height.Load(), "err", err.Error())
+		}
+		s.mu.Unlock()
+	}
+	return s.height.Load()
 }
 
 // TopicID is the id a topic name is wanted under: SHA-256 of the name, as
 // a door and the bridge compute it (shard-common objfmt.TopicID).
 func TopicID(name string) [32]byte { return sha256.Sum256([]byte(name)) }
+
+// Start opens the service from the settings get reads, or answers nil
+// with the reason logged: no home (quietly), or a home that cannot run
+// (loudly, HOST STAMPS OFF). It never stops the engine.
+func Start(get func(string) string, log *slog.Logger) *Service {
+	s, err := Load(get)
+	if err != nil {
+		if s.Home != "" && s.Exists() {
+			log.Warn("HOST STAMPS OFF: the home exists and its settings do not load; the engine offers no host evidence", "home", s.Home, "err", err.Error())
+		} else {
+			log.Info("host stamps off", "why", err.Error())
+		}
+		return nil
+	}
+	if !s.Exists() {
+		log.Info("host stamps off: no home (overlay-engine fund creates one)", "home", s.Home)
+		return nil
+	}
+	svc, err := Open(s, log)
+	if err != nil {
+		log.Warn("HOST STAMPS OFF: the home exists and cannot run; the engine offers no host evidence", "home", s.Home, "err", err.Error(),
+			"fix", "set "+EnvSettle+", "+EnvChain+" and OVERLAY_CHAIN_TRACKER_URL, and valid "+EnvMaxAge+" and "+EnvMinConf+", then restart")
+		return nil
+	}
+	return svc
+}
+
+// EnabledGauge is 1 while host stamps run, 0 otherwise.
+func EnabledGauge(namespace string, on bool) prometheus.Collector {
+	g := prometheus.NewGauge(prometheus.GaugeOpts{Namespace: namespace, Subsystem: "hoststamp", Name: "enabled",
+		Help: "1 while the engine keeps host evidence from its host stamp home, 0 otherwise."})
+	if on {
+		g.Set(1)
+	}
+	return g
+}
 
 // Open opens the home in s and builds the service, or answers nil when
 // there is no home: the engine then offers no evidence. A home that cannot
@@ -58,15 +139,10 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	tip := func() uint32 {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		n, _ := l.headers.CurrentHeight(ctx)
-		return n
-	}
+	svc := &Service{log: log, names: map[[32]byte]string{}, headers: l.headers}
 	host, err := hoststamp.New(hoststamp.Config{
 		Home: h.e, Signer: h.e.Signer(), State: filepath.Join(s.Home, stateFile),
-		Settler: l.settler, Chain: l.chain, Tip: tip, MaxAge: s.MaxAge, MinConf: s.MinConf,
+		Settler: l.settler, Chain: l.chain, Tip: svc.tip, MaxAge: s.MaxAge, MinConf: s.MinConf,
 		Note: func(format string, args ...any) {
 			msg := fmt.Sprintf(format, args...)
 			if len(msg) > 10 && msg[:10] == "HOSTSTAMP:" {
@@ -80,7 +156,8 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 		h.unlock()
 		return nil, err
 	}
-	return &Service{host: host, home: h, log: log, names: map[[32]byte]string{}}, nil
+	svc.host, svc.home = host, h
+	return svc, nil
 }
 
 // Close releases the home.
@@ -99,6 +176,15 @@ func (s *Service) Run(ctx context.Context) {
 	if s.home.e.Pool.Count() == 0 {
 		s.log.Warn("HOST STAMPS: the home holds no coin; nothing is minted until it is funded (overlay-engine fund) and the engine restarted")
 	}
+	// No sheet is minted or judged by age before the tip is known.
+	for s.readTip() != nil {
+		s.log.Warn("HOST STAMPS: waiting for the header source's tip before minting")
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
 	s.host.Run(ctx)
 }
 
@@ -113,12 +199,28 @@ func (s *Service) SetTopics(names []string) {
 	}
 	s.mu.Lock()
 	s.names = byID
+	s.cached = nil
 	s.mu.Unlock()
 	s.host.Want(ids)
 }
 
-// Answer is the evidence now.
+// Answer is the evidence now, built at most every answerTTL.
 func (s *Service) Answer() Answer {
+	s.mu.Lock()
+	if s.cached != nil && time.Since(s.cachedAt) < answerTTL {
+		a := *s.cached
+		s.mu.Unlock()
+		return a
+	}
+	s.mu.Unlock()
+	a := s.build()
+	s.mu.Lock()
+	s.cached, s.cachedAt = &a, time.Now()
+	s.mu.Unlock()
+	return a
+}
+
+func (s *Service) build() Answer {
 	sheets, carriers := s.host.Evidence()
 	a := Answer{Sheets: make([]string, 0, len(sheets)), Topics: make(map[string]string, len(carriers))}
 	for _, b := range sheets {
