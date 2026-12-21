@@ -37,6 +37,8 @@ import (
 
 	"github.com/lightwebinc/overlay-engine/internal/config"
 	ihost "github.com/lightwebinc/overlay-engine/internal/host"
+	"github.com/lightwebinc/overlay-engine/internal/hostevidence"
+	"github.com/lightwebinc/overlay-engine/internal/metrics"
 	"github.com/lightwebinc/overlay-engine/pkg/module"
 )
 
@@ -85,11 +87,18 @@ func Main(o Options) int {
 		switch os.Args[1] {
 		case "store":
 			return storeMain(o.Name, o.Version, os.Args[2:])
+		case "fund", "withdraw":
+			_, get, err := config.NewSource()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "%s %s: %v\n", o.Name, os.Args[1], err)
+				return 2
+			}
+			return hostevidence.Main(os.Args[1], os.Args[2:], get, os.Stdout, os.Stderr)
 		case "version", "-version", "--version":
 			fmt.Println(o.Name, o.Version)
 			return 0
 		case "help", "-h", "--help":
-			fmt.Fprintln(os.Stderr, "usage: "+o.Name+" [store <stats|get|scan|check|checkpoint|restore|gc|prune|drop-topic> ...] [version]")
+			fmt.Fprintln(os.Stderr, "usage: "+o.Name+" [store <stats|get|scan|check|checkpoint|restore|gc|prune|drop-topic> ...] [fund ...] [withdraw ...] [version]")
 			return 0
 		}
 	}
@@ -153,7 +162,23 @@ func run(version string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	rl := ihost.NewReloader(ctx, h, src, version, log, nil)
+	// Host stamps (internal/hostevidence): only with a home, which the
+	// operator creates by funding it.
+	// A home that cannot run is said loudly and left off: the engine
+	// serves as it would with none.
+	hs := hostevidence.Start(get, log)
+	h.Metrics.Reg.MustRegister(hostevidence.EnabledGauge(metrics.Namespace, hs != nil))
+	var wire func(*ihost.Host)
+	if hs != nil {
+		defer hs.Close()
+		h.Metrics.Reg.MustRegister(hs.Collector(metrics.Namespace))
+		wire = func(h *ihost.Host) {
+			h.SetEvidence(func() (any, bool) { return hs.Answer(), true })
+			hs.SetTopics(h.TopicNames())
+		}
+		go hs.Run(ctx)
+	}
+	rl := ihost.NewReloader(ctx, h, src, version, log, wire)
 	rl.SetDynamic(dyn)
 	if dyn != nil {
 		log.Info("dynamic topics: local applications may ask for topics (/admin/topics)", "file", cfg.DynamicFile, "entries", len(dyn.List()))

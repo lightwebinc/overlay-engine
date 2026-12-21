@@ -63,6 +63,8 @@ type Host struct {
 	// onTopics serves /admin/topics.
 	onReload atomic.Pointer[func(context.Context) (any, error)]
 	onTopics atomic.Pointer[httpapi.TopicsAdmin]
+	// onEvidence answers GET /hostEvidence once SetEvidence is called.
+	onEvidence atomic.Pointer[func() (any, bool)]
 	// insts are the module instances mounted; a reload may keep some.
 	insts []*module.Instance
 	// stop ends what Start started; nil before Start.
@@ -311,7 +313,14 @@ func buildReusing(cfg *config.Config, getenv func(string) string, m *metrics.Met
 		Guard:         guard,
 		Budget:        httpapi.NewSubmitBudget(httpapi.SubmitBudgetConfig{PerSec: cfg.SubmitPerSec, BytesPerSec: cfg.SubmitBytesPerSec}),
 		TopicManagers: eng.ListTopicManagers,
-		Dynamic:       topicsHook{h},
+		HostEvidence: func() (any, bool) {
+			f := h.onEvidence.Load()
+			if f == nil {
+				return nil, false
+			}
+			return (*f)()
+		},
+		Dynamic: topicsHook{h},
 		Reload: func(ctx context.Context) (any, error) {
 			f := h.onReload.Load()
 			if f == nil {
@@ -488,6 +497,22 @@ func (h *Host) spawn(ctx context.Context, where string, fn func()) {
 		defer h.work.Done()
 		h.guard.Loop(ctx, safe.Host, where, fn)
 	}()
+}
+
+// SetEvidence serves GET /hostEvidence from f; until it is called the
+// route answers 404.
+func (h *Host) SetEvidence(f func() (any, bool)) { h.onEvidence.Store(&f) }
+
+// TopicNames are the topics the engine carries now, as GET
+// /listTopicManagers lists them, sorted.
+func (h *Host) TopicNames() []string {
+	list := h.Engine.ListTopicManagers()
+	out := make([]string, 0, len(list))
+	for n := range list {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Config is the configuration the host was built on.
