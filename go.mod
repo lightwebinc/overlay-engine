@@ -9,7 +9,7 @@ go 1.27.4
 // go-sdk v1.7.8 or later; this binary builds on v1.7.12.
 
 require (
-	github.com/bsv-blockchain/go-overlay-services v1.3.11
+	github.com/bsv-blockchain/go-overlay-services v1.3.12
 	github.com/bsv-blockchain/go-sdk v1.7.12
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.14.0
@@ -66,7 +66,7 @@ require (
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
