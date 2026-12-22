@@ -16,11 +16,16 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
+// reclaimSats is the stamp value these tests mint at: at the 1 sat default
+// the stamps hold less than the reclaim fee and are left on the chain.
+const reclaimSats = 100
+
 // withdraw -yes retires the sheets first: the unused stamps of a sheet come
 // back into the pool at once, and the used ones are reported waiting with
 // the time they free. /hostEvidence and the gauges show the reclaim.
 func TestWithdrawReclaims(t *testing.T) {
 	r := newRig(t)
+	r.s.Sats = reclaimSats
 	r.funded(t)
 	svc, _ := openService(t, r)
 	svc.SetTopics([]string{"tm_a", "tm_b"})
@@ -84,6 +89,7 @@ func TestWithdrawReclaims(t *testing.T) {
 // withdraw without -yes retires nothing.
 func TestWithdrawPreviewKeepsSheets(t *testing.T) {
 	r := newRig(t)
+	r.s.Sats = reclaimSats
 	r.funded(t)
 	svc, _ := openService(t, r)
 	svc.SetTopics([]string{"tm_a"})
@@ -105,6 +111,7 @@ func TestWithdrawPreviewKeepsSheets(t *testing.T) {
 // it has mined.
 func TestWithdrawReclaimInFlight(t *testing.T) {
 	r := newRig(t)
+	r.s.Sats = reclaimSats
 	r.funded(t)
 	svc, _ := openService(t, r)
 	svc.SetTopics([]string{"tm_a"})
@@ -140,6 +147,7 @@ func TestWithdrawReclaimInFlight(t *testing.T) {
 // the real hoststamp wrote: a layout change in bcommon fails here.
 func TestReclaimStatusLayout(t *testing.T) {
 	r := newRig(t)
+	r.s.Sats = reclaimSats
 	r.funded(t)
 	svc, _ := openService(t, r)
 	svc.SetTopics([]string{"tm_a"})
@@ -207,6 +215,7 @@ func hoststampStateSource(t *testing.T) string {
 // "already" for fund -txid: its coin is not added twice.
 func TestFundReclaimTxidAddsNothing(t *testing.T) {
 	r := newRig(t)
+	r.s.Sats = reclaimSats
 	r.funded(t)
 	svc, _ := openService(t, r)
 	svc.SetTopics([]string{"tm_a"})
@@ -245,6 +254,7 @@ func TestFundReclaimTxidAddsNothing(t *testing.T) {
 // The reclaim in flight is "already" too.
 func TestInFlightNamesReclaim(t *testing.T) {
 	r := newRig(t)
+	r.s.Sats = reclaimSats
 	r.funded(t)
 	svc, _ := openService(t, r)
 	svc.SetTopics([]string{"tm_a"})
@@ -272,6 +282,7 @@ func TestInFlightNamesReclaim(t *testing.T) {
 // A withdrawal that cannot be paid retires nothing.
 func TestWithdrawFailsBeforeRetiring(t *testing.T) {
 	r := newRig(t)
+	r.s.Sats = reclaimSats
 	r.funded(t)
 	svc, _ := openService(t, r)
 	svc.SetTopics([]string{"tm_a"})
@@ -293,6 +304,7 @@ func TestWithdrawFailsBeforeRetiring(t *testing.T) {
 // -redeliver hands it over once it has mined.
 func TestWithdrawInterruptedAwait(t *testing.T) {
 	r := newRig(t)
+	r.s.Sats = reclaimSats
 	r.funded(t)
 	w := newFakeWallet(t, r)
 	ctx, cancel := context.WithCancel(context.Background())

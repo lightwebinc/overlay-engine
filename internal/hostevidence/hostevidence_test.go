@@ -143,8 +143,8 @@ func present(t *testing.T, r *rig, svc *Service, sheets []string, topics map[str
 	t.Helper()
 	dk, _ := ec.NewPrivateKey()
 	dw, _ := wallet.NewCompletedProtoWallet(dk)
-	v := &postage.Verifier{Headers: r.chain, Policy: postage.Policy{MinValue: 100, To: postage.WalletBinder(dw, "t"), Seen: memSeen{}}}
-	d, err := door.New(door.Config{Verifier: v, Door: dk.PubKey(), Hosts: &postage.Verifier{Headers: r.chain, Policy: postage.Policy{MinValue: 100, Seen: memSeen{}}}})
+	v := &postage.Verifier{Headers: r.chain, Policy: postage.Policy{MinValue: 1, To: postage.WalletBinder(dw, "t"), Seen: memSeen{}}}
+	d, err := door.New(door.Config{Verifier: v, Door: dk.PubKey(), Hosts: &postage.Verifier{Headers: r.chain, Policy: postage.Policy{MinValue: 1, Seen: memSeen{}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

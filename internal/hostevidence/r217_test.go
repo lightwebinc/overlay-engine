@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -106,6 +107,9 @@ func (w *fakeWallet) InternalizeAction(_ context.Context, args wallet.Internaliz
 
 func (r *rig) env() func(string) string {
 	m := map[string]string{EnvHome: r.s.Home, EnvSettle: r.s.Settle, EnvChain: r.s.Chain, "OVERLAY_CHAIN_TRACKER_URL": r.url, "OVERLAY_CHAIN_NETWORK": "all"}
+	if r.s.Sats != 0 {
+		m[EnvSats] = fmt.Sprint(r.s.Sats)
+	}
 	return func(k string) string { return m[k] }
 }
 

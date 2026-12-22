@@ -12,7 +12,7 @@ func TestSheetSettings(t *testing.T) {
 	env := map[string]string{EnvHome: "/h"}
 	get := func(k string) string { return env[k] }
 	s, err := Load(get)
-	if err != nil || s.SheetMinSats() != 32*100+100 {
+	if err != nil || s.SheetMinSats() != 32*1+100 {
 		t.Fatalf("default: %d %v", s.SheetMinSats(), err)
 	}
 	env[EnvStamps], env[EnvSats] = "8", "200"
@@ -41,8 +41,8 @@ func TestFundWarnsSmallCoin(t *testing.T) {
 		return map[string]string{EnvHome: r.s.Home, EnvSettle: r.s.Settle, EnvChain: r.s.Chain, "OVERLAY_CHAIN_TRACKER_URL": r.url, "OVERLAY_CHAIN_NETWORK": "all"}[k]
 	}
 	var out, errb bytes.Buffer
-	Main("fund", []string{"-wallet", "json+http://192.0.2.1:3321", "-sats", "1000"}, get, &out, &errb)
-	if !strings.Contains(out.String(), "a sheet needs one coin of at least 3300 sat; this coin cannot mint one, and coins are not combined") {
+	Main("fund", []string{"-wallet", "json+http://192.0.2.1:3321", "-sats", "100"}, get, &out, &errb)
+	if !strings.Contains(out.String(), "a sheet needs one coin of at least 132 sat; this coin cannot mint one, and coins are not combined") {
 		t.Fatalf("no coin warning: %s", out.String())
 	}
 	out.Reset()
@@ -72,7 +72,7 @@ func TestAnswerCanMint(t *testing.T) {
 	defer svc.Close()
 	a := svc.build()
 	raw, _ := json.Marshal(a)
-	if !strings.Contains(string(raw), `"sheetMinSats":3300`) || !strings.Contains(string(raw), `"canMint":true`) {
+	if !strings.Contains(string(raw), `"sheetMinSats":132`) || !strings.Contains(string(raw), `"canMint":true`) {
 		t.Fatalf("%s", raw)
 	}
 	svc.minSats = largestPoolCoin(svc.home.e.Pool) + 1
