@@ -182,7 +182,7 @@ func TestWithdrawSubmitUnknown(t *testing.T) {
 	if got := r.balance(t); got != before {
 		t.Fatalf("coin not given back: %d -> %d", before, got)
 	}
-	if !strings.Contains(msg, "fund -txid "+txid) {
+	if !strings.Contains(msg, "also puts its change back") {
 		t.Fatalf("change not said: %s", msg)
 	}
 	r.chain.Refuse = nil
@@ -193,7 +193,7 @@ func TestWithdrawSubmitUnknown(t *testing.T) {
 		t.Fatalf("unmined redeliver exit %d: %s%s", got, out.String(), errb.String())
 	}
 	// It mines after all: handed over with its proof, and its change goes
-	// back to the pool.
+	// back to the pool, once.
 	tx := noticeTx(t, ns[0])
 	if err := r.chain.Send(tx); err != nil {
 		t.Fatal(err)
@@ -210,9 +210,79 @@ func TestWithdrawSubmitUnknown(t *testing.T) {
 	if err != nil || handed.MerklePath == nil {
 		t.Fatalf("handed BEEF has no proof: %v", err)
 	}
+	if !strings.Contains(out.String(), "is back in the pool") {
+		t.Fatalf("change: %s", out.String())
+	}
+	bal := r.balance(t)
 	out.Reset()
-	if got := Main("fund", []string{"-txid", txid}, r.env(), &out, &errb); got != 0 || !strings.Contains(out.String(), "imported 1 output") {
-		t.Fatalf("change: exit %d: %s%s", got, out.String(), errb.String())
+	if got := Main("fund", []string{"-txid", txid}, r.env(), &out, &errb); got != 0 || !strings.Contains(out.String(), "in the pool already") || r.balance(t) != bal {
+		t.Fatalf("change twice: exit %d: %s%s", got, out.String(), errb.String())
+	}
+}
+
+// A withdrawal's change is recorded: fund -txid of it adds nothing.
+func TestWithdrawThenFundTxid(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	newFakeWallet(t, r)
+	var out, errb bytes.Buffer
+	if got := Main("withdraw", []string{"-wallet", "json+http://127.0.0.1:3321", "-sats", "1000", "-yes"}, r.env(), &out, &errb); got != 0 {
+		t.Fatalf("exit %d: %s%s", got, out.String(), errb.String())
+	}
+	txid := readNotices(t, r.s.Home)[0].Txid
+	bal := r.balance(t)
+	out.Reset()
+	if got := Main("fund", []string{"-txid", txid}, r.env(), &out, &errb); got != 0 || !strings.Contains(out.String(), "in the pool already") || r.balance(t) != bal {
+		t.Fatalf("exit %d: %s%s", got, out.String(), errb.String())
+	}
+}
+
+// Each inbox drain settles an import left pending.
+func TestDrainReconciles(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	payer := r.payerHome(t)
+	svc, logb := openService(t, r)
+	sc, _ := svc.home.e.Signer().FundScript()
+	tx := r.payTo(t, payer, sc, 2500)
+	o := bwallet.Output{TxID: tx.TxID().String(), Vout: 0, Satoshis: 2500, LockingScript: hex.EncodeToString(sc.Bytes()), Height: r.chain.Height()}
+	rec, err := loadRecord(r.s.Home, svc.home.e.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Pending = append(rec.Pending, pendingImport{Txid: o.TxID, Outputs: []bwallet.Output{o}})
+	if err := rec.save(r.s.Home); err != nil {
+		t.Fatal(err)
+	}
+	before := svc.home.e.Pool.Balance()
+	svc.inbox.drain(context.Background())
+	if got := svc.home.e.Pool.Balance(); got != before+2500 || !strings.Contains(logb.String(), "interrupted fund imports settled") {
+		t.Fatalf("pool %d -> %d: %s", before, got, logb)
+	}
+	if rec, _ = loadRecord(r.s.Home, svc.home.e.Pool); len(rec.Pending) != 0 {
+		t.Fatalf("still pending: %+v", rec.Pending)
+	}
+}
+
+// A corrupt notice is left out of seeding with a warning naming it.
+func TestSeedSkipsCorruptNotice(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	good := strings.Repeat("dd", 32)
+	if _, err := writeNotice(r.s.Home, &notice{Txid: good}); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(r.s.Home, "payments", strings.Repeat("ee", 32)+".json")
+	if err := os.WriteFile(bad, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	svc, logb := openService(t, r)
+	if !strings.Contains(logb.String(), "withdrawal notice cannot be read") || !strings.Contains(logb.String(), bad) {
+		t.Fatalf("not warned: %s", logb)
+	}
+	rec, err := loadRecord(r.s.Home, svc.home.e.Pool)
+	if err != nil || !rec.Seeded || !rec.txids[good] {
+		t.Fatalf("%+v %v", rec, err)
 	}
 }
 

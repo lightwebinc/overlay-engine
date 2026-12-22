@@ -195,6 +195,8 @@ type importRecord struct {
 	Pending []pendingImport `json:"pending,omitempty"`
 
 	txids, outpoints map[string]bool
+	// skipped are notices in payments/ seeding could not read.
+	skipped []string
 }
 
 type pendingImport struct {
@@ -267,10 +269,11 @@ func loadRecord(home string, pool *bwallet.Pool) (*importRecord, error) {
 	for _, o := range pool.Outputs() {
 		r.done(o.TxID, []bwallet.Output{o})
 	}
-	ns, err := notices(home)
+	ns, skipped, err := notices(home)
 	if err != nil {
 		return nil, err
 	}
+	r.skipped = skipped
 	for _, n := range ns {
 		if n.Sent != sentUnknown {
 			r.done(n.Txid, nil)
@@ -280,25 +283,52 @@ func loadRecord(home string, pool *bwallet.Pool) (*importRecord, error) {
 	return r, r.save(home)
 }
 
-// notices are the withdrawals in the home's payments/.
-func notices(home string) ([]notice, error) {
+// notices are the withdrawals in the home's payments/; skipped are the
+// files that cannot be read as one.
+func notices(home string) (out []notice, skipped []string, err error) {
 	m, err := filepath.Glob(filepath.Join(home, "payments", "*.json"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := make([]notice, 0, len(m))
+	out = make([]notice, 0, len(m))
 	for _, p := range m {
 		raw, err := os.ReadFile(p) //nolint:gosec // the home
-		if err != nil {
-			return nil, err
-		}
 		var n notice
-		if err := json.Unmarshal(raw, &n); err != nil {
-			return nil, fmt.Errorf("%s: %w", p, err)
+		if err == nil {
+			err = json.Unmarshal(raw, &n)
+		}
+		if err != nil || !validTxid(n.Txid) {
+			skipped = append(skipped, p)
+			continue
 		}
 		out = append(out, n)
 	}
-	return out, nil
+	return out, skipped, nil
+}
+
+// warnSkipped names the notices seeding could not read.
+func (r *importRecord) warnSkipped(warn func(string, ...any)) {
+	for _, p := range r.skipped {
+		warn("HOST STAMPS: a withdrawal notice cannot be read and is left out of the import record; if its change is in the pool, do not fund -txid that withdrawal", "file", p)
+	}
+	r.skipped = nil
+}
+
+// recordWithdrawal records a withdrawal and its change (every output but
+// the payment, output 0) as put in the pool: its change comes in by the
+// withdrawal, never by fund -txid.
+func recordWithdrawal(home string, pool *bwallet.Pool, txid string, outputs int, warn func(string, ...any)) error {
+	rec, err := loadRecord(home, pool)
+	if err != nil {
+		return err
+	}
+	rec.warnSkipped(warn)
+	outs := make([]bwallet.Output, 0, outputs)
+	for i := 1; i < outputs; i++ {
+		outs = append(outs, bwallet.Output{TxID: txid, Vout: uint32(i)}) //nolint:gosec // an output index
+	}
+	rec.done(txid, outs)
+	return rec.save(home)
 }
 
 // inFlight is what hoststamp's state file holds: the txids of its sheets
@@ -381,10 +411,14 @@ func addPayment(home string, pool *bwallet.Pool, im *bwallet.Import) (added int,
 // sheet in flight, or spent on chain is done; one unspent and nowhere is
 // added. An output the chain cannot answer for leaves the import pending
 // (and its outputs refused) until the next start.
-func reconcile(ctx context.Context, home string, pool *bwallet.Pool, spends nodeapi.SpendSource) (settled int, err error) {
+func reconcile(ctx context.Context, home string, pool *bwallet.Pool, spends nodeapi.SpendSource, warn func(string, ...any)) (settled int, err error) {
 	rec, err := loadRecord(home, pool)
-	if err != nil || len(rec.Pending) == 0 {
+	if err != nil {
 		return 0, err
+	}
+	rec.warnSkipped(warn)
+	if len(rec.Pending) == 0 {
+		return 0, nil
 	}
 	_, coins, err := inFlight(home)
 	if err != nil {
@@ -431,7 +465,9 @@ type inbox struct {
 	pool *bwallet.Pool
 	// imp reads a mined payment to the fund script by txid
 	// (bwallet.ImportTxid).
-	imp        func(ctx context.Context, txid string) (*bwallet.Import, error)
+	imp func(ctx context.Context, txid string) (*bwallet.Import, error)
+	// spends settles an import left pending (reconcile).
+	spends     nodeapi.SpendSource
 	now        func() time.Time
 	info, warn func(msg string, args ...any)
 	// said is when a payment not found yet was last logged.
@@ -447,6 +483,13 @@ func (b *inbox) drain(ctx context.Context) {
 	}
 	if b.said == nil {
 		b.said = map[string]time.Time{}
+	}
+	if rec, err := loadRecord(b.home, b.pool); err == nil && len(rec.Pending) > 0 && b.spends != nil {
+		if n, err := reconcile(ctx, b.home, b.pool, b.spends, b.warn); err != nil {
+			b.warn("HOST STAMPS: an interrupted fund import is not settled; its coin is not added until it is", "err", err.Error())
+		} else if n > 0 {
+			b.info("host stamps: interrupted fund imports settled", "imports", n)
+		}
 	}
 	for _, txid := range txids {
 		if ctx.Err() != nil {

@@ -182,7 +182,7 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 	// An import a crash left half done is settled before hoststamp takes
 	// from the pool.
 	rctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	if n, err := reconcile(rctx, s.Home, h.e.Pool, l.chain); err != nil {
+	if n, err := reconcile(rctx, s.Home, h.e.Pool, l.chain, log.Warn); err != nil {
 		log.Warn("HOST STAMPS: an interrupted fund import is not settled; its coin is not added until it is", "err", err.Error())
 	} else if n > 0 {
 		log.Info("host stamps: interrupted fund imports settled", "imports", n)
@@ -195,7 +195,7 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 		log.Warn("HOST STAMPS: fund.json cannot be written; overlay-engine fund cannot pay while the engine runs", "err", err.Error())
 	}
 	svc := &Service{log: log, names: map[[32]byte]string{}, headers: l.headers, now: time.Now, dir: s.Home}
-	svc.inbox = &inbox{home: s.Home, pool: h.e.Pool, now: func() time.Time { return svc.now() }, info: log.Info, warn: log.Warn,
+	svc.inbox = &inbox{home: s.Home, pool: h.e.Pool, spends: l.chain, now: func() time.Time { return svc.now() }, info: log.Info, warn: log.Warn,
 		imp: func(ctx context.Context, txid string) (*bwallet.Import, error) {
 			return bwallet.ImportTxid(ctx, txid, fundScript, l.chain, l.headers)
 		}}

@@ -300,9 +300,10 @@ refuses while a sheet is signed and not settled; start the engine until it
 settles. When the network does not confirm it took a withdrawal (a refusal
 and a timeout look the same), the coin goes back to the pool and the notice
 in `payments/` is kept, marked `"sent": "unknown"`: the payment may still
-mine. If it does, hand it to the wallet with `withdraw -redeliver TXID` and
-put its change back with `fund -txid TXID`; if it does not, nothing was
-spent. `-redeliver` hands such a withdrawal over only once it has mined,
+mine. If it does, hand it to the wallet with `withdraw -redeliver TXID`,
+which also puts its change back in the pool; if it does not, nothing was
+spent. A withdrawal's change comes back by the withdrawal, so `fund -txid`
+of a withdrawal adds nothing. `-redeliver` hands such a withdrawal over only once it has mined,
 with its proof, and says so when its coin paid something else.
 
 A home the engine cannot run (a setting above missing or malformed) never
