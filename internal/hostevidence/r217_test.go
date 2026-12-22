@@ -18,6 +18,7 @@ import (
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/script"
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	"github.com/bsv-blockchain/go-sdk/transaction/template/p2pkh"
 	"github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -770,5 +771,43 @@ func TestFundWalletInboxFull(t *testing.T) {
 	}
 	if txid == "" || !strings.Contains(errb.String(), "overlay-engine fund -txid "+txid) {
 		t.Fatalf("%s%s", out.String(), errb.String())
+	}
+}
+
+// A crash after a withdrawal was sent and before its change reached the
+// pool leaves the change pending; the next start puts it in the pool, and
+// fund -txid of the withdrawal adds nothing more.
+func TestWithdrawCrashBeforeChange(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	h, _, err := r.s.open(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, _ := ec.NewPrivateKey()
+	dest, _ := script.NewAddressFromPublicKey(k.PubKey(), false)
+	lock, _ := p2pkh.Lock(dest)
+	change, _ := h.e.Signer().FundScript()
+	tx := r.payTo(t, h.e, lock, 1000) // mined, change to the fund script
+	if err := beginWithdrawal(r.s.Home, h.e.Pool, tx, change, func(string, ...any) {}); err != nil {
+		t.Fatal(err)
+	}
+	txid := tx.TxID().String()
+	if _, err := writeNotice(r.s.Home, &notice{Txid: txid, Satoshis: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	before := h.e.Pool.Balance()
+	h.unlock() // the crash: payer.Change never ran
+	want := tx.Outputs[1].Satoshis
+	var out, errb bytes.Buffer
+	if got := Main("fund", []string{"-txid", txid}, r.env(), &out, &errb); got != 0 || !strings.Contains(out.String(), "settled 1 interrupted") || !strings.Contains(out.String(), "in the pool already") {
+		t.Fatalf("exit %d: %s%s", got, out.String(), errb.String())
+	}
+	if got := r.balance(t); got != before+want {
+		t.Fatalf("pool %d -> %d, want +%d", before, got, want)
+	}
+	out.Reset()
+	if got := Main("fund", []string{"-txid", txid}, r.env(), &out, &errb); got != 0 || r.balance(t) != before+want {
+		t.Fatalf("twice: exit %d: %s", got, out.String())
 	}
 }

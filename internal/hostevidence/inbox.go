@@ -1,6 +1,7 @@
 package hostevidence
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/script"
+	"github.com/bsv-blockchain/go-sdk/transaction"
 
 	"github.com/lightwebinc/bcommon/bwallet"
 	"github.com/lightwebinc/bcommon/nodeapi"
@@ -314,20 +316,49 @@ func (r *importRecord) warnSkipped(warn func(string, ...any)) {
 	r.skipped = nil
 }
 
-// recordWithdrawal records a withdrawal and its change (every output but
-// the payment, output 0) as put in the pool: its change comes in by the
+// beginWithdrawal records a withdrawal's change (its outputs paying
+// change, as payer.Change adds them) as an import pending, before the
+// payment is sent: a crash before finishWithdrawal leaves it for reconcile
+// to put in the pool, never stranded. Its change comes in by the
 // withdrawal, never by fund -txid.
-func recordWithdrawal(home string, pool *bwallet.Pool, txid string, outputs int, warn func(string, ...any)) error {
+func beginWithdrawal(home string, pool *bwallet.Pool, tx *transaction.Transaction, change *script.Script, warn func(string, ...any)) error {
 	rec, err := loadRecord(home, pool)
 	if err != nil {
 		return err
 	}
 	rec.warnSkipped(warn)
-	outs := make([]bwallet.Output, 0, outputs)
-	for i := 1; i < outputs; i++ {
-		outs = append(outs, bwallet.Output{TxID: txid, Vout: uint32(i)}) //nolint:gosec // an output index
+	txid := tx.TxID().String()
+	var outs []bwallet.Output
+	for i, o := range tx.Outputs {
+		if i > 0 && bytes.Equal(o.LockingScript.Bytes(), change.Bytes()) {
+			outs = append(outs, bwallet.Output{TxID: txid, Vout: uint32(i), Satoshis: o.Satoshis, //nolint:gosec // an output index
+				LockingScript: o.LockingScript.String(), Raw: tx.Hex(), Unproven: true})
+		}
 	}
-	rec.done(txid, outs)
+	rec.Pending = slices.DeleteFunc(rec.Pending, func(p pendingImport) bool { return p.Txid == txid })
+	rec.Pending = append(rec.Pending, pendingImport{Txid: txid, Outputs: outs})
+	return rec.save(home)
+}
+
+// finishWithdrawal marks a withdrawal begun as done once payer.Change has
+// put its change in the pool; with drop, one that was not sent is
+// forgotten instead.
+func finishWithdrawal(home string, pool *bwallet.Pool, txid string, drop bool) error {
+	rec, err := loadRecord(home, pool)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(rec.Pending, func(p pendingImport) bool { return p.Txid == txid })
+	switch {
+	case i < 0 && drop:
+		return nil
+	case drop:
+		rec.Pending = slices.Delete(rec.Pending, i, i+1)
+	case i < 0:
+		rec.done(txid, nil)
+	default:
+		rec.done(txid, rec.Pending[i].Outputs)
+	}
 	return rec.save(home)
 }
 

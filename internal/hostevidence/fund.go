@@ -459,10 +459,18 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	}
 	// The notice is on disk before the payment is on the network.
 	n.Txid, n.Satoshis, n.BeefHex = tx.TxID().String(), tx.Outputs[0].Satoshis, hex.EncodeToString(beef)
+	// The change is recorded pending before the payment is sent (and
+	// before its notice, which a first load of the record would take as
+	// done), and done once payer.Change has put it in the pool: a crash
+	// between leaves it for reconcile, never stranded.
+	if err := beginWithdrawal(s.Home, h.e.Pool, tx, change, func(msg string, args ...any) { say(out, "%s %v", msg, args) }); err != nil {
+		payer.GiveBack()
+		return err
+	}
 	path, err := writeNotice(s.Home, n)
 	if err != nil {
 		payer.GiveBack()
-		return err
+		return errors.Join(err, finishWithdrawal(s.Home, h.e.Pool, n.Txid, true))
 	}
 	if err := l.settler.Submit(ctx, tx); err != nil {
 		// A refusal and a timeout look the same here: the payment may
@@ -472,29 +480,27 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 		payer.GiveBack()
 		n.Sent = sentUnknown
 		_, werr := writeNotice(s.Home, n)
+		// -redeliver records its change once it has mined.
+		werr = errors.Join(werr, finishWithdrawal(s.Home, h.e.Pool, n.Txid, true))
 		return errors.Join(fmt.Errorf("withdraw: the network did not confirm it took the payment %s (%w); it may still mine. "+
 			"If it mines, hand it to the wallet with: overlay-engine withdraw -redeliver %s, which also puts its change back in the pool; "+
 			"if it does not, nothing was spent. The notice is kept at %s",
 			n.Txid, err, n.Txid, path), werr)
 	}
 	say(out, "paid %d sat to the wallet at %s\n  txid   %s\n  notice %s", n.Satoshis, walletURL, n.Txid, path)
-	// Its change comes in by the withdrawal (payer.Change), never by fund
-	// -txid.
-	if err := recordWithdrawal(s.Home, h.e.Pool, n.Txid, len(tx.Outputs), func(msg string, args ...any) { say(out, "%s %v", msg, args) }); err != nil {
-		say(out, "WARNING: the withdrawal is not in the import record (%v): do not fund -txid %s", err, n.Txid)
-	}
 	derr := handOver(ctx, s.Home, w, n)
 	mp, height, err := payer.Await(ctx, "payment", tx)
 	switch {
 	case errors.Is(err, producer.ErrRefused):
 		payer.GiveBack()
-		return errors.Join(fmt.Errorf("withdraw: the network refused the payment %s: %w", n.Txid, err), derr)
+		return errors.Join(fmt.Errorf("withdraw: the network refused the payment %s: %w", n.Txid, err), derr, finishWithdrawal(s.Home, h.e.Pool, n.Txid, true))
 	case err != nil:
 		payer.Change(tx, 0, nil)
 		say(out, "the payment is broadcast and not known to be mined (%v)", err)
-		return derr
+		return errors.Join(derr, finishWithdrawal(s.Home, h.e.Pool, n.Txid, false))
 	}
 	payer.Change(tx, height, mp)
+	derr = errors.Join(derr, finishWithdrawal(s.Home, h.e.Pool, n.Txid, false))
 	say(out, "  mined at height %d; pool %d coin(s), %d sat", height, h.e.Pool.Count(), h.e.Pool.Balance())
 	return derr
 }
@@ -597,9 +603,16 @@ func proveLate(ctx context.Context, s Settings, h *opened, n *notice, out io.Wri
 		return nil
 	}
 	sg := h.e.Signer()
+	change, err := sg.FundScript()
+	if err != nil {
+		return err
+	}
 	before := h.e.Pool.Balance()
+	if err := beginWithdrawal(s.Home, h.e.Pool, tx, change, func(msg string, args ...any) { say(out, "%s %v", msg, args) }); err != nil {
+		return err
+	}
 	(&producer.Payer{Pool: h.e.Pool, Keys: map[string]*bwallet.Signer{sg.IdentityHex(): sg}}).Change(tx, height, mp)
-	if err := recordWithdrawal(s.Home, h.e.Pool, n.Txid, len(tx.Outputs), func(msg string, args ...any) { say(out, "%s %v", msg, args) }); err != nil {
+	if err := finishWithdrawal(s.Home, h.e.Pool, n.Txid, false); err != nil {
 		return err
 	}
 	say(out, "withdrawal %s mined at height %d after all; its change, %d sat, is back in the pool", n.Txid, height, h.e.Pool.Balance()-before)
