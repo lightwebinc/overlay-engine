@@ -1,6 +1,7 @@
 package hostevidence
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -15,12 +16,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/bsv-blockchain/go-sdk/wallet"
 
 	"github.com/lightwebinc/bcommon/bwallet"
 	"github.com/lightwebinc/bcommon/funding"
+	"github.com/lightwebinc/bcommon/homelock"
 	"github.com/lightwebinc/bcommon/jsonwallet"
 	"github.com/lightwebinc/bcommon/mint"
+	"github.com/lightwebinc/bcommon/nodeapi"
 	"github.com/lightwebinc/bcommon/producer"
 	"github.com/lightwebinc/bcommon/walletfund"
 	"github.com/lightwebinc/bcommon/wirewallet"
@@ -60,7 +64,13 @@ and the payment is put in the pool once mined. With -txid, a mined payment
 to the fund address is put in the pool. With neither, the home is created
 and its fund address printed.
 
-The engine holds the home while it runs: stop it, fund, start it. The home
+While the engine runs it holds the home, and fund does not wait for it:
+with -txid the payment is dropped in the home's inbox, and with -wallet the
+wallet pays the address in the home's fund.json and its payment is dropped
+there. The running engine puts it in the pool once it has mined and its
+chain view shows it (it asks every 30 s, for 24 h). With neither flag the
+identity and fund address are printed. When the engine is stopped, fund
+puts the payment in the pool itself, and any left in the inbox. The home
 is ` + EnvHome + `, else "hoststamp" beside the store's index. A sheet is
 mined through ` + EnvSettle + ` and asked of ` + EnvChain + `.`
 
@@ -72,7 +82,11 @@ wallet at URL (loopback only), as a BRC-29 payment handed over by the
 wallet's internalizeAction. -sats N pays N and keeps the change; with no
 -sats the coin is paid whole, less the fee. Without -yes nothing is spent.
 Coin in sheets of stamps is not withdrawn. The notice is kept in the home's
-payments/ directory; -redeliver hands an earlier payment over again.`
+payments/ directory; -redeliver hands an earlier payment over again. When
+the network does not confirm it took a payment, the notice is kept marked
+"sent": "unknown": the payment may still mine; if it does, hand it over with
+-redeliver, which waits for it to mine and puts its change back in the
+pool; if it does not, nothing was spent.`
 
 // Main runs "fund" or "withdraw" with args, the settings read by get. It
 // answers the exit code: 0, 1 for a failure, 2 for a usage error.
@@ -149,6 +163,9 @@ func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\
 
 func fund(ctx context.Context, s Settings, walletURL string, sats uint64, txid string, out io.Writer) error {
 	h, created, err := s.open(true)
+	if errors.Is(err, homelock.ErrInUse) {
+		return fundRunning(ctx, s, walletURL, sats, txid, out, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -158,7 +175,11 @@ func fund(ctx context.Context, s Settings, walletURL string, sats uint64, txid s
 		say(out, "created the host stamp home %s", s.Home)
 	}
 	say(out, "identity %s\nfund address %s\npool %d coin(s), %d sat", h.e.Signer().IdentityHex(), addr, h.e.Pool.Count(), h.e.Pool.Balance())
-	if walletURL == "" && txid == "" {
+	waiting, err := inboxFiles(s.Home)
+	if err != nil {
+		return err
+	}
+	if walletURL == "" && txid == "" && len(waiting) == 0 {
 		return nil
 	}
 	l, err := s.legs(func(string, ...any) {})
@@ -168,6 +189,22 @@ func fund(ctx context.Context, s Settings, walletURL string, sats uint64, txid s
 	fundScript, err := h.e.Signer().FundScript()
 	if err != nil {
 		return err
+	}
+	if n, err := reconcile(ctx, s.Home, h.e.Pool, l.chain, func(msg string, args ...any) { say(out, "%s %v", msg, args) }); err != nil {
+		return fmt.Errorf("an interrupted import is not settled, run again once the chain view answers: %w", err)
+	} else if n > 0 {
+		say(out, "settled %d interrupted import(s)", n)
+	}
+	if len(waiting) > 0 {
+		// Payments dropped while the engine ran and not yet in the pool.
+		sayKV := func(msg string, args ...any) { say(out, "%s %v", msg, args) }
+		(&inbox{home: s.Home, pool: h.e.Pool, spends: l.chain, now: time.Now, info: sayKV, warn: sayKV,
+			imp: func(ctx context.Context, txid string) (*bwallet.Import, error) {
+				return bwallet.ImportTxid(ctx, txid, fundScript, l.chain, l.headers)
+			}}).drain(ctx)
+	}
+	if walletURL == "" && txid == "" {
+		return nil
 	}
 	if txid != "" {
 		im, err := bwallet.ImportTxid(ctx, txid, fundScript, l.chain, l.headers)
@@ -200,10 +237,74 @@ func fund(ctx context.Context, s Settings, walletURL string, sats uint64, txid s
 	return addImport(h, im, out)
 }
 
-func addImport(h *opened, im *bwallet.Import, out io.Writer) error {
-	added, err := h.e.Pool.Add(im.Outputs...)
+// fundRunning is fund while a running engine holds the home: a payment is
+// dropped in the home's inbox for the engine to put in the pool. Without
+// the engine's fund.json it is the "in use" error inUse.
+func fundRunning(ctx context.Context, s Settings, walletURL string, sats uint64, txid string, out io.Writer, inUse error) error {
+	fi, fundScript, err := readFundInfo(s.Home, s.Mainnet)
+	if errors.Is(err, os.ErrNotExist) {
+		return inUse
+	}
 	if err != nil {
 		return err
+	}
+	// fund.json must be this home's: a stale or foreign one pays elsewhere.
+	// The identity is read without the lock; nothing is written.
+	own, err := bwallet.OpenIdentity(filepath.Join(s.Home, "identity.json"), &bwallet.Pool{}, Profile)
+	if err != nil {
+		return err
+	}
+	ownScript, err := own.Signer().FundScript()
+	if err != nil {
+		return err
+	}
+	if fi.Identity != own.Signer().IdentityHex() || !bytes.Equal(fundScript.Bytes(), ownScript.Bytes()) {
+		return fmt.Errorf("%s in %s is not this home's (stale or foreign): nothing paid; restart the engine, which writes it anew", fundInfoFile, s.Home)
+	}
+	say(out, "the engine is running and holds the host stamp home %s\nidentity %s\nfund address %s", s.Home, fi.Identity, fi.Address)
+	switch {
+	case txid != "":
+		txid = strings.ToLower(strings.TrimSpace(txid))
+		if !validTxid(txid) {
+			return usagef("-txid %q is not a transaction id", txid)
+		}
+	case walletURL != "":
+		w, err := openWallet(walletURL)
+		if err != nil {
+			return usagef("-wallet %s: %v", walletURL, err)
+		}
+		say(out, "asking the wallet at %s to pay %d sat to the fund address (it may ask you to approve)", walletURL, sats)
+		p, err := walletfund.Pay(ctx, w, Originator, fundScript, sats, "Fund the overlay engine host stamps")
+		var pending *walletfund.PendingError
+		switch {
+		case errors.As(err, &pending):
+			txid = pending.Txid
+			say(out, "the wallet made the payment %s and did not finish sending it (%v)", txid, pending.Err)
+		case err != nil:
+			return fmt.Errorf("%w; if it pays after all, run: overlay-engine fund -txid TXID", err)
+		default:
+			txid = p.Txid
+			say(out, "the wallet paid %d sat in %s", sats, txid)
+		}
+	default:
+		return nil
+	}
+	path, err := dropInbox(s.Home, txid, time.Now())
+	if err != nil {
+		return fmt.Errorf("the payment %s is not in the inbox (%w); put it in the pool with: overlay-engine fund -txid %s", txid, err, txid)
+	}
+	say(out, "dropped %s in the inbox (%s): the running engine puts it in the pool once it is mined and its chain view shows it", txid, path)
+	return nil
+}
+
+func addImport(h *opened, im *bwallet.Import, out io.Writer) error {
+	added, already, err := addPayment(h.home, h.e.Pool, im)
+	if err != nil {
+		return err
+	}
+	if already {
+		say(out, "%s is in the pool already; pool %d coin(s), %d sat", im.Txid, h.e.Pool.Count(), h.e.Pool.Balance())
+		return nil
 	}
 	say(out, "imported %d output(s), %d sat, mined at height %d; pool %d coin(s), %d sat", added, im.Sats, im.Height, h.e.Pool.Count(), h.e.Pool.Balance())
 	say(out, "start (or restart) the engine: it mints its host stamps from this pool")
@@ -212,17 +313,27 @@ func addImport(h *opened, im *bwallet.Import, out io.Writer) error {
 
 // notice is a withdrawal: what the wallet needs to take the payment.
 type notice struct {
-	Txid      string    `json:"txid"`
-	Wallet    string    `json:"wallet"`
-	Recipient string    `json:"recipientIdentityKey"`
-	Sender    string    `json:"senderIdentityKey"`
-	Prefix    string    `json:"derivationPrefix"`
-	Suffix    string    `json:"derivationSuffix"`
-	Satoshis  uint64    `json:"satoshis"`
-	BeefHex   string    `json:"beef"`
-	Delivered bool      `json:"delivered,omitempty"`
-	At        time.Time `json:"at"`
+	Txid      string `json:"txid"`
+	Wallet    string `json:"wallet"`
+	Recipient string `json:"recipientIdentityKey"`
+	Sender    string `json:"senderIdentityKey"`
+	Prefix    string `json:"derivationPrefix"`
+	Suffix    string `json:"derivationSuffix"`
+	Satoshis  uint64 `json:"satoshis"`
+	BeefHex   string `json:"beef"`
+	Delivered bool   `json:"delivered,omitempty"`
+	// Sent is sentUnknown when the network did not confirm it took the
+	// payment: it may still mine.
+	Sent string `json:"sent,omitempty"`
+	// MinedHeight is the block a withdrawal of unknown submit was found
+	// mined in, by -redeliver.
+	MinedHeight uint32    `json:"minedHeight,omitempty"`
+	At          time.Time `json:"at"`
 }
+
+// sentUnknown marks a notice whose payment the network did not confirm it
+// took.
+const sentUnknown = "unknown"
 
 func noticePath(home, txid string) string { return filepath.Join(home, "payments", txid+".json") }
 
@@ -260,7 +371,7 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	}
 	defer h.unlock()
 	if redeliver != "" {
-		return redeliverNotice(ctx, s.Home, walletURL, redeliver, out)
+		return redeliverNotice(ctx, s, h, walletURL, redeliver, out)
 	}
 	w, err := openWallet(walletURL)
 	if err != nil {
@@ -348,15 +459,33 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	}
 	// The notice is on disk before the payment is on the network.
 	n.Txid, n.Satoshis, n.BeefHex = tx.TxID().String(), tx.Outputs[0].Satoshis, hex.EncodeToString(beef)
-	path, err := writeNotice(s.Home, n)
-	if err != nil {
+	// The change is recorded pending before the payment is sent (and
+	// before its notice, which a first load of the record would take as
+	// done), and done once payer.Change has put it in the pool: a crash
+	// between leaves it for reconcile, never stranded.
+	if err := beginWithdrawal(s.Home, h.e.Pool, tx, change, func(msg string, args ...any) { say(out, "%s %v", msg, args) }); err != nil {
 		payer.GiveBack()
 		return err
 	}
-	if err := l.settler.Submit(ctx, tx); err != nil {
+	path, err := writeNotice(s.Home, n)
+	if err != nil {
 		payer.GiveBack()
-		_ = os.Remove(path)
-		return fmt.Errorf("withdraw: the network did not take the payment, and nothing was spent: %w", err)
+		return errors.Join(err, finishWithdrawal(s.Home, h.e.Pool, n.Txid, true))
+	}
+	if err := l.settler.Submit(ctx, tx); err != nil {
+		// A refusal and a timeout look the same here: the payment may
+		// still mine. The notice is kept, so the wallet can be handed it
+		// then; the coin goes back to the pool, which drops it once it
+		// finds it spent.
+		payer.GiveBack()
+		n.Sent = sentUnknown
+		_, werr := writeNotice(s.Home, n)
+		// -redeliver records its change once it has mined.
+		werr = errors.Join(werr, finishWithdrawal(s.Home, h.e.Pool, n.Txid, true))
+		return errors.Join(fmt.Errorf("withdraw: the network did not confirm it took the payment %s (%w); it may still mine. "+
+			"If it mines, hand it to the wallet with: overlay-engine withdraw -redeliver %s, which also puts its change back in the pool; "+
+			"if it does not, nothing was spent. The notice is kept at %s",
+			n.Txid, err, n.Txid, path), werr)
 	}
 	say(out, "paid %d sat to the wallet at %s\n  txid   %s\n  notice %s", n.Satoshis, walletURL, n.Txid, path)
 	derr := handOver(ctx, s.Home, w, n)
@@ -364,13 +493,14 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	switch {
 	case errors.Is(err, producer.ErrRefused):
 		payer.GiveBack()
-		return errors.Join(fmt.Errorf("withdraw: the network refused the payment %s: %w", n.Txid, err), derr)
+		return errors.Join(fmt.Errorf("withdraw: the network refused the payment %s: %w", n.Txid, err), derr, finishWithdrawal(s.Home, h.e.Pool, n.Txid, true))
 	case err != nil:
 		payer.Change(tx, 0, nil)
 		say(out, "the payment is broadcast and not known to be mined (%v)", err)
-		return derr
+		return errors.Join(derr, finishWithdrawal(s.Home, h.e.Pool, n.Txid, false))
 	}
 	payer.Change(tx, height, mp)
+	derr = errors.Join(derr, finishWithdrawal(s.Home, h.e.Pool, n.Txid, false))
 	say(out, "  mined at height %d; pool %d coin(s), %d sat", height, h.e.Pool.Count(), h.e.Pool.Balance())
 	return derr
 }
@@ -390,7 +520,8 @@ func handOver(ctx context.Context, home string, w wallet.Interface, n *notice) e
 	return err
 }
 
-func redeliverNotice(ctx context.Context, home, walletURL, txid string, out io.Writer) error {
+func redeliverNotice(ctx context.Context, s Settings, h *opened, walletURL, txid string, out io.Writer) error {
+	home := s.Home
 	if len(txid) != 64 || strings.Trim(txid, "0123456789abcdef") != "" {
 		return usagef("-redeliver %q is not a transaction id", txid)
 	}
@@ -409,10 +540,82 @@ func redeliverNotice(ctx context.Context, home, walletURL, txid string, out io.W
 	if err != nil {
 		return usagef("-wallet %s: %v", walletURL, err)
 	}
+	if n.Sent == sentUnknown {
+		if err := proveLate(ctx, s, h, &n, out); err != nil {
+			return err
+		}
+	}
 	if err := handOver(ctx, home, w, &n); err != nil {
 		return err
 	}
 	say(out, "withdrawal %s handed to the wallet at %s", txid, walletURL)
+	return nil
+}
+
+// proveLate is a withdrawal whose submit was not confirmed: it is handed
+// over only once mined, with its proof in the BEEF. One not mined is
+// refused: it may mine yet, or its coin paid something else.
+func proveLate(ctx context.Context, s Settings, h *opened, n *notice, out io.Writer) error {
+	l, err := s.legs(func(string, ...any) {})
+	if err != nil {
+		return err
+	}
+	beef, err := hex.DecodeString(n.BeefHex)
+	if err != nil {
+		return err
+	}
+	tx, err := transaction.NewTransactionFromBEEF(beef)
+	if err != nil {
+		return fmt.Errorf("withdrawal %s: its BEEF: %w", n.Txid, err)
+	}
+	mp, height, err := l.chain.Proof(ctx, n.Txid)
+	if errors.Is(err, nodeapi.ErrNotMined) {
+		for _, in := range tx.Inputs {
+			by, serr := l.chain.Spender(ctx, in.SourceTXID.String(), in.SourceTxOutIndex)
+			if serr == nil && by != "" && by != n.Txid {
+				return fmt.Errorf("withdrawal %s never mined: its coin %s.%d was spent by %s; nothing was paid to the wallet, and nothing is handed over", n.Txid, in.SourceTXID, in.SourceTxOutIndex, by)
+			}
+		}
+		return fmt.Errorf("withdrawal %s is not mined: wait for a block and run this again; if it never mines it was dropped or double-spent, and nothing was spent", n.Txid)
+	}
+	if err != nil {
+		return fmt.Errorf("withdrawal %s: its proof: %w", n.Txid, err)
+	}
+	if err := nodeapi.CheckProof(ctx, mp, n.Txid, l.headers); err != nil {
+		return fmt.Errorf("withdrawal %s: %w", n.Txid, err)
+	}
+	tx.MerklePath = mp
+	if beef, err = funding.BEEF(tx); err != nil {
+		return err
+	}
+	n.BeefHex, n.MinedHeight = hex.EncodeToString(beef), height
+	if _, err := writeNotice(s.Home, n); err != nil {
+		return err
+	}
+	// Its change goes back in the pool, once: not if fund -txid put it
+	// there already.
+	rec, err := loadRecord(s.Home, h.e.Pool)
+	if err != nil {
+		return err
+	}
+	if rec.txids[n.Txid] {
+		say(out, "withdrawal %s mined at height %d after all; its change is in the pool already", n.Txid, height)
+		return nil
+	}
+	sg := h.e.Signer()
+	change, err := sg.FundScript()
+	if err != nil {
+		return err
+	}
+	before := h.e.Pool.Balance()
+	if err := beginWithdrawal(s.Home, h.e.Pool, tx, change, func(msg string, args ...any) { say(out, "%s %v", msg, args) }); err != nil {
+		return err
+	}
+	(&producer.Payer{Pool: h.e.Pool, Keys: map[string]*bwallet.Signer{sg.IdentityHex(): sg}}).Change(tx, height, mp)
+	if err := finishWithdrawal(s.Home, h.e.Pool, n.Txid, false); err != nil {
+		return err
+	}
+	say(out, "withdrawal %s mined at height %d after all; its change, %d sat, is back in the pool", n.Txid, height, h.e.Pool.Balance()-before)
 	return nil
 }
 

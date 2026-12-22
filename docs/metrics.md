@@ -212,3 +212,4 @@ configured.
 | `overlay_go_hoststamp_pool_sats` | gauge | Satoshis in the home's pool: what pays for new sheets |
 | `overlay_go_hoststamp_carriers` | gauge | Carried topics with a live carrier |
 | `overlay_go_hoststamp_sheets` | gauge | Sheets the live carriers stand on |
+| `overlay_go_hoststamp_tip_age_seconds` | gauge | Seconds since the header source last gave its tip (0 before the first); sheets are rotated by age from it |

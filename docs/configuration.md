@@ -256,7 +256,8 @@ chain for a topic it wants delivered (1bsv-ops host-stamps design). The
 engine keeps them from a home of its own. With no home nothing changes:
 `GET /hostEvidence` answers 404 and the bridge offers no evidence.
 
-Funding is the only thing an operator does. Stop the engine, then:
+Funding is the only thing an operator does, with the engine stopped or
+running:
 
 ```sh
 overlay-engine fund                                          # create the home, print its fund address
@@ -267,7 +268,8 @@ overlay-engine fund -txid <txid>                             # a mined payment t
 `fund` reads the same settings as the engine (`OVERLAY_ENV_FILE`). The
 wallet is a BRC-100 wallet on this machine (loopback only); it pays the
 home's fund address, and the payment goes into the home's pool once mined.
-Start the engine again: it mints a sheet of stamps in the background,
+With the engine stopped, `fund` puts the payment in the pool itself; start
+the engine: it mints a sheet of stamps in the background,
 keeps one carrier for each topic it carries (renewed each period, following
 reloads and topics on demand), and serves them at `GET /hostEvidence`.
 
@@ -276,15 +278,43 @@ of the pool back to the wallet as a BRC-29 payment; without `-yes` it only
 says what it would pay. Coin already in a sheet of stamps stays there.
 `-redeliver TXID` hands an earlier withdrawal to the wallet again.
 
-The engine holds the home while it runs; `fund` and `withdraw` refuse it
-until the engine stops. `withdraw -yes` also refuses while a sheet is
-signed and not settled; start the engine until it settles.
+While the engine runs it holds the home, and `fund` does not stop it. While
+it holds the home the engine keeps `fund.json` there (identity, fund
+address, fund script); `fund` refuses one that is not this home's. `fund -txid TXID` then drops the txid in the home's `inbox/`;
+`fund -wallet URL -sats N` has the wallet pay the address in `fund.json`
+and drops the payment's txid there; `fund` alone prints the identity and
+fund address. The running engine reads the inbox at start and every 30 s
+and puts each payment in the pool once it has mined and its chain view
+shows it. One still not found after 24 h is set aside as
+`inbox/<txid>.json.failed` with a `HOST STAMPS` warning: run `fund -txid`
+again once it has mined. One already spent is set aside as
+`inbox/<txid>.json.spent` with a warning. A payment is put in the pool
+once, however often it is dropped: `fund-imported.json` in the home records
+every payment and coin put in the pool (seeded from the pool and
+`payments/` on first use), and a coin the pool held before or a sheet in
+flight holds is never added again. The inbox holds at most 64 payments. A `fund` run with the
+engine stopped also puts in the pool any payment left in the inbox.
+
+`withdraw` refuses a running engine: stop it first. `withdraw -yes` also
+refuses while a sheet is signed and not settled; start the engine until it
+settles. When the network does not confirm it took a withdrawal (a refusal
+and a timeout look the same), the coin goes back to the pool and the notice
+in `payments/` is kept, marked `"sent": "unknown"`: the payment may still
+mine. If it does, hand it to the wallet with `withdraw -redeliver TXID`,
+which also puts its change back in the pool; if it does not, nothing was
+spent. A withdrawal's change comes back by the withdrawal, so `fund -txid`
+of a withdrawal adds nothing. `-redeliver` hands such a withdrawal over only once it has mined,
+with its proof, and says so when its coin paid something else.
 
 A home the engine cannot run (a setting above missing or malformed) never
 stops the engine: it logs `HOST STAMPS OFF` with the reason, answers 404 at
 `GET /hostEvidence`, and `overlay_go_hoststamp_enabled` is 0. Nothing is
 minted before the header source has given its tip once; when it fails
-later, the last tip it gave is used.
+later, the last tip it gave is used, and evidence is still presented (a
+door judges its age). `overlay_go_hoststamp_tip_age_seconds` is the age of
+that tip (0 before the first); past 30 minutes the engine warns, at most
+once a minute, `HOST STAMPS: no tip from the header source for ...`: sheets
+are rotated by age late.
 
 ## Responses
 
