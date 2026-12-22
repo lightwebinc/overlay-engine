@@ -13,8 +13,10 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
@@ -84,7 +86,9 @@ wallet's internalizeAction. -sats N pays N and keeps the change; with no
 -sats the coin is paid whole, less the fee. Without -yes nothing is spent.
 With -yes every sheet of stamps is retired first: the coin of its unused
 stamps is reclaimed into the pool at once, and of its used stamps 30 min
-after its last carrier ends. withdraw says what came back and, for what
+after its last carrier ends; -wait (default 2m) bounds the wait for each
+reclaim to mine, and one not mined by then is reported in flight: run
+withdraw again once it has mined. withdraw says what came back and, for what
 still waits, the time it frees: only the pool is paid, so run withdraw
 again after that time for the rest. The engine mints a new sheet when it
 starts again. The notice is kept in the home's
@@ -126,9 +130,11 @@ func run(ctx context.Context, cmd string, args []string, get func(string) string
 	sats := fs.Uint64("sats", 0, "satoshis to pay")
 	var txid, redeliver *string
 	var yes *bool
+	var wait *time.Duration
 	if cmd == "fund" {
 		txid = fs.String("txid", "", "put this mined payment to the fund address in the pool")
 	} else {
+		wait = fs.Duration("wait", 2*time.Minute, "with -yes, how long to wait for each reclaim of host stamps to mine; one not mined is reported in flight")
 		yes = fs.Bool("yes", false, "pay; without it, print what would be paid and spend nothing")
 		redeliver = fs.String("redeliver", "", "hand an earlier withdrawal to the wallet again, by its txid; spends nothing")
 	}
@@ -162,7 +168,11 @@ func run(ctx context.Context, cmd string, args []string, get func(string) string
 	case *redeliver == "" && *walletURL == "":
 		return usagef("withdraw needs -wallet URL: the wallet paid")
 	}
-	return withdraw(ctx, s, *walletURL, *sats, *yes, *redeliver, stdout)
+	// An interrupt ends the waits; what was sent is recorded and
+	// taken up by the next run.
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return withdraw(ctx, s, *walletURL, *sats, *yes, *wait, *redeliver, stdout)
 }
 
 func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\n", a...) }
@@ -370,7 +380,7 @@ const (
 	wholeSize   = 192 + 2
 )
 
-func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, yes bool, redeliver string, out io.Writer) error {
+func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, yes bool, wait time.Duration, redeliver string, out io.Writer) error {
 	h, _, err := s.open(false)
 	if err != nil {
 		return err
@@ -399,7 +409,7 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	// in the pool first; only the pool is paid out. The home is locked, so
 	// no engine runs it.
 	if yes {
-		host, err := newHost(s, h, l, func() uint32 { return tip }, slog.New(slog.NewTextHandler(out, nil)))
+		host, err := newHost(s, h, l, func() uint32 { return tip }, wait, slog.New(slog.NewTextHandler(out, nil)))
 		if err != nil {
 			return err
 		}

@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
@@ -94,4 +98,107 @@ func TestWithdrawPreviewKeepsSheets(t *testing.T) {
 	if rc.WaitingSats != 0 || rc.ReclaimedSats != 0 || !strings.Contains(out.String(), "with -yes every sheet") {
 		t.Fatalf("%+v\n%s", rc, out.String())
 	}
+}
+
+// A reclaim not mined within -wait is reported in flight, the payment is
+// made from the pool alone, and a later withdraw takes the reclaim in once
+// it has mined.
+func TestWithdrawReclaimInFlight(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	svc, _ := openService(t, r)
+	svc.SetTopics([]string{"tm_a"})
+	svc.host.Step(context.Background())
+	svc.Close()
+	newFakeWallet(t, r)
+	// Only the reclaim, of many stamps, is held.
+	r.chain.SetHoldIf(func(tx *transaction.Transaction) bool { return len(tx.Inputs) > 2 })
+	var out, errb bytes.Buffer
+	if got := Main("withdraw", []string{"-wallet", "json+http://127.0.0.1:3321", "-sats", "1000", "-wait", "1s", "-yes"}, r.env(), &out, &errb); got != 0 {
+		t.Fatalf("exit %d: %s%s", got, out.String(), errb.String())
+	}
+	o := out.String()
+	if !strings.Contains(o, "is sent and not yet mined") || !strings.Contains(o, "run withdraw again once it has mined") || strings.Contains(o, "stamps reclaimed into the pool") || !strings.Contains(o, "paid 1000 sat") {
+		t.Fatalf("output:\n%s", o)
+	}
+	rc, _ := reclaimStatus(r.s.Home)
+	if !rc.InFlight || rc.InFlightSats == 0 || rc.ReclaimedSats != 0 {
+		t.Fatalf("%+v", rc)
+	}
+	r.chain.SetHoldIf(nil)
+	r.chain.Mine()
+	out.Reset()
+	if got := Main("withdraw", []string{"-wallet", "json+http://127.0.0.1:3321", "-sats", "1000", "-yes"}, r.env(), &out, &errb); got != 0 {
+		t.Fatalf("again: exit %d: %s%s", got, out.String(), errb.String())
+	}
+	if rc, _ = reclaimStatus(r.s.Home); rc.InFlight || rc.ReclaimedSats == 0 || !strings.Contains(out.String(), "stamps reclaimed into the pool") {
+		t.Fatalf("again: %+v\n%s", rc, out.String())
+	}
+}
+
+// The reader of hoststamp's record finds every field it reads in a record
+// the real hoststamp wrote: a layout change in bcommon fails here.
+func TestReclaimStatusLayout(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	svc, _ := openService(t, r)
+	svc.SetTopics([]string{"tm_a"})
+	svc.host.Step(context.Background())
+	svc.Close()
+	newFakeWallet(t, r)
+	r.chain.SetHoldIf(func(tx *transaction.Transaction) bool { return len(tx.Inputs) > 2 })
+	var out, errb bytes.Buffer
+	if got := Main("withdraw", []string{"-wallet", "json+http://127.0.0.1:3321", "-sats", "1000", "-wait", "1s", "-yes"}, r.env(), &out, &errb); got != 0 {
+		t.Fatalf("exit %d: %s%s", got, out.String(), errb.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(r.s.Home, stateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st stampState
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatal(err)
+	}
+	sheets := st.Trees
+	if st.Cur != nil {
+		sheets = append(sheets, *st.Cur)
+	}
+	if len(sheets) == 0 || sheets[0].Txid == "" || sheets[0].Count == 0 || sheets[0].Next == 0 || sheets[0].Sats == 0 {
+		t.Fatalf("sheets: %+v", sheets)
+	}
+	if len(st.Retired) == 0 || len(st.FreeAt) == 0 || st.Reclaim == nil || st.Reclaim.Sats == 0 || len(st.Reclaim.Parts) == 0 || st.Reclaim.Parts[0].Sheet == "" || st.Reclaim.Parts[0].Part == 0 {
+		t.Fatalf("record: %s", raw)
+	}
+	// Reclaimed, once the reclaim mines.
+	r.chain.SetHoldIf(nil)
+	r.chain.Mine()
+	if got := Main("withdraw", []string{"-wallet", "json+http://127.0.0.1:3321", "-sats", "1000", "-yes"}, r.env(), &out, &errb); got != 0 {
+		t.Fatalf("again: exit %d: %s%s", got, out.String(), errb.String())
+	}
+	raw, _ = os.ReadFile(filepath.Join(r.s.Home, stateFile))
+	st = stampState{}
+	if err := json.Unmarshal(raw, &st); err != nil || len(st.Reclaimed) == 0 {
+		t.Fatalf("reclaimed: %s %v", raw, err)
+	}
+	// Excluded and Abandoned: their keys are in bcommon's record type.
+	for _, k := range []string{"excluded", "abandoned"} {
+		if !strings.Contains(hoststampStateSource(t), "`json:\""+k+",omitempty\"`") {
+			t.Fatalf("bcommon's state has no %q", k)
+		}
+	}
+}
+
+// hoststampStateSource is bcommon's hoststamp/state.go, of the version
+// this module builds with.
+func hoststampStateSource(t *testing.T) string {
+	t.Helper()
+	dir, err := exec.Command("go", "list", "-f", "{{.Dir}}", "github.com/lightwebinc/bcommon/hoststamp").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(dir)), "state.go")) //nolint:gosec // test
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

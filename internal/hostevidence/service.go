@@ -203,7 +203,7 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 		imp: func(ctx context.Context, txid string) (*bwallet.Import, error) {
 			return bwallet.ImportTxid(ctx, txid, fundScript, l.chain, l.headers)
 		}}
-	host, err := newHost(s, h, l, svc.tip, log)
+	host, err := newHost(s, h, l, svc.tip, 0, log)
 	if err != nil {
 		h.unlock()
 		return nil, err
@@ -213,12 +213,13 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 }
 
 // newHost is the home's hoststamp.Host, its lines logged; a line that
-// starts "HOSTSTAMP:" is a warning.
-func newHost(s Settings, h *opened, l *legs, tip func() uint32, log *slog.Logger) (*hoststamp.Host, error) {
+// starts "HOSTSTAMP:" is a warning. proofWait bounds each wait for a
+// block; 0 is hoststamp.DefaultProofWait.
+func newHost(s Settings, h *opened, l *legs, tip func() uint32, proofWait time.Duration, log *slog.Logger) (*hoststamp.Host, error) {
 	return hoststamp.New(hoststamp.Config{
 		Home: h.e, Signer: h.e.Signer(), State: filepath.Join(s.Home, stateFile),
 		Settler: l.settler, Chain: l.chain, Tip: tip, MaxAge: s.MaxAge, MinConf: s.MinConf,
-		ReclaimMargin: reclaimMargin,
+		ReclaimMargin: reclaimMargin, ProofWait: proofWait,
 		Note: func(format string, args ...any) {
 			msg := fmt.Sprintf(format, args...)
 			if strings.HasPrefix(msg, "HOSTSTAMP:") {

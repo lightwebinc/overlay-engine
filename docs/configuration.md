@@ -279,7 +279,7 @@ says what it would pay. With `-yes` it first retires every sheet of stamps
 and reclaims what it can into the pool: the unused stamps at once, the used
 ones 30 min after the last carrier on the sheet ends (a hop may still hold
 a topic by it until then). It reports what came back, a reclaim sent and not
-yet mined, and each sheet still waiting with the time it frees. Only the
+yet mined (it waits `-wait`, default 2m, for each to mine; Ctrl-C ends the wait and the reclaim is taken up by the next run), and each sheet still waiting with the time it frees. Only the
 pool is paid out: run `withdraw` again after that time to collect the rest.
 The engine mints a new sheet when it starts again.
 
