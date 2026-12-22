@@ -160,6 +160,9 @@ func run(ctx context.Context, cmd string, args []string, get func(string) string
 		case *walletURL == "" && *sats != 0:
 			return usagef("-sats goes with -wallet")
 		}
+		if *sats != 0 && *sats < s.SheetMinSats() {
+			sayShort(stdout, s.SheetMinSats())
+		}
 		return fund(ctx, s, *walletURL, *sats, *txid, stdout)
 	}
 	switch {
@@ -177,6 +180,18 @@ func run(ctx context.Context, cmd string, args []string, get func(string) string
 
 func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\n", a...) }
 
+// sayShort warns that a coin is too small to mint a sheet.
+func sayShort(w io.Writer, need uint64) {
+	say(w, "WARNING: a sheet needs one coin of at least %d sat; this coin cannot mint one, and coins are not combined", need)
+}
+
+// sayPoolShort warns when no coin in the pool can mint a sheet.
+func sayPoolShort(w io.Writer, s Settings, p *bwallet.Pool) {
+	if largest, need := largestPoolCoin(p), s.SheetMinSats(); largest < need {
+		say(w, "WARNING: the pool's largest coin is %d sat; a sheet needs one coin of at least %d sat, and coins are not combined: no sheet can be minted. Fund one coin that large, or lower %s or %s", largest, need, EnvStamps, EnvSats)
+	}
+}
+
 func fund(ctx context.Context, s Settings, walletURL string, sats uint64, txid string, out io.Writer) error {
 	h, created, err := s.open(true)
 	if errors.Is(err, homelock.ErrInUse) {
@@ -186,6 +201,8 @@ func fund(ctx context.Context, s Settings, walletURL string, sats uint64, txid s
 		return err
 	}
 	defer h.unlock()
+	// After any fund, a pool that cannot mint a sheet is said.
+	defer sayPoolShort(out, s, h.e.Pool)
 	addr, _ := h.e.FundAddress(h.e.Mainnet)
 	if created {
 		say(out, "created the host stamp home %s", s.Home)
@@ -227,7 +244,7 @@ func fund(ctx context.Context, s Settings, walletURL string, sats uint64, txid s
 		if err != nil {
 			return err
 		}
-		return addImport(h, im, out)
+		return addImport(s, h, im, out)
 	}
 	w, err := openWallet(walletURL)
 	if err != nil {
@@ -250,7 +267,7 @@ func fund(ctx context.Context, s Settings, walletURL string, sats uint64, txid s
 	case err != nil:
 		return err
 	}
-	return addImport(h, im, out)
+	return addImport(s, h, im, out)
 }
 
 // fundRunning is fund while a running engine holds the home: a payment is
@@ -313,7 +330,7 @@ func fundRunning(ctx context.Context, s Settings, walletURL string, sats uint64,
 	return nil
 }
 
-func addImport(h *opened, im *bwallet.Import, out io.Writer) error {
+func addImport(s Settings, h *opened, im *bwallet.Import, out io.Writer) error {
 	added, already, err := addPayment(h.home, h.e.Pool, im)
 	if err != nil {
 		return err
@@ -321,6 +338,13 @@ func addImport(h *opened, im *bwallet.Import, out io.Writer) error {
 	if already {
 		say(out, "%s is in the pool already; pool %d coin(s), %d sat", im.Txid, h.e.Pool.Count(), h.e.Pool.Balance())
 		return nil
+	}
+	var largest uint64
+	for _, o := range im.Outputs {
+		largest = max(largest, o.Satoshis)
+	}
+	if largest < s.SheetMinSats() {
+		sayShort(out, s.SheetMinSats())
 	}
 	say(out, "imported %d output(s), %d sat, mined at height %d; pool %d coin(s), %d sat", added, im.Sats, im.Height, h.e.Pool.Count(), h.e.Pool.Balance())
 	say(out, "start (or restart) the engine: it mints its host stamps from this pool")

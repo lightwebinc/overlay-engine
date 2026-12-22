@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,6 +25,8 @@ import (
 	"github.com/lightwebinc/bcommon/bwallet"
 	"github.com/lightwebinc/bcommon/headers"
 	"github.com/lightwebinc/bcommon/homelock"
+	"github.com/lightwebinc/bcommon/hoststamp"
+	"github.com/lightwebinc/bcommon/mint"
 	"github.com/lightwebinc/bcommon/nodeapi"
 	"github.com/lightwebinc/bcommon/publish"
 )
@@ -49,6 +52,8 @@ const (
 	EnvChain   = "OVERLAY_HOSTSTAMP_CHAIN"
 	EnvMaxAge  = "OVERLAY_HOSTSTAMP_MAX_AGE"
 	EnvMinConf = "OVERLAY_HOSTSTAMP_MIN_CONF"
+	EnvSats    = "OVERLAY_HOSTSTAMP_SATS"
+	EnvStamps  = "OVERLAY_HOSTSTAMP_STAMPS"
 	envIndex   = "OVERLAY_STORE_INDEX"
 	envNetwork = "OVERLAY_CHAIN_NETWORK"
 )
@@ -67,6 +72,24 @@ type Settings struct {
 	// MaxAge and MinConf are the strictest door's host policy, in blocks;
 	// 0 is none.
 	MaxAge, MinConf uint32
+	// Sats is each stamp's value and Stamps how many a sheet has; 0 is
+	// hoststamp's default for each.
+	Sats   uint64
+	Stamps int
+}
+
+// SheetMinSats is the least one pool coin must hold to pay for a sheet:
+// its stamps and the fee floor, as producer's treeNeed counts it. Coins are
+// not combined: a pool of smaller coins mints nothing.
+func (s Settings) SheetMinSats() uint64 {
+	stamps, sats := uint64(hoststamp.DefaultStamps), uint64(hoststamp.DefaultSats)
+	if s.Stamps > 0 {
+		stamps = uint64(s.Stamps)
+	}
+	if s.Sats > 0 {
+		sats = s.Sats
+	}
+	return stamps*sats + mint.DefaultFees.Floor
 }
 
 // Load reads the settings.
@@ -97,6 +120,20 @@ func Load(get func(string) string) (Settings, error) {
 			}
 			*f.to = uint32(n)
 		}
+	}
+	if x := v(EnvSats); x != "" {
+		n, err := strconv.ParseUint(x, 10, 64)
+		if err != nil || n == 0 || n > math.MaxUint32 {
+			return s, fmt.Errorf("%s %q is not a number of satoshis", EnvSats, x)
+		}
+		s.Sats = n
+	}
+	if x := v(EnvStamps); x != "" {
+		n, err := strconv.Atoi(x)
+		if err != nil || n < 1 || n > mint.MaxFundingOutputs {
+			return s, fmt.Errorf("%s %q is not a number of stamps from 1 to %d", EnvStamps, x, mint.MaxFundingOutputs)
+		}
+		s.Stamps = n
 	}
 	return s, nil
 }
