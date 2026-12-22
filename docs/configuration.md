@@ -275,7 +275,23 @@ reloads and topics on demand), and serves them at `GET /hostEvidence`.
 
 `overlay-engine withdraw -wallet URL [-sats N] [-yes]` pays the largest coin
 of the pool back to the wallet as a BRC-29 payment; without `-yes` it only
-says what it would pay. Coin already in a sheet of stamps stays there.
+says what it would pay. With `-yes` it first retires every sheet of stamps
+and reclaims what it can into the pool: the unused stamps at once, the used
+ones 30 min after the last carrier on the sheet ends (a hop may still hold
+a topic by it until then). It reports what came back, a reclaim sent and not
+yet mined (it waits `-wait`, default 2m, for each to mine; Ctrl-C ends the wait and the reclaim is taken up by the next run), and each sheet still waiting with the time it frees. Only the
+pool is paid out: run `withdraw` again after that time to collect the rest.
+The engine mints a new sheet when it starts again.
+
+While the engine runs, it reclaims in the background: a sheet retired by
+age, or with every stamp used, comes back the same way, through one reclaim
+transaction to the fund address that is sent again until it mines.
+`GET /hostEvidence` carries a `reclaim` object (`inFlight`, `inFlightSats`,
+`waitingSats`, `nextFree`, `reclaimedSats`, `abandonedSats`), and the gauges
+`overlay_go_hoststamp_reclaim_sats{state="inflight|waiting|reclaimed|abandoned"}`
+and `overlay_go_hoststamp_reclaims_in_flight` show the same. Abandoned coin
+is stamps the network refused to reclaim or found spent elsewhere; each is
+logged as a `HOSTSTAMP` warning.
 `-redeliver TXID` hands an earlier withdrawal to the wallet again.
 
 While the engine runs it holds the home, and `fund` does not stop it. While

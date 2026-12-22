@@ -11,9 +11,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
@@ -81,7 +84,14 @@ Pay the largest coin of the host stamp home's pool back to the BRC-100
 wallet at URL (loopback only), as a BRC-29 payment handed over by the
 wallet's internalizeAction. -sats N pays N and keeps the change; with no
 -sats the coin is paid whole, less the fee. Without -yes nothing is spent.
-Coin in sheets of stamps is not withdrawn. The notice is kept in the home's
+With -yes every sheet of stamps is retired first: the coin of its unused
+stamps is reclaimed into the pool at once, and of its used stamps 30 min
+after its last carrier ends; -wait (default 2m) bounds the wait for each
+reclaim to mine, and one not mined by then is reported in flight: run
+withdraw again once it has mined. withdraw says what came back and, for what
+still waits, the time it frees: only the pool is paid, so run withdraw
+again after that time for the rest. The engine mints a new sheet when it
+starts again. The notice is kept in the home's
 payments/ directory; -redeliver hands an earlier payment over again. When
 the network does not confirm it took a payment, the notice is kept marked
 "sent": "unknown": the payment may still mine; if it does, hand it over with
@@ -120,9 +130,11 @@ func run(ctx context.Context, cmd string, args []string, get func(string) string
 	sats := fs.Uint64("sats", 0, "satoshis to pay")
 	var txid, redeliver *string
 	var yes *bool
+	var wait *time.Duration
 	if cmd == "fund" {
 		txid = fs.String("txid", "", "put this mined payment to the fund address in the pool")
 	} else {
+		wait = fs.Duration("wait", 2*time.Minute, "with -yes, how long to wait for each reclaim of host stamps to mine; one not mined is reported in flight")
 		yes = fs.Bool("yes", false, "pay; without it, print what would be paid and spend nothing")
 		redeliver = fs.String("redeliver", "", "hand an earlier withdrawal to the wallet again, by its txid; spends nothing")
 	}
@@ -156,7 +168,11 @@ func run(ctx context.Context, cmd string, args []string, get func(string) string
 	case *redeliver == "" && *walletURL == "":
 		return usagef("withdraw needs -wallet URL: the wallet paid")
 	}
-	return withdraw(ctx, s, *walletURL, *sats, *yes, *redeliver, stdout)
+	// An interrupt ends the waits; what was sent is recorded and
+	// taken up by the next run.
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return withdraw(ctx, s, *walletURL, *sats, *yes, *wait, *redeliver, stdout)
 }
 
 func say(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\n", a...) }
@@ -364,7 +380,7 @@ const (
 	wholeSize   = 192 + 2
 )
 
-func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, yes bool, redeliver string, out io.Writer) error {
+func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, yes bool, wait time.Duration, redeliver string, out io.Writer) error {
 	h, _, err := s.open(false)
 	if err != nil {
 		return err
@@ -389,27 +405,13 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	if err != nil {
 		return fmt.Errorf("the header source: %w", err)
 	}
-	var largest uint64
-	for _, o := range h.e.Pool.Outputs() {
-		if o.Spendable(tip) && o.Satoshis > largest {
-			largest = o.Satoshis
-		}
-	}
 	fees := mint.DefaultFees
 	whole, err := fees.For(wholeSize)
 	if err != nil {
 		return err
 	}
-	pay, need := sats, sats+whole
-	if pay == 0 {
-		if largest <= whole {
-			return fmt.Errorf("the pool holds no coin larger than the %d sat fee (pool: %d coin(s), %d sat)", whole, h.e.Pool.Count(), h.e.Pool.Balance())
-		}
-		pay, need = largest-whole, largest
-	}
-	if need > largest {
-		return fmt.Errorf("the pool's largest coin is %d sat; %d sat and the %d sat fee do not fit in it", largest, pay, whole)
-	}
+	// The cheap checks go first: a withdrawal that would fail retires
+	// nothing.
 	pend, err := pendingSheets(s.Home)
 	if err != nil {
 		return err
@@ -419,6 +421,34 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 		if yes {
 			return fmt.Errorf("withdraw: %d sheet(s) of host stamps are signed and not settled; their coin may still be in the pool's record: start the engine until they settle, then withdraw", len(pend))
 		}
+	}
+	rc, rcErr := reclaimStatus(s.Home)
+	if rcErr != nil {
+		return rcErr
+	}
+	// A reclaim comes back as one coin: at most the stamps not yet back.
+	if _, _, err := payable(sats, whole, max(largestCoin(h, tip), rc.backAtMost()), h); err != nil {
+		return err
+	}
+	// The sheets are closed and what of their stamps can come back is put
+	// in the pool first; only the pool is paid out. The home is locked, so
+	// no engine runs it. tip was read once above: it only judges coinbase
+	// maturity here (no sheet is minted), so a stale tip at worst leaves a
+	// young coinbase coin out.
+	if yes {
+		host, err := newHost(s, h, l, func() uint32 { return tip }, wait, slog.New(slog.NewTextHandler(out, nil)))
+		if err != nil {
+			return err
+		}
+		if _, err := retireAll(ctx, host, out); err != nil {
+			return err
+		}
+	} else {
+		say(out, "with -yes every sheet of host stamps is retired first and its unused stamps reclaimed into the pool; now waiting %d sat, in flight %d sat", rc.WaitingSats, rc.InFlightSats)
+	}
+	pay, need, err := payable(sats, whole, largestCoin(h, tip), h)
+	if err != nil {
+		return err
 	}
 	if !yes {
 		say(out, "would pay %d sat to the wallet at %s (identity %s) as a BRC-29 payment\nnothing was spent: run again with -yes", pay, walletURL, recipient)
@@ -503,6 +533,33 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	derr = errors.Join(derr, finishWithdrawal(s.Home, h.e.Pool, n.Txid, false))
 	say(out, "  mined at height %d; pool %d coin(s), %d sat", height, h.e.Pool.Count(), h.e.Pool.Balance())
 	return derr
+}
+
+// largestCoin is the pool's largest coin spendable at tip.
+func largestCoin(h *opened, tip uint32) uint64 {
+	var largest uint64
+	for _, o := range h.e.Pool.Outputs() {
+		if o.Spendable(tip) && o.Satoshis > largest {
+			largest = o.Satoshis
+		}
+	}
+	return largest
+}
+
+// payable is what a withdrawal of sats pays and takes from a coin of
+// largest; sats 0 pays the coin whole less the fee.
+func payable(sats, whole, largest uint64, h *opened) (pay, need uint64, err error) {
+	pay, need = sats, sats+whole
+	if pay == 0 {
+		if largest <= whole {
+			return 0, 0, fmt.Errorf("the pool holds no coin larger than the %d sat fee (pool: %d coin(s), %d sat)", whole, h.e.Pool.Count(), h.e.Pool.Balance())
+		}
+		pay, need = largest-whole, largest
+	}
+	if need > largest {
+		return 0, 0, fmt.Errorf("the pool's largest coin is %d sat; %d sat and the %d sat fee do not fit in it", largest, pay, whole)
+	}
+	return pay, need, nil
 }
 
 // handOver gives the wallet the payment (internalizeAction) and records
