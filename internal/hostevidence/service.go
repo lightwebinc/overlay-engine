@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -178,6 +179,21 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 		h.unlock()
 		return nil, err
 	}
+	// An import a crash left half done is settled before hoststamp takes
+	// from the pool.
+	rctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	if n, err := reconcile(rctx, s.Home, h.e.Pool, l.chain); err != nil {
+		log.Warn("HOST STAMPS: an interrupted fund import is not settled; its coin is not added until it is", "err", err.Error())
+	} else if n > 0 {
+		log.Info("host stamps: interrupted fund imports settled", "imports", n)
+	}
+	cancel()
+	// fund.json is what "fund" pays while this engine holds the home; it
+	// lives only as long as the lock.
+	if err := writeFundInfo(s.Home, h.e); err != nil {
+		_ = os.Remove(filepath.Join(s.Home, fundInfoFile))
+		log.Warn("HOST STAMPS: fund.json cannot be written; overlay-engine fund cannot pay while the engine runs", "err", err.Error())
+	}
 	svc := &Service{log: log, names: map[[32]byte]string{}, headers: l.headers, now: time.Now, dir: s.Home}
 	svc.inbox = &inbox{home: s.Home, pool: h.e.Pool, now: func() time.Time { return svc.now() }, info: log.Info, warn: log.Warn,
 		imp: func(ctx context.Context, txid string) (*bwallet.Import, error) {
@@ -203,20 +219,17 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 	return svc, nil
 }
 
-// Close releases the home.
+// Close removes fund.json and releases the home.
 func (s *Service) Close() {
 	if s != nil && s.home != nil {
+		_ = os.Remove(filepath.Join(s.dir, fundInfoFile))
 		s.home.unlock()
 	}
 }
 
-// Run keeps the evidence until ctx ends. It writes fund.json, for "fund"
-// to pay while the engine runs, and puts what "fund" drops in the inbox in
-// the pool, once at start and every inboxEvery.
+// Run keeps the evidence until ctx ends. It puts what "fund" drops in the
+// inbox in the pool, once at start and every inboxEvery.
 func (s *Service) Run(ctx context.Context) {
-	if err := writeFundInfo(s.dir, s.home.e); err != nil {
-		s.log.Warn("HOST STAMPS: fund.json cannot be written; overlay-engine fund cannot pay while the engine runs", "err", err.Error())
-	}
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	wg.Go(func() { s.runInbox(ctx) })

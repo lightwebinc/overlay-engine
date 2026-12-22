@@ -3,6 +3,7 @@ package hostevidence
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -181,14 +182,69 @@ func TestWithdrawSubmitUnknown(t *testing.T) {
 	if got := r.balance(t); got != before {
 		t.Fatalf("coin not given back: %d -> %d", before, got)
 	}
+	if !strings.Contains(msg, "fund -txid "+txid) {
+		t.Fatalf("change not said: %s", msg)
+	}
 	r.chain.Refuse = nil
+	// Not mined: refused, nothing handed over.
 	out.Reset()
 	errb.Reset()
+	if got := Main("withdraw", []string{"-redeliver", txid}, r.env(), &out, &errb); got != 1 || !strings.Contains(errb.String(), "is not mined") || len(w.taken) != 0 {
+		t.Fatalf("unmined redeliver exit %d: %s%s", got, out.String(), errb.String())
+	}
+	// It mines after all: handed over with its proof, and its change goes
+	// back to the pool.
+	tx := noticeTx(t, ns[0])
+	if err := r.chain.Send(tx); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
 	if got := Main("withdraw", []string{"-redeliver", txid}, r.env(), &out, &errb); got != 0 {
 		t.Fatalf("redeliver exit %d: %s%s", got, out.String(), errb.String())
 	}
-	if ns = readNotices(t, r.s.Home); !ns[0].Delivered || ns[0].Sent != sentUnknown || len(w.taken) != 1 || !strings.Contains(out.String(), "did not confirm") {
+	ns = readNotices(t, r.s.Home)
+	if !ns[0].Delivered || ns[0].MinedHeight == 0 || len(w.taken) != 1 || noticeTx(t, ns[0]).MerklePath == nil {
 		t.Fatalf("after redeliver %+v %d: %s", ns, len(w.taken), out.String())
+	}
+	handed, err := transaction.NewTransactionFromBEEF(w.taken[0].Tx)
+	if err != nil || handed.MerklePath == nil {
+		t.Fatalf("handed BEEF has no proof: %v", err)
+	}
+	out.Reset()
+	if got := Main("fund", []string{"-txid", txid}, r.env(), &out, &errb); got != 0 || !strings.Contains(out.String(), "imported 1 output") {
+		t.Fatalf("change: exit %d: %s%s", got, out.String(), errb.String())
+	}
+}
+
+func noticeTx(t *testing.T, n notice) *transaction.Transaction {
+	t.Helper()
+	b, _ := hex.DecodeString(n.BeefHex)
+	tx, err := transaction.NewTransactionFromBEEF(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tx
+}
+
+// A withdrawal of unknown submit whose coin paid something else is never
+// handed over.
+func TestRedeliverDoubleSpent(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	w := newFakeWallet(t, r)
+	r.chain.Refuse = func(*transaction.Transaction) string { return "refused" }
+	var out, errb bytes.Buffer
+	if got := Main("withdraw", []string{"-wallet", "json+http://127.0.0.1:3321", "-sats", "1000", "-yes"}, r.env(), &out, &errb); got != 1 {
+		t.Fatalf("exit %d", got)
+	}
+	r.chain.Refuse = nil
+	n := readNotices(t, r.s.Home)[0]
+	in := noticeTx(t, n).Inputs[0]
+	r.chain.SpendElsewhere(in.SourceTXID.String(), in.SourceTxOutIndex, strings.Repeat("ee", 32))
+	errb.Reset()
+	if got := Main("withdraw", []string{"-redeliver", n.Txid}, r.env(), &out, &errb); got != 1 || !strings.Contains(errb.String(), "never mined") ||
+		!strings.Contains(errb.String(), strings.Repeat("ee", 32)) || len(w.taken) != 0 {
+		t.Fatalf("exit %d: %s", got, errb.String())
 	}
 }
 
@@ -249,19 +305,25 @@ func TestFundWhileRunning(t *testing.T) {
 	svc, logb := openService(t, r)
 	ctx := context.Background()
 
-	// No fund.json yet: today's "in use" error.
-	var out, errb bytes.Buffer
-	if got := Main("fund", []string{"-txid", strings.Repeat("ab", 32)}, r.env(), &out, &errb); got != 1 || !strings.Contains(errb.String(), "in use") {
-		t.Fatalf("no fund.json: exit %d: %s", got, errb.String())
-	}
-	// Run writes fund.json.
-	rctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
-	svc.Run(rctx)
-	cancel()
+	// Open wrote fund.json.
 	st, err := os.Stat(filepath.Join(r.s.Home, fundInfoFile))
 	if err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("fund.json: %v %v", st, err)
 	}
+	// No fund.json: today's "in use" error.
+	raw, _ := os.ReadFile(filepath.Join(r.s.Home, fundInfoFile))
+	_ = os.Remove(filepath.Join(r.s.Home, fundInfoFile))
+	var out, errb bytes.Buffer
+	if got := Main("fund", []string{"-txid", strings.Repeat("ab", 32)}, r.env(), &out, &errb); got != 1 || !strings.Contains(errb.String(), "in use") {
+		t.Fatalf("no fund.json: exit %d: %s", got, errb.String())
+	}
+	if err := os.WriteFile(filepath.Join(r.s.Home, fundInfoFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Run drains the inbox and returns when its context ends.
+	rctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	svc.Run(rctx)
+	cancel()
 	fi, sc, err := readFundInfo(r.s.Home, false)
 	if err != nil || fi.Identity != svc.home.e.Signer().IdentityHex() {
 		t.Fatalf("%+v %v", fi, err)
@@ -454,4 +516,189 @@ func tipAgeGauge(t *testing.T, svc *Service) float64 {
 	}
 	t.Fatal("no tip age gauge")
 	return 0
+}
+
+// A coin that reached the pool before the record (an old import, withdraw
+// change) or a coin a sheet in flight holds is never added again; the
+// record is seeded on first load.
+func TestImportGuards(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	h, _, err := r.s.open(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.unlock()
+	outs := h.e.Pool.Outputs()
+	// A coin in the pool before the record existed, then taken (a sheet
+	// spent it): its txid is "already".
+	o := outs[0]
+	// The record is seeded at start (Open, or fund).
+	if _, err := loadRecord(r.s.Home, h.e.Pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.e.Pool.Remove(o); err != nil {
+		t.Fatal(err)
+	}
+	if _, already, err := addPayment(r.s.Home, h.e.Pool, &bwallet.Import{Txid: o.TxID, Outputs: []bwallet.Output{o}}); err != nil || !already {
+		t.Fatalf("seeded txid: %v %v", already, err)
+	}
+	// An outpoint seeded under another txid is refused.
+	if _, _, err := addPayment(r.s.Home, h.e.Pool, &bwallet.Import{Txid: strings.Repeat("aa", 32), Outputs: []bwallet.Output{o}}); !errors.Is(err, ErrImportRefused) {
+		t.Fatalf("seeded outpoint: %v", err)
+	}
+	// A coin a sheet in flight holds is refused; a sheet's txid is "already".
+	coin := bwallet.Output{TxID: strings.Repeat("bb", 32), Vout: 0, Satoshis: 5000}
+	sheet := strings.Repeat("cc", 32)
+	st := `{"pending":[{"tree":{"txid":"` + sheet + `"},"coin":{"txid":"` + coin.TxID + `","vout":0,"satoshis":5000}}]}`
+	if err := os.WriteFile(filepath.Join(r.s.Home, stateFile), []byte(st), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := h.e.Pool.Balance()
+	if _, _, err := addPayment(r.s.Home, h.e.Pool, &bwallet.Import{Txid: coin.TxID, Outputs: []bwallet.Output{coin}}); !errors.Is(err, ErrImportRefused) {
+		t.Fatalf("coin in flight: %v", err)
+	}
+	if _, already, err := addPayment(r.s.Home, h.e.Pool, &bwallet.Import{Txid: sheet, Outputs: []bwallet.Output{{TxID: sheet, Vout: 1, Satoshis: 9}}}); err != nil || !already {
+		t.Fatalf("sheet: %v %v", already, err)
+	}
+	// A withdrawal that went through is "already"; its change came in with it.
+	wd := strings.Repeat("dd", 32)
+	if _, err := writeNotice(r.s.Home, &notice{Txid: wd}); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(r.s.Home, importedFile))
+	if _, already, err := addPayment(r.s.Home, h.e.Pool, &bwallet.Import{Txid: wd, Outputs: []bwallet.Output{{TxID: wd, Vout: 1, Satoshis: 9}}}); err != nil || !already {
+		t.Fatalf("withdrawal: %v %v", already, err)
+	}
+	if h.e.Pool.Balance() != before {
+		t.Fatal("a guarded coin was added")
+	}
+}
+
+// An import a crash left between the record and the pool is settled at
+// start: added when unspent and nowhere, done when spent.
+func TestReconcile(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	payer := r.payerHome(t)
+	h, _, err := r.s.open(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, _ := h.e.Signer().FundScript()
+	tx := r.payTo(t, payer, sc, 3000)
+	o := bwallet.Output{TxID: tx.TxID().String(), Vout: 0, Satoshis: 3000, LockingScript: hex.EncodeToString(sc.Bytes()), Height: r.chain.Height()}
+	rec, err := loadRecord(r.s.Home, h.e.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Pending = append(rec.Pending, pendingImport{Txid: o.TxID, Outputs: []bwallet.Output{o}})
+	if err := rec.save(r.s.Home); err != nil {
+		t.Fatal(err)
+	}
+	before := h.e.Pool.Balance()
+	// While pending, the payment is refused, not added.
+	if _, _, err := addPayment(r.s.Home, h.e.Pool, &bwallet.Import{Txid: strings.Repeat("ab", 32), Outputs: []bwallet.Output{o}}); !errors.Is(err, ErrImportRefused) {
+		t.Fatalf("pending: %v", err)
+	}
+	h.unlock()
+	svc, logb := openService(t, r)
+	if got := svc.home.e.Pool.Balance(); got != before+3000 || !strings.Contains(logb.String(), "interrupted fund imports settled") {
+		t.Fatalf("pool %d -> %d: %s", before, got, logb)
+	}
+	rec, _ = loadRecord(r.s.Home, svc.home.e.Pool)
+	if len(rec.Pending) != 0 || !rec.txids[o.TxID] {
+		t.Fatalf("record %+v", rec)
+	}
+}
+
+// fund refuses a fund.json that is not this home's.
+func TestFundInfoStaleOrForeign(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	svc, _ := openService(t, r)
+	path := filepath.Join(r.s.Home, fundInfoFile)
+	// Foreign: a consistent file of another home.
+	other, err := bwallet.Create(t.TempDir(), Profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFundInfo(r.s.Home, other); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if got := Main("fund", []string{"-txid", strings.Repeat("ab", 32)}, r.env(), &out, &errb); got != 1 || !strings.Contains(errb.String(), "not this home's") {
+		t.Fatalf("foreign: exit %d: %s", got, errb.String())
+	}
+	// Stale: this identity with another fund script.
+	var fi fundInfo
+	_ = writeFundInfo(r.s.Home, svc.home.e)
+	raw, _ := os.ReadFile(path)
+	_ = json.Unmarshal(raw, &fi)
+	_ = writeFundInfo(r.s.Home, other)
+	ofi, _, err := readFundInfo(r.s.Home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi.Script, fi.Address = ofi.Script, ofi.Address
+	if err := writeAtomic(path, fi); err != nil {
+		t.Fatal(err)
+	}
+	errb.Reset()
+	if got := Main("fund", []string{"-txid", strings.Repeat("ab", 32)}, r.env(), &out, &errb); got != 1 || !strings.Contains(errb.String(), "not this home's") {
+		t.Fatalf("stale: exit %d: %s", got, errb.String())
+	}
+	if m, _ := filepath.Glob(filepath.Join(r.s.Home, inboxDir, "*.json")); len(m) != 0 {
+		t.Fatal("dropped on a bad fund.json")
+	}
+	// Close removes it.
+	svc.Close()
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("fund.json left: %v", err)
+	}
+}
+
+// A spent payment in the inbox is warned of and marked .spent.
+func TestInboxSpent(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	svc, logb := openService(t, r)
+	svc.inbox.imp = func(context.Context, string) (*bwallet.Import, error) { return nil, bwallet.ErrSpent }
+	txid := strings.Repeat("1a", 32)
+	if _, err := dropInbox(r.s.Home, txid, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	svc.inbox.drain(context.Background())
+	if _, err := os.Stat(inboxPath(r.s.Home, txid) + spentSuffix); err != nil || !strings.Contains(logb.String(), "level=WARN") {
+		t.Fatalf("%v %s", err, logb)
+	}
+}
+
+// A wallet payment that cannot be dropped in the inbox names its txid and
+// the command that imports it.
+func TestFundWalletInboxFull(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	newFakeWallet(t, r)
+	openService(t, r)
+	for i := range inboxMax {
+		txid := strings.Repeat("0", 62) + string("0123456789abcdef"[i/16]) + string("0123456789abcdef"[i%16])
+		if _, err := dropInbox(r.s.Home, txid, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, errb bytes.Buffer
+	if got := Main("fund", []string{"-wallet", "json+http://127.0.0.1:3321", "-sats", "6000"}, r.env(), &out, &errb); got != 1 {
+		t.Fatalf("exit %d", got)
+	}
+	m := strings.Fields(out.String())
+	txid := ""
+	for i, f := range m {
+		if f == "in" && i+1 < len(m) && len(m[i+1]) == 64 {
+			txid = m[i+1]
+		}
+	}
+	if txid == "" || !strings.Contains(errb.String(), "overlay-engine fund -txid "+txid) {
+		t.Fatalf("%s%s", out.String(), errb.String())
+	}
 }

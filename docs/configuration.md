@@ -278,17 +278,21 @@ of the pool back to the wallet as a BRC-29 payment; without `-yes` it only
 says what it would pay. Coin already in a sheet of stamps stays there.
 `-redeliver TXID` hands an earlier withdrawal to the wallet again.
 
-While the engine runs it holds the home, and `fund` does not stop it. At
-start the engine writes `fund.json` in the home (identity, fund address,
-fund script). `fund -txid TXID` then drops the txid in the home's `inbox/`;
+While the engine runs it holds the home, and `fund` does not stop it. While
+it holds the home the engine keeps `fund.json` there (identity, fund
+address, fund script); `fund` refuses one that is not this home's. `fund -txid TXID` then drops the txid in the home's `inbox/`;
 `fund -wallet URL -sats N` has the wallet pay the address in `fund.json`
 and drops the payment's txid there; `fund` alone prints the identity and
 fund address. The running engine reads the inbox at start and every 30 s
 and puts each payment in the pool once it has mined and its chain view
 shows it. One still not found after 24 h is set aside as
 `inbox/<txid>.json.failed` with a `HOST STAMPS` warning: run `fund -txid`
-again once it has mined. A payment is put in the pool once, however often
-it is dropped. The inbox holds at most 64 payments. A `fund` run with the
+again once it has mined. One already spent is set aside as
+`inbox/<txid>.json.spent` with a warning. A payment is put in the pool
+once, however often it is dropped: `fund-imported.json` in the home records
+every payment and coin put in the pool (seeded from the pool and
+`payments/` on first use), and a coin the pool held before or a sheet in
+flight holds is never added again. The inbox holds at most 64 payments. A `fund` run with the
 engine stopped also puts in the pool any payment left in the inbox.
 
 `withdraw` refuses a running engine: stop it first. `withdraw -yes` also
@@ -296,8 +300,10 @@ refuses while a sheet is signed and not settled; start the engine until it
 settles. When the network does not confirm it took a withdrawal (a refusal
 and a timeout look the same), the coin goes back to the pool and the notice
 in `payments/` is kept, marked `"sent": "unknown"`: the payment may still
-mine. If it does, hand it to the wallet with `withdraw -redeliver TXID`; if
-it does not, nothing was spent.
+mine. If it does, hand it to the wallet with `withdraw -redeliver TXID` and
+put its change back with `fund -txid TXID`; if it does not, nothing was
+spent. `-redeliver` hands such a withdrawal over only once it has mined,
+with its proof, and says so when its coin paid something else.
 
 A home the engine cannot run (a setting above missing or malformed) never
 stops the engine: it logs `HOST STAMPS OFF` with the reason, answers 404 at

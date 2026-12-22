@@ -15,6 +15,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/script"
 
 	"github.com/lightwebinc/bcommon/bwallet"
+	"github.com/lightwebinc/bcommon/nodeapi"
 )
 
 // Funding while the engine runs. The engine holds the home, so "fund"
@@ -24,9 +25,9 @@ import (
 const (
 	fundInfoFile = "fund.json"
 	inboxDir     = "inbox"
-	// importedFile records the txids put in the pool, so a payment
-	// dropped twice is put in once: Pool.Add drops an outpoint the pool
-	// holds, and not one a sheet in flight has taken out of it.
+	// importedFile records the payments and coins put in the pool, so a
+	// payment is put in once: Pool.Add drops an outpoint the pool holds,
+	// and not one a sheet in flight has taken out of it.
 	importedFile = "fund-imported.json"
 	// inboxMax bounds the inbox.
 	inboxMax = 64
@@ -39,6 +40,8 @@ const (
 	inboxSayEvery = 10 * time.Minute
 	// failedSuffix marks an inbox file set aside.
 	failedSuffix = ".failed"
+	// spentSuffix marks an inbox file whose payment is spent already.
+	spentSuffix = ".spent"
 )
 
 // fundInfo is fund.json: where "fund" pays while the engine runs.
@@ -175,52 +178,250 @@ func dropInbox(home, txid string, now time.Time) (string, error) {
 	return path, writeAtomic(path, inboxEntry{Txid: txid, At: now.UTC()})
 }
 
-// imported are the txids already put in the pool.
-func imported(home string) (map[string]bool, error) {
-	raw, err := os.ReadFile(filepath.Join(home, importedFile)) //nolint:gosec // the home
-	if errors.Is(err, os.ErrNotExist) {
-		return map[string]bool{}, nil
+// ErrImportRefused is a payment whose coin may already be the pool's: an
+// output was in the pool before, or a sheet in flight holds it. Adding it
+// again could count a coin hoststamp has spent.
+var ErrImportRefused = errors.New("not put in the pool")
+
+// importRecord is fund-imported.json: what fund and the inbox have put in
+// the pool. Seeded, on first load, with every coin in the pool then and
+// every withdrawal in payments/, so coin that came in another way is known.
+type importRecord struct {
+	Seeded    bool     `json:"seeded"`
+	Txids     []string `json:"txids"`
+	Outpoints []string `json:"outpoints"`
+	// Pending is an import begun and not finished: written before
+	// Pool.Add, cleared after. reconcile settles one a crash left.
+	Pending []pendingImport `json:"pending,omitempty"`
+
+	txids, outpoints map[string]bool
+}
+
+type pendingImport struct {
+	Txid    string           `json:"txid"`
+	Outputs []bwallet.Output `json:"outputs"`
+}
+
+func (r *importRecord) index() {
+	r.txids, r.outpoints = map[string]bool{}, map[string]bool{}
+	for _, t := range r.Txids {
+		r.txids[t] = true
 	}
+	for _, o := range r.Outpoints {
+		r.outpoints[o] = true
+	}
+}
+
+// held is whether an outpoint was put in the pool before, or an import
+// not finished holds it.
+func (r *importRecord) held(k string) bool {
+	if r.outpoints[k] {
+		return true
+	}
+	for _, p := range r.Pending {
+		for _, o := range p.Outputs {
+			if o.Outpoint() == k {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (r *importRecord) done(txid string, outs []bwallet.Output) {
+	if !r.txids[txid] {
+		r.txids[txid] = true
+		r.Txids = append(r.Txids, txid)
+	}
+	for _, o := range outs {
+		if k := o.Outpoint(); !r.outpoints[k] {
+			r.outpoints[k] = true
+			r.Outpoints = append(r.Outpoints, k)
+		}
+	}
+	r.Pending = slices.DeleteFunc(r.Pending, func(p pendingImport) bool { return p.Txid == txid })
+}
+
+func (r *importRecord) save(home string) error {
+	slices.Sort(r.Txids)
+	slices.Sort(r.Outpoints)
+	return writeAtomic(filepath.Join(home, importedFile), r)
+}
+
+// loadRecord reads the record, seeding it on first load.
+func loadRecord(home string, pool *bwallet.Pool) (*importRecord, error) {
+	r := &importRecord{}
+	raw, err := os.ReadFile(filepath.Join(home, importedFile)) //nolint:gosec // the home
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(raw, r); err != nil {
+			return nil, fmt.Errorf("%s: %w", importedFile, err)
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return nil, err
+	}
+	r.index()
+	if r.Seeded {
+		return r, nil
+	}
+	for _, o := range pool.Outputs() {
+		r.done(o.TxID, []bwallet.Output{o})
+	}
+	ns, err := notices(home)
 	if err != nil {
 		return nil, err
 	}
-	var st struct {
-		Txids []string `json:"txids"`
+	for _, n := range ns {
+		if n.Sent != sentUnknown {
+			r.done(n.Txid, nil)
+		}
 	}
-	if err := json.Unmarshal(raw, &st); err != nil {
-		return nil, fmt.Errorf("%s: %w", importedFile, err)
+	r.Seeded = true
+	return r, r.save(home)
+}
+
+// notices are the withdrawals in the home's payments/.
+func notices(home string) ([]notice, error) {
+	m, err := filepath.Glob(filepath.Join(home, "payments", "*.json"))
+	if err != nil {
+		return nil, err
 	}
-	out := make(map[string]bool, len(st.Txids))
-	for _, t := range st.Txids {
-		out[t] = true
+	out := make([]notice, 0, len(m))
+	for _, p := range m {
+		raw, err := os.ReadFile(p) //nolint:gosec // the home
+		if err != nil {
+			return nil, err
+		}
+		var n notice
+		if err := json.Unmarshal(raw, &n); err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		out = append(out, n)
 	}
 	return out, nil
 }
 
+// inFlight is what hoststamp's state file holds: the txids of its sheets
+// (their change is the engine's own) and the pool coins sheets signed and
+// not settled have taken.
+func inFlight(home string) (sheets, coins map[string]bool, err error) {
+	sheets, coins = map[string]bool{}, map[string]bool{}
+	raw, err := os.ReadFile(filepath.Join(home, stateFile)) //nolint:gosec // the home
+	if errors.Is(err, os.ErrNotExist) {
+		return sheets, coins, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	type tree struct {
+		Txid string `json:"txid"`
+	}
+	var st struct {
+		Cur     *tree  `json:"current"`
+		Trees   []tree `json:"trees"`
+		Pending []struct {
+			Tree tree           `json:"tree"`
+			Coin bwallet.Output `json:"coin"`
+		} `json:"pending"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", stateFile, err)
+	}
+	if st.Cur != nil {
+		sheets[st.Cur.Txid] = true
+	}
+	for _, t := range st.Trees {
+		sheets[t.Txid] = true
+	}
+	for _, p := range st.Pending {
+		sheets[p.Tree.Txid] = true
+		coins[p.Coin.Outpoint()] = true
+	}
+	return sheets, coins, nil
+}
+
 // addPayment puts an imported payment in the pool once. A payment put in
-// before is not added again (already): its coin may be in a sheet in
-// flight, out of the pool and not yet spent on chain. Only the holder of
-// the home calls it.
+// before, a withdrawal whose change the withdrawal put in, or a sheet is
+// "already" and adds nothing. One with an output the pool held before or a
+// sheet in flight holds is ErrImportRefused. Only the holder of the home
+// calls it.
 func addPayment(home string, pool *bwallet.Pool, im *bwallet.Import) (added int, already bool, err error) {
-	done, err := imported(home)
+	rec, err := loadRecord(home, pool)
 	if err != nil {
 		return 0, false, err
 	}
-	if done[im.Txid] {
+	if rec.txids[im.Txid] {
 		return 0, true, nil
+	}
+	sheets, coins, err := inFlight(home)
+	if err != nil {
+		return 0, false, err
+	}
+	if sheets[im.Txid] {
+		return 0, true, nil
+	}
+	for _, o := range im.Outputs {
+		if k := o.Outpoint(); rec.held(k) || coins[k] {
+			return 0, false, fmt.Errorf("%w: %s: output %s was in the pool before or pays a sheet in flight; adding it again could count coin already spent", ErrImportRefused, im.Txid, k)
+		}
+	}
+	rec.Pending = append(rec.Pending, pendingImport{Txid: im.Txid, Outputs: im.Outputs})
+	if err := rec.save(home); err != nil {
+		return 0, false, err
 	}
 	if added, err = pool.Add(im.Outputs...); err != nil {
 		return 0, false, err
 	}
-	done[im.Txid] = true
-	txids := make([]string, 0, len(done))
-	for t := range done {
-		txids = append(txids, t)
+	rec.done(im.Txid, im.Outputs)
+	return added, false, rec.save(home)
+}
+
+// reconcile settles imports a crash left between the record and the pool,
+// before anything else takes from the pool: an output in the pool, in a
+// sheet in flight, or spent on chain is done; one unspent and nowhere is
+// added. An output the chain cannot answer for leaves the import pending
+// (and its outputs refused) until the next start.
+func reconcile(ctx context.Context, home string, pool *bwallet.Pool, spends nodeapi.SpendSource) (settled int, err error) {
+	rec, err := loadRecord(home, pool)
+	if err != nil || len(rec.Pending) == 0 {
+		return 0, err
 	}
-	slices.Sort(txids)
-	return added, false, writeAtomic(filepath.Join(home, importedFile), struct {
-		Txids []string `json:"txids"`
-	}{txids})
+	_, coins, err := inFlight(home)
+	if err != nil {
+		return 0, err
+	}
+	inPool := map[string]bool{}
+	for _, o := range pool.Outputs() {
+		inPool[o.Outpoint()] = true
+	}
+	for _, p := range slices.Clone(rec.Pending) {
+		var add []bwallet.Output
+		var perr error
+		for _, o := range p.Outputs {
+			if inPool[o.Outpoint()] || coins[o.Outpoint()] {
+				continue
+			}
+			by, err := spends.Spender(ctx, o.TxID, o.Vout)
+			if err != nil {
+				perr = err
+				break
+			}
+			if by == "" {
+				add = append(add, o)
+			}
+		}
+		if perr != nil {
+			err = errors.Join(err, fmt.Errorf("the import of %s was interrupted and is not settled: %w", p.Txid, perr))
+			continue
+		}
+		if _, aerr := pool.Add(add...); aerr != nil {
+			err = errors.Join(err, aerr)
+			continue
+		}
+		rec.done(p.Txid, p.Outputs)
+		settled++
+	}
+	return settled, errors.Join(err, rec.save(home))
 }
 
 // inbox puts the payments in the home's inbox in its pool. It is used by
@@ -276,12 +477,12 @@ func (b *inbox) one(ctx context.Context, txid string) {
 		b.setAside(txid, "it is not a payment this engine wrote")
 		return
 	}
-	done, err := imported(b.home)
+	rec, err := loadRecord(b.home, b.pool)
 	if err != nil {
 		b.warn("HOST STAMPS: the record of payments imported cannot be read", "err", err.Error())
 		return
 	}
-	if done[txid] {
+	if rec.txids[txid] {
 		_ = os.Remove(path)
 		delete(b.said, txid)
 		b.info("host stamps: a payment in the fund inbox is in the pool already", "txid", txid)
@@ -292,10 +493,12 @@ func (b *inbox) one(ctx context.Context, txid string) {
 	cancel()
 	if errors.Is(err, bwallet.ErrSpent) {
 		// Only this home can spend its fund script: it was in the pool
-		// before, and is spent.
-		_ = os.Remove(path)
+		// before and is spent, or it was spent by a copy of this home.
 		delete(b.said, txid)
-		b.info("host stamps: a payment in the fund inbox is spent already; it was in the pool before", "txid", txid)
+		if rerr := os.Rename(path, path+spentSuffix); rerr != nil {
+			b.warn("HOST STAMPS: a fund inbox file cannot be set aside", "file", path, "err", rerr.Error())
+		}
+		b.warn("HOST STAMPS: a payment in the fund inbox is spent already: it was in the pool before, or another copy of this home spent it", "txid", txid, "file", path+spentSuffix)
 		return
 	}
 	now := b.now()
@@ -311,6 +514,10 @@ func (b *inbox) one(ctx context.Context, txid string) {
 		return
 	}
 	added, already, err := addPayment(b.home, b.pool, im)
+	if errors.Is(err, ErrImportRefused) {
+		b.setAside(txid, "its coin may be the pool's already", "err", err.Error())
+		return
+	}
 	if err != nil {
 		b.warn("HOST STAMPS: a payment in the fund inbox cannot be put in the pool", "txid", txid, "err", err.Error())
 		return
