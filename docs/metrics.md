@@ -212,4 +212,6 @@ configured.
 | `overlay_go_hoststamp_pool_sats` | gauge | Satoshis in the home's pool: what pays for new sheets |
 | `overlay_go_hoststamp_carriers` | gauge | Carried topics with a live carrier |
 | `overlay_go_hoststamp_sheets` | gauge | Sheets the live carriers stand on |
+| `overlay_go_hoststamp_reclaim_sats{state}` | gauge | Satoshis of closed sheets' stamps: `inflight` (a reclaim sent, not mined), `waiting` (not back yet), `reclaimed` (back in the pool), `abandoned` (lost) |
+| `overlay_go_hoststamp_reclaims_in_flight` | gauge | Reclaims sent and not yet seen mined (0 or 1) |
 | `overlay_go_hoststamp_tip_age_seconds` | gauge | Seconds since the header source last gave its tip (0 before the first); sheets are rotated by age from it |

@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,7 +82,12 @@ Pay the largest coin of the host stamp home's pool back to the BRC-100
 wallet at URL (loopback only), as a BRC-29 payment handed over by the
 wallet's internalizeAction. -sats N pays N and keeps the change; with no
 -sats the coin is paid whole, less the fee. Without -yes nothing is spent.
-Coin in sheets of stamps is not withdrawn. The notice is kept in the home's
+With -yes every sheet of stamps is retired first: the coin of its unused
+stamps is reclaimed into the pool at once, and of its used stamps 30 min
+after its last carrier ends. withdraw says what came back and, for what
+still waits, the time it frees: only the pool is paid, so run withdraw
+again after that time for the rest. The engine mints a new sheet when it
+starts again. The notice is kept in the home's
 payments/ directory; -redeliver hands an earlier payment over again. When
 the network does not confirm it took a payment, the notice is kept marked
 "sent": "unknown": the payment may still mine; if it does, hand it over with
@@ -388,6 +394,20 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	tip, err := l.headers.CurrentHeight(ctx)
 	if err != nil {
 		return fmt.Errorf("the header source: %w", err)
+	}
+	// The sheets are closed and what of their stamps can come back is put
+	// in the pool first; only the pool is paid out. The home is locked, so
+	// no engine runs it.
+	if yes {
+		host, err := newHost(s, h, l, func() uint32 { return tip }, slog.New(slog.NewTextHandler(out, nil)))
+		if err != nil {
+			return err
+		}
+		if _, err := retireAll(ctx, host, out); err != nil {
+			return err
+		}
+	} else if rc, err := reclaimStatus(s.Home); err == nil {
+		say(out, "with -yes every sheet of host stamps is retired first and its unused stamps reclaimed into the pool; now waiting %d sat, in flight %d sat", rc.WaitingSats, rc.InFlightSats)
 	}
 	var largest uint64
 	for _, o := range h.e.Pool.Outputs() {

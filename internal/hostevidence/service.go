@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,6 +30,9 @@ const stateFile = "host-stamps.json"
 type Answer struct {
 	Sheets []string          `json:"sheets"`
 	Topics map[string]string `json:"topics"`
+	// Reclaim is how the coin of closed sheets is coming back to the pool;
+	// absent when the record cannot be read.
+	Reclaim *Reclaim `json:"reclaim,omitempty"`
 }
 
 // Service keeps the engine's host evidence. It is safe for concurrent use.
@@ -199,24 +203,31 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 		imp: func(ctx context.Context, txid string) (*bwallet.Import, error) {
 			return bwallet.ImportTxid(ctx, txid, fundScript, l.chain, l.headers)
 		}}
-	host, err := hoststamp.New(hoststamp.Config{
-		Home: h.e, Signer: h.e.Signer(), State: filepath.Join(s.Home, stateFile),
-		Settler: l.settler, Chain: l.chain, Tip: svc.tip, MaxAge: s.MaxAge, MinConf: s.MinConf,
-		Note: func(format string, args ...any) {
-			msg := fmt.Sprintf(format, args...)
-			if len(msg) > 10 && msg[:10] == "HOSTSTAMP:" {
-				log.Warn(msg)
-				return
-			}
-			log.Info(msg)
-		},
-	})
+	host, err := newHost(s, h, l, svc.tip, log)
 	if err != nil {
 		h.unlock()
 		return nil, err
 	}
 	svc.host, svc.home = host, h
 	return svc, nil
+}
+
+// newHost is the home's hoststamp.Host, its lines logged; a line that
+// starts "HOSTSTAMP:" is a warning.
+func newHost(s Settings, h *opened, l *legs, tip func() uint32, log *slog.Logger) (*hoststamp.Host, error) {
+	return hoststamp.New(hoststamp.Config{
+		Home: h.e, Signer: h.e.Signer(), State: filepath.Join(s.Home, stateFile),
+		Settler: l.settler, Chain: l.chain, Tip: tip, MaxAge: s.MaxAge, MinConf: s.MinConf,
+		ReclaimMargin: reclaimMargin,
+		Note: func(format string, args ...any) {
+			msg := fmt.Sprintf(format, args...)
+			if strings.HasPrefix(msg, "HOSTSTAMP:") {
+				log.Warn(msg)
+				return
+			}
+			log.Info(msg)
+		},
+	})
 }
 
 // Close removes fund.json and releases the home.
@@ -305,6 +316,11 @@ func (s *Service) build() Answer {
 	for _, b := range sheets {
 		a.Sheets = append(a.Sheets, hex.EncodeToString(b))
 	}
+	if rc, err := reclaimStatus(s.dir); err == nil {
+		a.Reclaim = &rc
+	} else {
+		s.log.Warn("HOST STAMPS: the reclaim status cannot be read", "err", err.Error())
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, c := range carriers {
@@ -338,12 +354,17 @@ func (s *Service) Collector(namespace string) prometheus.Collector {
 			"Sheets of host stamps the live carriers stand on.", nil, nil),
 		tipAge: prometheus.NewDesc(prometheus.BuildFQName(namespace, "hoststamp", "tip_age_seconds"),
 			"Seconds since the header source last gave its tip; 0 before the first. Sheets are rotated by age from it.", nil, nil),
+		reclaim: prometheus.NewDesc(prometheus.BuildFQName(namespace, "hoststamp", "reclaim_sats"),
+			"Satoshis of closed sheets' stamps, by state: inflight (a reclaim sent, not mined), waiting (not back yet), reclaimed (back in the pool), abandoned (lost).", []string{"state"}, nil),
+		inFlight: prometheus.NewDesc(prometheus.BuildFQName(namespace, "hoststamp", "reclaims_in_flight"),
+			"Reclaims of host stamps sent and not yet seen mined (0 or 1).", nil, nil),
 	}
 }
 
 type collector struct {
 	s                              *Service
 	pool, carriers, sheets, tipAge *prometheus.Desc
+	reclaim, inFlight              *prometheus.Desc
 }
 
 func (c *collector) Describe(ch chan<- *prometheus.Desc) {
@@ -351,6 +372,8 @@ func (c *collector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.carriers
 	ch <- c.sheets
 	ch <- c.tipAge
+	ch <- c.reclaim
+	ch <- c.inFlight
 }
 
 func (c *collector) Collect(ch chan<- prometheus.Metric) {
@@ -359,4 +382,14 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.carriers, prometheus.GaugeValue, float64(len(a.Topics)))
 	ch <- prometheus.MustNewConstMetric(c.sheets, prometheus.GaugeValue, float64(len(a.Sheets)))
 	ch <- prometheus.MustNewConstMetric(c.tipAge, prometheus.GaugeValue, c.s.tipAge().Seconds())
+	if rc := a.Reclaim; rc != nil {
+		for st, v := range map[string]uint64{"inflight": rc.InFlightSats, "waiting": rc.WaitingSats, "reclaimed": rc.ReclaimedSats, "abandoned": rc.AbandonedSats} {
+			ch <- prometheus.MustNewConstMetric(c.reclaim, prometheus.GaugeValue, float64(v), st)
+		}
+		n := 0.0
+		if rc.InFlight {
+			n = 1
+		}
+		ch <- prometheus.MustNewConstMetric(c.inFlight, prometheus.GaugeValue, n)
+	}
 }
