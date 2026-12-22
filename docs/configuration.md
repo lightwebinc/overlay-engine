@@ -63,6 +63,8 @@ settings can be read again without a restart ([Reload](#reload)).
 | `OVERLAY_HOSTSTAMP_CHAIN` | unset | With a home: the chain view a sheet's fate and a payment are asked of, for example `asset:http://node:8090` or `woc:main`. A home without it stays off, with a `HOST STAMPS OFF` warning. |
 | `OVERLAY_HOSTSTAMP_MAX_AGE` | `0` (none) | The strictest door's host `MaxAge`, in blocks: the next sheet is minted ahead in time to replace one that would grow too old. |
 | `OVERLAY_HOSTSTAMP_MIN_CONF` | `0` (none) | The strictest door's host `MinConf`: a sheet is not used before it has this many confirmations. |
+| `OVERLAY_HOSTSTAMP_SATS` | `100` | Each host stamp's value, in satoshis. At least the highest stamp floor on the path. Takes effect with the next sheet. |
+| `OVERLAY_HOSTSTAMP_STAMPS` | `32` | Stamps per sheet, 1 to 1023. Takes effect with the next sheet. |
 | `OVERLAY_GASP_SERVE_PER_SEC` | `2000` | Requests a second each allowed caller may make of the peer routes, bursts of twice that; all callers together get twice the rate. Past it: 429 with `Retry-After`. |
 | `OVERLAY_REPLAY` | `true` | Ordered replay of the topics GASP never carries ([catch-up.md](catch-up.md), "Ordered replay"): with peers, each such topic whose module is a replayer is walked from every peer in every round. `false` leaves them to the applications' own fill. |
 | `OVERLAY_REPLAY_QUESTIONS` | `256` | Questions one call of a module's replayer may ask the peer (1 to 100000). |
@@ -264,6 +266,15 @@ overlay-engine fund                                          # create the home, 
 overlay-engine fund -wallet json+http://127.0.0.1:3321 -sats 100000
 overlay-engine fund -txid <txid>                             # a mined payment to the fund address
 ```
+
+A sheet is paid from ONE pool coin of at least stamps x sats plus the fee
+floor: 32 x 100 + 100 = 3300 sat with the defaults
+(`OVERLAY_HOSTSTAMP_STAMPS`, `OVERLAY_HOSTSTAMP_SATS`). Coins are not
+combined: a pool of many smaller coins mints nothing. `fund` warns when the
+amount paid, or a coin imported, is below that minimum, and after any fund
+when the pool's largest coin is. `GET /hostEvidence` carries `sheetMinSats`
+and `canMint` (the largest pool coin holds it); the engine logs a
+`HOST STAMPS` warning naming the settings and `fund` when no coin can mint.
 
 `fund` reads the same settings as the engine (`OVERLAY_ENV_FILE`). The
 wallet is a BRC-100 wallet on this machine (loopback only); it pays the

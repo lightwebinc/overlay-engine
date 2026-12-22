@@ -33,6 +33,11 @@ type Answer struct {
 	// Reclaim is how the coin of closed sheets is coming back to the pool;
 	// absent when the record cannot be read.
 	Reclaim *Reclaim `json:"reclaim,omitempty"`
+	// SheetMinSats is the least one pool coin must hold to mint a sheet;
+	// CanMint is whether the pool's largest coin holds it. Coins are not
+	// combined.
+	SheetMinSats uint64 `json:"sheetMinSats"`
+	CanMint      bool   `json:"canMint"`
 }
 
 // Service keeps the engine's host evidence. It is safe for concurrent use.
@@ -63,6 +68,8 @@ type Service struct {
 	// there while the engine runs in the pool.
 	dir   string
 	inbox *inbox
+	// minSats is Settings.SheetMinSats.
+	minSats uint64
 }
 
 // tipStale is how old the last tip may be before its use is warned of
@@ -198,7 +205,7 @@ func Open(s Settings, log *slog.Logger) (*Service, error) {
 		_ = os.Remove(filepath.Join(s.Home, fundInfoFile))
 		log.Warn("HOST STAMPS: fund.json cannot be written; overlay-engine fund cannot pay while the engine runs", "err", err.Error())
 	}
-	svc := &Service{log: log, names: map[[32]byte]string{}, headers: l.headers, now: time.Now, dir: s.Home}
+	svc := &Service{log: log, names: map[[32]byte]string{}, headers: l.headers, now: time.Now, dir: s.Home, minSats: s.SheetMinSats()}
 	svc.inbox = &inbox{home: s.Home, pool: h.e.Pool, spends: l.chain, now: func() time.Time { return svc.now() }, info: log.Info, warn: log.Warn,
 		imp: func(ctx context.Context, txid string) (*bwallet.Import, error) {
 			return bwallet.ImportTxid(ctx, txid, fundScript, l.chain, l.headers)
@@ -219,16 +226,35 @@ func newHost(s Settings, h *opened, l *legs, tip func() uint32, proofWait time.D
 	return hoststamp.New(hoststamp.Config{
 		Home: h.e, Signer: h.e.Signer(), State: filepath.Join(s.Home, stateFile),
 		Settler: l.settler, Chain: l.chain, Tip: tip, MaxAge: s.MaxAge, MinConf: s.MinConf,
-		ReclaimMargin: reclaimMargin, ProofWait: proofWait,
+		ReclaimMargin: reclaimMargin, ProofWait: proofWait, Stamps: s.Stamps, Sats: s.Sats,
 		Note: func(format string, args ...any) {
 			msg := fmt.Sprintf(format, args...)
 			if strings.HasPrefix(msg, "HOSTSTAMP:") {
+				if strings.Contains(msg, "no spendable output") {
+					log.Warn(msg, "fix", noCoinFix(s.SheetMinSats()))
+					return
+				}
 				log.Warn(msg)
 				return
 			}
 			log.Info(msg)
 		},
 	})
+}
+
+// noCoinFix is what an operator does about a pool with no coin large
+// enough for a sheet.
+func noCoinFix(need uint64) string {
+	return fmt.Sprintf("a sheet needs one coin of at least %d sat and coins are not combined: pay one that large with overlay-engine fund, or lower %s or %s", need, EnvStamps, EnvSats)
+}
+
+// largestPoolCoin is the largest coin in the pool, spendable or not.
+func largestPoolCoin(p *bwallet.Pool) uint64 {
+	var largest uint64
+	for _, o := range p.Outputs() {
+		largest = max(largest, o.Satoshis)
+	}
+	return largest
 }
 
 // Close removes fund.json and releases the home.
@@ -251,6 +277,8 @@ func (s *Service) Run(ctx context.Context) {
 		"pool_sats", s.home.e.Pool.Balance(), "pool_coins", s.home.e.Pool.Count())
 	if s.home.e.Pool.Count() == 0 {
 		s.log.Warn("HOST STAMPS: the home holds no coin; nothing is minted until it is funded (overlay-engine fund)")
+	} else if largestPoolCoin(s.home.e.Pool) < s.minSats {
+		s.log.Warn("HOST STAMPS: no pool coin can mint a sheet", "largest_coin_sats", largestPoolCoin(s.home.e.Pool), "fix", noCoinFix(s.minSats))
 	}
 	// No sheet is minted or judged by age before the tip is known.
 	for s.readTip() != nil {
@@ -313,7 +341,10 @@ func (s *Service) Answer() Answer {
 
 func (s *Service) build() Answer {
 	sheets, carriers := s.host.Evidence()
-	a := Answer{Sheets: make([]string, 0, len(sheets)), Topics: make(map[string]string, len(carriers))}
+	a := Answer{Sheets: make([]string, 0, len(sheets)), Topics: make(map[string]string, len(carriers)), SheetMinSats: s.minSats}
+	if s.home != nil {
+		a.CanMint = largestPoolCoin(s.home.e.Pool) >= s.minSats
+	}
 	for _, b := range sheets {
 		a.Sheets = append(a.Sheets, hex.EncodeToString(b))
 	}
