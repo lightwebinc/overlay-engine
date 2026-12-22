@@ -202,3 +202,122 @@ func hoststampStateSource(t *testing.T) string {
 	}
 	return string(b)
 }
+
+// A reclaim's txid, mined and taken into the pool by RetireAll, is
+// "already" for fund -txid: its coin is not added twice.
+func TestFundReclaimTxidAddsNothing(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	svc, _ := openService(t, r)
+	svc.SetTopics([]string{"tm_a"})
+	svc.host.Step(context.Background())
+	svc.Close()
+	h, _, err := r.s.open(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := r.s.legs(func(string, ...any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := newHost(r.s, h, l, r.chain.Height, time.Second, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ret, err := host.RetireAll(context.Background())
+	h.unlock()
+	if err != nil || len(ret.Reclaims) != 1 {
+		t.Fatalf("%+v %v", ret, err)
+	}
+	if sheets, _, err := inFlight(r.s.Home); err != nil || !sheets[ret.Reclaims[0]] {
+		t.Fatalf("the taken reclaim is not \"already\": %v", err)
+	}
+	before := r.balance(t)
+	var out, errb bytes.Buffer
+	if got := Main("fund", []string{"-txid", ret.Reclaims[0]}, r.env(), &out, &errb); got != 0 {
+		t.Fatalf("fund: exit %d: %s%s", got, out.String(), errb.String())
+	}
+	if after := r.balance(t); after != before {
+		t.Fatalf("fund -txid of the reclaim: pool %d -> %d\n%s", before, after, out.String())
+	}
+}
+
+// The reclaim in flight is "already" too.
+func TestInFlightNamesReclaim(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	svc, _ := openService(t, r)
+	svc.SetTopics([]string{"tm_a"})
+	svc.host.Step(context.Background())
+	svc.Close()
+	newFakeWallet(t, r)
+	var held string
+	r.chain.SetHoldIf(func(tx *transaction.Transaction) bool {
+		if len(tx.Inputs) > 2 {
+			held = tx.TxID().String()
+			return true
+		}
+		return false
+	})
+	var out, errb bytes.Buffer
+	if got := Main("withdraw", []string{"-wallet", "json+http://127.0.0.1:3321", "-sats", "1000", "-wait", "1s", "-yes"}, r.env(), &out, &errb); got != 0 {
+		t.Fatalf("exit %d: %s%s", got, out.String(), errb.String())
+	}
+	sheets, _, err := inFlight(r.s.Home)
+	if err != nil || held == "" || !sheets[held] {
+		t.Fatalf("in flight %q not named: %v %v", held, sheets, err)
+	}
+}
+
+// A withdrawal that cannot be paid retires nothing.
+func TestWithdrawFailsBeforeRetiring(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	svc, _ := openService(t, r)
+	svc.SetTopics([]string{"tm_a"})
+	svc.host.Step(context.Background())
+	svc.Close()
+	newFakeWallet(t, r)
+	var out, errb bytes.Buffer
+	if got := Main("withdraw", []string{"-wallet", "json+http://127.0.0.1:3321", "-sats", "1000000000000", "-yes"}, r.env(), &out, &errb); got != 1 {
+		t.Fatalf("exit %d: %s%s", got, out.String(), errb.String())
+	}
+	raw, _ := os.ReadFile(filepath.Join(r.s.Home, stateFile))
+	var st stampState
+	if err := json.Unmarshal(raw, &st); err != nil || len(st.Retired) != 0 || st.Reclaim != nil || strings.Contains(out.String(), "retired") {
+		t.Fatalf("retired: %s %v\n%s", raw, err, out.String())
+	}
+}
+
+// An interrupt while the payment is awaited keeps the notice, and
+// -redeliver hands it over once it has mined.
+func TestWithdrawInterruptedAwait(t *testing.T) {
+	r := newRig(t)
+	r.funded(t)
+	w := newFakeWallet(t, r)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.chain.SetHoldIf(func(*transaction.Transaction) bool {
+		time.AfterFunc(300*time.Millisecond, cancel)
+		return true
+	})
+	var out bytes.Buffer
+	s, err := Load(r.env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = withdraw(ctx, s, "json+http://127.0.0.1:3321", 1000, true, time.Second, "", &out)
+	ns := readNotices(t, r.s.Home)
+	if len(ns) != 1 || ctx.Err() == nil {
+		t.Fatalf("notices %+v ctx %v\n%s", ns, ctx.Err(), out.String())
+	}
+	r.chain.SetHoldIf(nil)
+	r.chain.Mine()
+	var o2, errb bytes.Buffer
+	if got := Main("withdraw", []string{"-redeliver", ns[0].Txid}, r.env(), &o2, &errb); got != 0 {
+		t.Fatalf("redeliver: exit %d: %s%s", got, o2.String(), errb.String())
+	}
+	if !r.chain.Mined(ns[0].Txid) || len(w.taken) < 1 {
+		t.Fatalf("mined %v taken %d", r.chain.Mined(ns[0].Txid), len(w.taken))
+	}
+}

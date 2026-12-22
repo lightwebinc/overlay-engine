@@ -405,41 +405,13 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	if err != nil {
 		return fmt.Errorf("the header source: %w", err)
 	}
-	// The sheets are closed and what of their stamps can come back is put
-	// in the pool first; only the pool is paid out. The home is locked, so
-	// no engine runs it.
-	if yes {
-		host, err := newHost(s, h, l, func() uint32 { return tip }, wait, slog.New(slog.NewTextHandler(out, nil)))
-		if err != nil {
-			return err
-		}
-		if _, err := retireAll(ctx, host, out); err != nil {
-			return err
-		}
-	} else if rc, err := reclaimStatus(s.Home); err == nil {
-		say(out, "with -yes every sheet of host stamps is retired first and its unused stamps reclaimed into the pool; now waiting %d sat, in flight %d sat", rc.WaitingSats, rc.InFlightSats)
-	}
-	var largest uint64
-	for _, o := range h.e.Pool.Outputs() {
-		if o.Spendable(tip) && o.Satoshis > largest {
-			largest = o.Satoshis
-		}
-	}
 	fees := mint.DefaultFees
 	whole, err := fees.For(wholeSize)
 	if err != nil {
 		return err
 	}
-	pay, need := sats, sats+whole
-	if pay == 0 {
-		if largest <= whole {
-			return fmt.Errorf("the pool holds no coin larger than the %d sat fee (pool: %d coin(s), %d sat)", whole, h.e.Pool.Count(), h.e.Pool.Balance())
-		}
-		pay, need = largest-whole, largest
-	}
-	if need > largest {
-		return fmt.Errorf("the pool's largest coin is %d sat; %d sat and the %d sat fee do not fit in it", largest, pay, whole)
-	}
+	// The cheap checks go first: a withdrawal that would fail retires
+	// nothing.
 	pend, err := pendingSheets(s.Home)
 	if err != nil {
 		return err
@@ -449,6 +421,34 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 		if yes {
 			return fmt.Errorf("withdraw: %d sheet(s) of host stamps are signed and not settled; their coin may still be in the pool's record: start the engine until they settle, then withdraw", len(pend))
 		}
+	}
+	rc, rcErr := reclaimStatus(s.Home)
+	if rcErr != nil {
+		return rcErr
+	}
+	// A reclaim comes back as one coin: at most the stamps not yet back.
+	if _, _, err := payable(sats, whole, max(largestCoin(h, tip), rc.backAtMost()), h); err != nil {
+		return err
+	}
+	// The sheets are closed and what of their stamps can come back is put
+	// in the pool first; only the pool is paid out. The home is locked, so
+	// no engine runs it. tip was read once above: it only judges coinbase
+	// maturity here (no sheet is minted), so a stale tip at worst leaves a
+	// young coinbase coin out.
+	if yes {
+		host, err := newHost(s, h, l, func() uint32 { return tip }, wait, slog.New(slog.NewTextHandler(out, nil)))
+		if err != nil {
+			return err
+		}
+		if _, err := retireAll(ctx, host, out); err != nil {
+			return err
+		}
+	} else {
+		say(out, "with -yes every sheet of host stamps is retired first and its unused stamps reclaimed into the pool; now waiting %d sat, in flight %d sat", rc.WaitingSats, rc.InFlightSats)
+	}
+	pay, need, err := payable(sats, whole, largestCoin(h, tip), h)
+	if err != nil {
+		return err
 	}
 	if !yes {
 		say(out, "would pay %d sat to the wallet at %s (identity %s) as a BRC-29 payment\nnothing was spent: run again with -yes", pay, walletURL, recipient)
@@ -533,6 +533,33 @@ func withdraw(ctx context.Context, s Settings, walletURL string, sats uint64, ye
 	derr = errors.Join(derr, finishWithdrawal(s.Home, h.e.Pool, n.Txid, false))
 	say(out, "  mined at height %d; pool %d coin(s), %d sat", height, h.e.Pool.Count(), h.e.Pool.Balance())
 	return derr
+}
+
+// largestCoin is the pool's largest coin spendable at tip.
+func largestCoin(h *opened, tip uint32) uint64 {
+	var largest uint64
+	for _, o := range h.e.Pool.Outputs() {
+		if o.Spendable(tip) && o.Satoshis > largest {
+			largest = o.Satoshis
+		}
+	}
+	return largest
+}
+
+// payable is what a withdrawal of sats pays and takes from a coin of
+// largest; sats 0 pays the coin whole less the fee.
+func payable(sats, whole, largest uint64, h *opened) (pay, need uint64, err error) {
+	pay, need = sats, sats+whole
+	if pay == 0 {
+		if largest <= whole {
+			return 0, 0, fmt.Errorf("the pool holds no coin larger than the %d sat fee (pool: %d coin(s), %d sat)", whole, h.e.Pool.Count(), h.e.Pool.Balance())
+		}
+		pay, need = largest-whole, largest
+	}
+	if need > largest {
+		return 0, 0, fmt.Errorf("the pool's largest coin is %d sat; %d sat and the %d sat fee do not fit in it", largest, pay, whole)
+	}
+	return pay, need, nil
 }
 
 // handOver gives the wallet the payment (internalizeAction) and records

@@ -384,6 +384,13 @@ func inFlight(home string) (sheets, coins map[string]bool, err error) {
 			Tree tree           `json:"tree"`
 			Coin bwallet.Output `json:"coin"`
 		} `json:"pending"`
+		// A reclaim's output pays the fund script; hoststamp puts it in
+		// the pool itself. Taken are the mined ones, Reclaim the one in
+		// flight.
+		Taken   []string `json:"taken"`
+		Reclaim *struct {
+			Raw string `json:"raw"`
+		} `json:"reclaim"`
 	}
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", stateFile, err)
@@ -398,11 +405,22 @@ func inFlight(home string) (sheets, coins map[string]bool, err error) {
 		sheets[p.Tree.Txid] = true
 		coins[p.Coin.Outpoint()] = true
 	}
+	for _, id := range st.Taken {
+		sheets[id] = true
+	}
+	if st.Reclaim != nil {
+		tx, err := transaction.NewTransactionFromHex(st.Reclaim.Raw)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: the reclaim in flight: %w", stateFile, err)
+		}
+		sheets[tx.TxID().String()] = true
+	}
 	return sheets, coins, nil
 }
 
 // addPayment puts an imported payment in the pool once. A payment put in
-// before, a withdrawal whose change the withdrawal put in, or a sheet is
+// before, a withdrawal whose change the withdrawal put in, a sheet, or a
+// reclaim of stamps (mined and taken, or in flight) is
 // "already" and adds nothing. One with an output the pool held before or a
 // sheet in flight holds is ErrImportRefused. Only the holder of the home
 // calls it.

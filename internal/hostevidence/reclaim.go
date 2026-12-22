@@ -34,7 +34,16 @@ type Reclaim struct {
 	// AbandonedSats are given up (refused, or spent by another transaction).
 	ReclaimedSats uint64 `json:"reclaimedSats"`
 	AbandonedSats uint64 `json:"abandonedSats"`
+	// FreeUnknown is a waiting sheet with no recorded free time.
+	FreeUnknown bool `json:"freeUnknown,omitempty"`
+
+	// unused are the unused stamps of every sheet, closed or not, not
+	// back, given up or in a reclaim: what a retirement returns at once.
+	unused uint64
 }
+
+// backAtMost bounds the coin a retirement can put in the pool.
+func (r Reclaim) backAtMost() uint64 { return r.unused + r.InFlightSats + r.WaitingSats }
 
 // stampState is the part of hoststamp's record (state.go, bcommon v0.66.0)
 // the reclaim status is read from. Read only, never written.
@@ -128,10 +137,18 @@ func reclaimStatus(home string) (Reclaim, error) {
 				out.ReclaimedSats += value(p.from, p.to)
 			case st.Abandoned[t.Txid]&p.part != 0:
 				out.AbandonedSats += uint64(p.to-p.from) * t.Sats
-			case closed && !inReclaim(t.Txid, p.part):
+			case inReclaim(t.Txid, p.part):
+			case p.part == partUnused && !closed:
+				out.unused += value(p.from, p.to)
+			case closed:
 				out.WaitingSats += value(p.from, p.to)
 				if p.part == partUsed {
-					at := time.Unix(st.FreeAt[t.Txid], 0).Add(reclaimMargin)
+					f, ok := st.FreeAt[t.Txid]
+					if !ok {
+						out.FreeUnknown = true
+						break
+					}
+					at := time.Unix(f, 0).Add(reclaimMargin)
 					if out.NextFree == nil || at.Before(*out.NextFree) {
 						out.NextFree = &at
 					}
@@ -165,6 +182,11 @@ func retireAll(ctx context.Context, host *hoststamp.Host, out io.Writer) (hostst
 		say(out, "a reclaim of %d sat is sent and not yet mined: %s; run withdraw again once it has mined", r.InFlightSats, r.InFlight)
 	}
 	for _, w := range r.Waiting {
+		// No recorded free time reads as the epoch plus the margin.
+		if w.At.Unix() <= int64(reclaimMargin/time.Second) {
+			say(out, "used stamps of sheet %s, %d sat, come back at a time not recorded: run withdraw again later", w.Sheet, w.Sats)
+			continue
+		}
 		say(out, "used stamps of sheet %s, %d sat, come back after %s: run withdraw again then", w.Sheet, w.Sats, w.At.UTC().Format(time.RFC3339))
 	}
 	for _, id := range r.Unsettled {
