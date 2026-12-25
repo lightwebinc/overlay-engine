@@ -19,7 +19,7 @@ jobs:
   # included: they are file-backed and need no daemon), the build, and
   # LICENSE-THIRD-PARTY against what the binary links.
   go:
-    uses: lightwebinc/ci/.github/workflows/go-host.yml@5de03747eaeb8385fde504087a3e78c0e221d2df # v0.8.1
+    uses: lightwebinc/ci/.github/workflows/go-host.yml@55ab3aeb944123dd61d187a606b0000f6a265c18 # v0.8.3
     with:
       gofmt: true
       tidy-check: true
