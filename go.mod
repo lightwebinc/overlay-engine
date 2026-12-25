@@ -21,7 +21,7 @@ require (
 	github.com/lightwebinc/bsecret v0.14.0
 	github.com/lightwebinc/bstore v0.50.1
 	github.com/lightwebinc/bweb v0.20.0
-	github.com/lightwebinc/overlay-bridge v0.19.2
+	github.com/lightwebinc/overlay-bridge v0.26.2
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.64.0
 )

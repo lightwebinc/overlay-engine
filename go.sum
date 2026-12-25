@@ -91,8 +91,8 @@ github.com/lightwebinc/bstore v0.50.1 h1:LM/nLKpGrDlw8N5w0xLHipuCWd8Cb63gNW6l8sU
 github.com/lightwebinc/bstore v0.50.1/go.mod h1:kGPjxQvHn01dLmIbyhKguRpJAw+QIEct8glAu87M8fQ=
 github.com/lightwebinc/bweb v0.20.0 h1:s1OYQMPD2jgJOiCHL0uNosJYtTrvzv/jjfvFjHEWTHg=
 github.com/lightwebinc/bweb v0.20.0/go.mod h1:W2mLvYF4pZCPrFob+Xo7jCVOU5PmIIDxu/nnyA9nb9M=
-github.com/lightwebinc/overlay-bridge v0.19.2 h1:OTpOPB1e4E8G3SkJTSmcqra0HEPIpJRj7iJ6y+RXG3o=
-github.com/lightwebinc/overlay-bridge v0.19.2/go.mod h1:tsxyAbO/kgbbO7RtQw4cEN/sxyMohHaRNLS6+IRvum4=
+github.com/lightwebinc/overlay-bridge v0.26.2 h1:5QkflXQWYtKf0JtTbRP2TFxFqiHucFtTjCv6gddVMAE=
+github.com/lightwebinc/overlay-bridge v0.26.2/go.mod h1:ty/qOxeQ6icpqfBLXLNc0UwkdxvjB2zYtx1hXFudFEw=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
 github.com/miekg/dns v1.1.74 h1:L8cDl5Wp6b/17P0GWzWj1kikjJZ1iGhoqSwcxpM1Vok=
