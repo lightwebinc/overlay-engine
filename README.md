@@ -28,6 +28,8 @@ broadcaster. Objects reach every host through a delivery fabric, landed by
 [overlay-bridge](https://github.com/lightwebinc/overlay-bridge); the engine
 admits and indexes.
 
+![overlay-engine is one overlay host: it admits and indexes the objects that overlay-bridge and clients hand it, with its modules, its store, a header source and peer hosts.](docs/figures/overlay-host.svg)
+
 ## What is in the box
 
 | Piece | What | Where |

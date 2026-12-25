@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t d" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif">
+  <title id="t">overlay-engine: one overlay host</title>
+  <desc id="d">A delivery fabric carries each object to every host, and overlay-bridge hands it to the host's submit route. overlay-engine runs the go-overlay-services engine unmodified, checks each object against a header source, admits and indexes it through its modules, keeps it in its store and answers lookups. It repairs what it missed from peer hosts.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#9aa3b5"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#5b93f5"/>
+    </marker>
+    <style>
+      .box { fill: #14171e; stroke: #4a5366; stroke-width: 1.5; }
+      .node { fill: #0b1426; stroke: #5b93f5; stroke-width: 1.5; }
+      .key { fill: #2f6fde; }
+      .h { font-size: 15px; font-weight: 650; fill: #eef1f7; }
+      .s { font-size: 12.5px; fill: #b4bccb; }
+      .w { font-size: 15px; font-weight: 650; fill: #ffffff; }
+      .wb { font-size: 12px; font-weight: 500; fill: #ffffff; }
+      .lab { font-size: 12px; fill: #b4bccb; }
+      .line { stroke: #9aa3b5; stroke-width: 1.6; fill: none; }
+      .plane { stroke: #5b93f5; stroke-width: 2.4; fill: none; }
+    </style>
+  </defs>
+  <rect width="960" height="400" fill="#000000"/>
+
+  <!-- delivery fabric -->
+  <rect class="box" x="24" y="99" width="150" height="86" rx="12"/>
+  <text class="h" x="38" y="129">Delivery fabric</text>
+  <text class="s" x="38" y="149">carries each object</text>
+  <text class="s" x="38" y="166">to every host</text>
+  <path class="plane" d="M174 142H206" marker-end="url(#b)"/>
+
+  <!-- overlay-bridge -->
+  <rect class="box" x="210" y="99" width="150" height="86" rx="12"/>
+  <text class="h" x="224" y="129">overlay-bridge</text>
+  <text class="s" x="224" y="149">lands each object:</text>
+  <text class="s" x="224" y="166">POST /submit</text>
+  <path class="line" d="M360 142H386" marker-end="url(#a)"/>
+
+  <!-- clients -->
+  <rect class="box" x="210" y="203" width="150" height="86" rx="12"/>
+  <text class="h" x="224" y="233">Clients</text>
+  <text class="s" x="224" y="253">POST /submit,</text>
+  <text class="s" x="224" y="270">POST /lookup</text>
+  <path class="line" d="M360 246H386" marker-end="url(#a)"/>
+
+  <!-- the host -->
+  <rect class="node" x="390" y="56" width="360" height="256" rx="14"/>
+  <text class="h" x="406" y="82">Overlay host</text>
+
+  <rect class="key" x="406" y="98" width="328" height="88" rx="9"/>
+  <text class="w" x="422" y="124">overlay-engine</text>
+  <text class="wb" x="422" y="146">the go-overlay-services engine, unmodified:</text>
+  <text class="wb" x="422" y="163">SPV check, admission, index, lookups</text>
+
+  <rect class="box" x="406" y="202" width="156" height="88" rx="9"/>
+  <text class="h" x="420" y="230">Modules</text>
+  <text class="s" x="420" y="251">topic managers and</text>
+  <text class="s" x="420" y="268">lookup services</text>
+
+  <rect class="box" x="578" y="202" width="156" height="88" rx="9"/>
+  <text class="h" x="592" y="230">Storage</text>
+  <text class="s" x="592" y="251">an index, and BEEF</text>
+  <text class="s" x="592" y="268">blobs as files</text>
+
+  <!-- header source -->
+  <rect class="box" x="790" y="99" width="150" height="86" rx="12"/>
+  <text class="h" x="804" y="129">Header source</text>
+  <text class="s" x="804" y="149">chain tip and</text>
+  <text class="s" x="804" y="166">Merkle roots</text>
+  <path class="line" d="M790 142H754" marker-end="url(#a)"/>
+
+  <!-- peers -->
+  <rect class="box" x="790" y="203" width="150" height="86" rx="12"/>
+  <text class="h" x="804" y="233">Peer hosts</text>
+  <text class="s" x="804" y="253">the same topics,</text>
+  <text class="s" x="804" y="270">to repair from</text>
+  <path class="line" d="M754 246H786" marker-start="url(#a)" marker-end="url(#a)"/>
+
+  <text class="lab" x="24" y="356">The engine never propagates: objects reach every host through the delivery fabric, and each host admits and indexes them.</text>
+</svg>
