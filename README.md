@@ -15,7 +15,7 @@
 
 A Go overlay host for the BSV blockchain. It runs the engine of
 [go-overlay-services](https://github.com/bsv-blockchain/go-overlay-services)
-at a released tag (v1.3.11), unmodified: no fork, no patch, no `replace`.
+at a released tag (v1.3.12), unmodified: no fork, no patch, no `replace`.
 Around that engine this repository adds what a host needs to run it in
 production: storage, verification, application modules, repair between
 hosts, backups and metrics. It serves BRC-22 `POST /submit` and BRC-24
@@ -34,7 +34,7 @@ admits and indexes.
 
 | Piece | What | Where |
 | --- | --- | --- |
-| the engine | go-overlay-services `pkg/core/engine` v1.3.11 as released: admission, spends, lookups, the GASP types | a dependency (`go.mod`) |
+| the engine | go-overlay-services `pkg/core/engine` v1.3.12 as released: admission, spends, lookups, the GASP types | a dependency (`go.mod`) |
 | storage | the engine's `Storage` on an index (Pebble, or SQLite) and BEEF blobs as files; retention, checkpoints, restore, gc, a CLI | `pkg/store`, [docs/storage.md](docs/storage.md) |
 | verification | every object verified by SPV with overlay-bridge `pkg/spv` (set through the engine's `Verifier` hook), against a header source read over HTTP | `internal/host`, `internal/pipeline`, `internal/tracker` |
 | modules | topic managers and lookup services written to an engine-neutral contract (bcommon `module`), compiled in and chosen by configuration | `pkg/module`, `modules/`, [docs/modules.md](docs/modules.md) |
@@ -156,7 +156,7 @@ your own.
 | Modules are compiled in | Go has no runtime loading worth using here: another module is another binary |
 | Durability window | By default the index syncs every 100 ms: a power loss loses at most that, and catch-up brings it back from peers. `OVERLAY_STORE_WAL_SYNC_MS=0` syncs every batch |
 | Catch-up carries unspent outputs only | No comparison of confirmed history (BASM). A topic whose application forbids unordered sync is repaired by its module's ordered replay ([docs/catch-up.md](docs/catch-up.md), "Ordered replay" and "Limits") |
-| One blob file per transaction | A packed blob store is designed and not built ([docs/storage.md](docs/storage.md)) |
+| One blob file per transaction | A packed blob store is planned, not built ([docs/storage.md](docs/storage.md)) |
 | The module contract is v0 | bcommon `module` and the modules pin exact versions and move together |
 
 ## Security
