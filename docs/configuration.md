@@ -254,7 +254,7 @@ rate, or a benchmark, raises them or sets 0.
 ## Host stamps
 
 A host stamp shows, from headers alone, that the engine tied coin to the
-chain for a topic it wants delivered (1bsv-ops host-stamps design). The
+chain for a topic it wants delivered (bcommon `hoststamp`). The
 engine keeps them from a home of its own. With no home nothing changes:
 `GET /hostEvidence` answers 404 and the bridge offers no evidence.
 
