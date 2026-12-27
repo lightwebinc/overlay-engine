@@ -1,7 +1,6 @@
 //go:build a13seam
 
-// Package a13seam measures the admission seam on this host (gap A13 in
-// 1bsv-ops docs/apps/a13-admission-seam.md): can topic B's manager read
+// Package a13seam measures the admission seam on this host: can topic B's manager read
 // topic A's outputs stably while it decides? It is the Go port of the
 // TypeScript harness in lightwebinc/bbox host/a13-seam, which measured the
 // retired TypeScript engine.

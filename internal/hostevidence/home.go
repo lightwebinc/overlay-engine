@@ -1,5 +1,4 @@
-// Package hostevidence is the engine's host stamps (1bsv-ops
-// docs/design/service/host-stamps.md, H4): a home of the engine's own,
+// Package hostevidence is the engine's host stamps: a home of the engine's own,
 // funded from the operator's BRC-100 wallet, from which bcommon's hoststamp
 // keeps a sheet of open stamps and a carrier for each topic the engine
 // carries. GET /hostEvidence answers them, for the bridge beside the engine
