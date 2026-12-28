@@ -13,7 +13,7 @@ require (
 	github.com/bsv-blockchain/go-sdk v1.7.12
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/lightwebinc/bbox v0.14.0
-	github.com/lightwebinc/bcommon v0.68.0
+	github.com/lightwebinc/bcommon v0.69.0
 	github.com/lightwebinc/bdns v0.18.1
 	github.com/lightwebinc/bfinger v0.16.2
 	github.com/lightwebinc/blogs v0.12.0
@@ -21,7 +21,7 @@ require (
 	github.com/lightwebinc/bsecret v0.14.0
 	github.com/lightwebinc/bstore v0.50.1
 	github.com/lightwebinc/bweb v0.20.0
-	github.com/lightwebinc/overlay-bridge v0.19.2
+	github.com/lightwebinc/overlay-bridge v0.26.2
 	github.com/prometheus/client_golang v1.25.0
 	modernc.org/sqlite v1.64.0
 )
